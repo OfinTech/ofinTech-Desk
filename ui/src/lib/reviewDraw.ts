@@ -42,10 +42,11 @@ const SANS = '"Inter", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif
 
 type Palette = { bg: string; ink: string; soft: string; rule: string; bar: string; mark: string; tile: string; tileInk: string };
 const THEMES: Record<CardTheme, Palette> = {
-  navy: { bg: "#14243A", ink: "#FFFFFF", soft: "rgba(255,255,255,.68)", rule: "rgba(255,255,255,.3)", bar: "rgba(255,255,255,.16)", mark: "#3B82F6", tile: "#2563EB", tileInk: "#FFFFFF" },
-  blue: { bg: "#2563EB", ink: "#FFFFFF", soft: "rgba(255,255,255,.8)", rule: "rgba(255,255,255,.4)", bar: "rgba(255,255,255,.26)", mark: "#FFFFFF", tile: "#FFFFFF", tileInk: "#2563EB" },
-  paper: { bg: "#F8FAFC", ink: "#14243A", soft: "#64748B", rule: "#CBD5E1", bar: "#E2E8F0", mark: "#2563EB", tile: "#2563EB", tileInk: "#FFFFFF" },
-  sky: { bg: "#EFF6FF", ink: "#14243A", soft: "#516079", rule: "#BFD3F5", bar: "#D5E3FB", mark: "#2563EB", tile: "#14243A", tileInk: "#FFFFFF" },
+  // Mezgeb "Emerald and Gold": the theme keys keep upstream's names, the colours are Mezgeb's.
+  navy: { bg: "#122A41", ink: "#FFFFFF", soft: "rgba(255,255,255,.68)", rule: "rgba(255,255,255,.3)", bar: "rgba(255,255,255,.16)", mark: "#D4AF37", tile: "#13795B", tileInk: "#FFFFFF" },
+  blue: { bg: "#0F3D33", ink: "#FFFFFF", soft: "rgba(255,255,255,.78)", rule: "rgba(255,255,255,.35)", bar: "rgba(255,255,255,.2)", mark: "#D4AF37", tile: "#FFFFFF", tileInk: "#0F3D33" },
+  paper: { bg: "#F6F8F6", ink: "#122A41", soft: "#5B6676", rule: "#C9D4CD", bar: "#DCE3DE", mark: "#13795B", tile: "#0F3D33", tileInk: "#FFFFFF" },
+  sky: { bg: "#E7F3EE", ink: "#122A41", soft: "#4E5F59", rule: "#B9D6C8", bar: "#CFE5DA", mark: "#13795B", tile: "#122A41", tileInk: "#FFFFFF" },
 };
 
 const RTL_CHARS = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
