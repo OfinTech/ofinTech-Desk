@@ -7,6 +7,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Ethiopian bank and wallet statements are read.** Four invented shapes under `fixtures/statements/et/`: a
+  letterhead with transaction and value dates, Amharic headings (ቀን, መግለጫ, ወጪ, ገቢ, ቀሪ ሂሳብ), newest-first
+  lines with CR/DR after the figure and `ETB` balances, and a mobile-wallet export with date and time in one cell.
+  Birr written `Br` or `ብር` before or after a figure is read as a number.
+
+### Fixed
+
+- **A "Debit Amount" / "Credit Amount" pair is read as two sides.** Both headings hold the word "amount", and the
+  reader took the first as one signed amount column, so every payment out was read as money in.
+
 - **Invoice images and scanned PDFs can be read visually, with cloud vision off by default.** Images (PNG, JPEG,
   TIFF) and scanned PDFs without an embedded text layer index cleanly without Tesseract, attach normalized page
   images (up to 2048 px and four pages) in `read_document`, and fall back to text when a model refuses image
