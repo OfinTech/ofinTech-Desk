@@ -18,6 +18,7 @@ the screen and what ``remove`` deletes, so a workspace can be put back exactly a
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -62,7 +63,58 @@ def directory() -> Path | None:
 
 
 def available() -> bool:
-    return directory() is not None
+    return directory() is not None or _et_directory() is not None
+
+
+#: The upstream demo's key in the catalogue below.
+DEFAULT = "harbor-line"
+
+
+def _et_directory() -> Path | None:
+    """Where the Ethiopian demo companies are (Mezgeb): ``companies.json`` and one folder per company, written by
+    ``examples/demo-company-et/generate.py``. Same search order as ``directory``."""
+    here = Path(__file__).resolve()
+    candidates = [
+        Path(os.environ["DESK_DEMO_ET_DIR"]) if os.environ.get("DESK_DEMO_ET_DIR") else None,
+        here.parent / "demo_company_et",
+        Path("/app/demo-et"),
+        *(p / "examples/demo-company-et" for p in here.parents[:5]),
+    ]
+    for c in candidates:
+        if c and (c / "companies.json").is_file():
+            return c
+    return None
+
+
+def companies() -> list[dict[str, Any]]:
+    """Every demo company this build carries, Ethiopian ones first: key, name, sector, about, folder and files."""
+    out: list[dict[str, Any]] = []
+    et = _et_directory()
+    if et is not None:
+        for c in json.loads((et / "companies.json").read_text(encoding="utf-8")):
+            folder = et / c["key"]
+            files = tuple((f, label) for f, label in c["files"])
+            if files and (folder / files[0][0]).is_file():
+                out.append({**c, "folder": folder, "files": files})
+    harbor = directory()
+    if harbor is not None:
+        out.append({"key": DEFAULT, "name": COMPANY, "sector": "Freight and logistics", "currency": "USD",
+                    "about": "Harbor Line Logistics is an invented freight company with books in US dollars.",
+                    "folder": harbor, "files": FILES})
+    return out
+
+
+def company(key: str | None) -> dict[str, Any]:
+    """One company of the catalogue. No key means the first one this build carries."""
+    every = companies()
+    if not every:
+        raise Invalid("This build does not carry the demo company.", code="no_demo")
+    if not key:
+        return every[0]
+    for c in every:
+        if c["key"] == key:
+            return c
+    raise Invalid("There is no demo company of that name.", code="no_demo")
 
 
 def loaded(engine: Engine, ws_id: str) -> list[dict[str, Any]]:
@@ -72,26 +124,32 @@ def loaded(engine: Engine, ws_id: str) -> list[dict[str, Any]]:
     holds the demo answers with the same list in the same order as the load that created it -- and so that the
     general ledger, the one that matters, is always first.
     """
-    rank = {filename: i for i, (filename, _) in enumerate(FILES)}
     mine = [d for d in store.list_datasets(engine, ws_id) if (d.get("source_ref") or {}).get("demo")]
-    return sorted(mine, key=lambda d: (rank.get((d.get("source_ref") or {}).get("filename"), len(FILES)), d["name"]))
+    files = list(FILES)
+    for c in companies() if mine else []:
+        if c["name"] == (mine[0].get("source_ref") or {}).get("company"):
+            files = list(c["files"])
+    rank = {filename: i for i, (filename, _) in enumerate(files)}
+    return sorted(mine, key=lambda d: (rank.get((d.get("source_ref") or {}).get("filename"), len(files)), d["name"]))
 
 
-def load(engine: Engine, ws_id: str, user_id: str) -> list[dict[str, Any]]:
-    """Read every demo file into the workspace as a dataset. Returns what was created.
+def load(engine: Engine, ws_id: str, user_id: str, key: str | None = DEFAULT) -> list[dict[str, Any]]:
+    """Read every file of one demo company into the workspace as datasets. Returns what was created.
 
-    Already loaded is not an error and not a second copy: the datasets that are there are returned as they are.
+    Already loaded is not an error and not a second copy: the datasets that are there are returned as they are,
+    whichever company they came from (one demo company per workspace).
     """
     existing = loaded(engine, ws_id)
     if existing:
         return existing
-    folder = directory()
-    if folder is None:
+    if key == DEFAULT and directory() is None:
         raise Invalid("This build does not carry the demo company.", code="no_demo")
+    chosen = company(key)
+    folder, name = chosen["folder"], chosen["name"]
 
     created: list[dict[str, Any]] = []
     try:
-        for filename, label in FILES:
+        for filename, label in chosen["files"]:
             data = (folder / filename).read_bytes()
             tables = importer.read_workbook(data, filename)
             if not tables:
@@ -100,10 +158,11 @@ def load(engine: Engine, ws_id: str, user_id: str) -> list[dict[str, Any]]:
             if not shaped.rows:
                 raise Invalid(f"{filename} holds no rows.", code="bad_demo")
             created.append(store.create_dataset(
-                engine, ws_id, name=f"{COMPANY} · {label}",
+                engine, ws_id, name=f"{name} · {label}",
                 source="csv" if filename.lower().endswith(".csv") else "excel",
                 columns=[c.to_dict() for c in shaped.columns], rows=shaped.rows,
-                source_ref={"filename": filename, "sheet": shaped.name, "demo": True, "company": COMPANY},
+                source_ref={"filename": filename, "sheet": shaped.name, "demo": True, "company": name,
+                            "company_key": chosen["key"]},
                 created_by=user_id))
     except Exception:
         # A workspace left holding two of three files is worse than one holding none: the overview would show
