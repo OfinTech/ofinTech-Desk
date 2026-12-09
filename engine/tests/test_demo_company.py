@@ -85,7 +85,8 @@ class DemoCompanyTest(unittest.TestCase):
 
     def test_a_build_without_the_files_offers_nothing_and_refuses_a_load(self) -> None:
         # An engine installed without the repository beside it (a wheel, an image built without the COPY line).
-        with mock.patch.object(demo, "directory", return_value=None):
+        with mock.patch.object(demo, "directory", return_value=None), \
+                mock.patch.object(demo, "_et_directory", return_value=None):
             state = self.h.api("GET", f"/api/w/{self.ws}/demo")
             self.assertFalse(state["available"], "the page offers the button only when this is true")
             refused = self.h.api("POST", f"/api/w/{self.ws}/demo", expect=422)

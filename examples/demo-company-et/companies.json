@@ -1,0 +1,59 @@
+[
+  {
+    "key": "tana-ridge-bank",
+    "name": "Tana Ridge Bank (demo)",
+    "sector": "Bank",
+    "about": "Tana Ridge Bank S.C. is an invented commercial bank with five branches, seen from its finance and treasury desk. Its books run on a July to June year.",
+    "fiscal_year_start_month": 7,
+    "currency": "ETB",
+    "country": "ET",
+    "files": [
+      [
+        "TanaRidgeBank_General_Ledger.xlsx",
+        "General ledger"
+      ],
+      [
+        "TanaRidgeBank_Bank_Statement_2026-10.csv",
+        "Bank statement"
+      ]
+    ]
+  },
+  {
+    "key": "lalibela-gate-mfi",
+    "name": "Lalibela Gate Microfinance (demo)",
+    "sector": "Microfinance",
+    "about": "Lalibela Gate Microfinance S.C. is an invented microfinance institution with five branches in the Amhara region: group loans, compulsory and voluntary savings. Its books run on a July to June year.",
+    "fiscal_year_start_month": 7,
+    "currency": "ETB",
+    "country": "ET",
+    "files": [
+      [
+        "LalibelaGateMfi_General_Ledger.xlsx",
+        "General ledger"
+      ],
+      [
+        "LalibelaGateMfi_Bank_Statement_2026-10.csv",
+        "Bank statement"
+      ]
+    ]
+  },
+  {
+    "key": "merkato-bridge-trading",
+    "name": "Merkato Bridge Trading (demo)",
+    "sector": "Importer and wholesaler",
+    "about": "Merkato Bridge Trading PLC is an invented importer and wholesaler of electronics and household goods in Addis Ababa: VAT at 15%, 2% withholding, credit sales to regional shops and mobile-wallet retail sales. Its tax year runs Hamle 1 to Sene 30.",
+    "fiscal_year_start_month": 7,
+    "currency": "ETB",
+    "country": "ET",
+    "files": [
+      [
+        "MerkatoBridgeTrading_General_Ledger.xlsx",
+        "General ledger"
+      ],
+      [
+        "MerkatoBridgeTrading_Bank_Statement_2026-10.csv",
+        "Bank statement"
+      ]
+    ]
+  }
+]
