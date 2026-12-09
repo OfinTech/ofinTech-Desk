@@ -20,9 +20,14 @@ from ..errors import Invalid
 from .compute import r2
 
 DATE_WORDS = ["date", "value date", "posting date", "transaction date", "booking date", "تاريخ", "التاريخ",
-              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur"]
+              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur",
+              # Core-banking and wallet exports: the transaction date abbreviated, or date and time in one cell.
+              "txn date", "trans date", "tran date", "transaction time", "txn time", "date time", "date and time",
+              # Amharic (Ethiopia): date, transaction date.
+              "ቀን", "የግብይት ቀን"]
 DESC_WORDS = ["description", "details", "narrative", "narration", "memo", "reference", "particulars", "transaction",
-              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation"]
+              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation",
+             "መግለጫ", "ማብራሪያ", "ዝርዝር"]
 # One column for both sides, which is how a statement writes the amount when the sign is carried in the figure
 # ("1,234.00-", "1,234.00 CR") rather than in the column. Only the joined headings belong here: a column headed
 # plainly "Debit" is one side of a pair and is read below, and a reader that took that for the amount would
@@ -30,16 +35,19 @@ DESC_WORDS = ["description", "details", "narrative", "narration", "memo", "refer
 AMOUNT_WORDS = ["amount", "net amount", "المبلغ", "القيمة", "importe", "montant",
                 "credit/debit", "debit/credit", "credit / debit", "debit / credit",
                 "مدين/دائن", "دائن/مدين", "مدين / دائن", "دائن / مدين",
-                "debe/haber", "haber/debe", "debit/credit euros"]
+                "debe/haber", "haber/debe", "debit/credit euros", "መጠን"]
 OUT_WORDS = ["debit", "debits", "withdrawal", "withdrawals", "money out", "paid out", "payments", "مدين", "سحب",
-             "مسحوبات", "cargo", "cargos", "retiros", "debit euros"]
+             "مسحوبات", "cargo", "cargos", "retiros", "debit euros", "withdrawn",
+             "ወጪ", "ዴቢት", "የወጣ"]
 IN_WORDS = ["credit", "credits", "deposit", "deposits", "money in", "paid in", "receipts", "دائن", "ايداع", "ايداعات",
-            "abono", "abonos", "ingresos", "credit euros"]
-BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde"]
+            "abono", "abonos", "ingresos", "credit euros",
+            "ገቢ", "ክሬዲት", "የገባ"]
+BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde", "ቀሪ ሂሳብ", "ቀሪ"]
 
 FEE_WORDS = [norm(w) for w in ("fee", "fees", "charge", "charges", "commission", "service charge", "bank charge",
-                               "رسوم", "عمولة", "عمولات", "comision", "comisiones", "frais", "commission")]
-INTEREST_WORDS = [norm(w) for w in ("interest", "فوائد", "فائدة", "intereses", "interets")]
+                               "رسوم", "عمولة", "عمولات", "comision", "comisiones", "frais", "commission",
+                               "የአገልግሎት ክፍያ", "ኮሚሽን")]
+INTEREST_WORDS = [norm(w) for w in ("interest", "فوائد", "فائدة", "intereses", "interets", "ወለድ")]
 BANK_CHARGE_ACCOUNT = [norm(w) for w in ("bank charge", "bank charges", "bank fee", "bank fees", "رسوم بنكية",
                                          "عمولات بنكية", "مصاريف بنكية", "comisiones bancarias", "gastos bancarios",
                                          "frais bancaires")]
@@ -114,6 +122,10 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             if c_date is None:
                 continue
             c_amt, c_out, c_in = _col(header, words["amount"]), _col(header, words["out"]), _col(header, words["in"])
+            if c_out is not None and c_in is not None and c_amt in (c_out, c_in):
+                # "Debit Amount" and "Credit Amount" are a pair, not one signed column: taken as the amount, the
+                # first of them read every line of the statement as money in.
+                c_amt = None
             if c_amt is None and (c_out is None or c_in is None):
                 continue
             c_desc, c_bal = _col(header, words["desc"]), _col(header, words["balance"])

@@ -1,0 +1,17 @@
+{
+  "about": "Mobile-wallet merchant export: date and time in one cell, money out and in under 'Debit Amount (ETB)' and 'Credit Amount (ETB)', balances written with 'Br' after the figure.",
+  "bank": "Wallet operator (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "country": "et",
+  "expect": {
+    "lines": 7,
+    "first_date": "2026-10-01",
+    "last_date": "2026-10-06",
+    "total": -101.25,
+    "closing": {
+      "date": "2026-10-06",
+      "amount": 8318.75
+    }
+  }
+}

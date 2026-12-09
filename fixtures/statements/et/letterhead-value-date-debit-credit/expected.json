@@ -1,0 +1,17 @@
+{
+  "about": "Bank letterhead above the table, transaction and value dates both DD/MM/YYYY, a Balance B/F row with no amount, thousands commas, and closing/total rows under the table.",
+  "bank": "Abay Valley Bank S.C. (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "country": "et",
+  "expect": {
+    "lines": 9,
+    "first_date": "2026-10-02",
+    "last_date": "2026-10-31",
+    "total": 46597.11,
+    "closing": {
+      "date": "2026-10-31",
+      "amount": 230847.11
+    }
+  }
+}

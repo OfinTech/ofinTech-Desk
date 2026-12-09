@@ -18,7 +18,9 @@ MAX_ROWS = 200_000
 MAX_COLS = 200
 
 _NUM_CLEAN = re.compile(r"[\s '’]")
-_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$")
+# Birr is written "Br" or "ብር" before or after the figure as often as "ETB".
+_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$"
+                       r"|^(?:Br|ብር)\.?\s*|\s*(?:Br|ብር)\.?$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 _MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}

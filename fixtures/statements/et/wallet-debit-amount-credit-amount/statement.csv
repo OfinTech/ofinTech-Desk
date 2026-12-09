@@ -1,0 +1,8 @@
+Transaction Time,Transaction ID,Transaction Type,Counterparty,Debit Amount (ETB),Credit Amount (ETB),Balance
+2026-10-01 08:14:22,CJA10001,Merchant payment received,0900000001,,"1,250.00","9,670.00 Br"
+2026-10-01 12:40:05,CJA10002,Merchant payment received,0900000002,,380.00,"10,050.00 Br"
+2026-10-02 09:02:51,CJA10003,Service fee,,6.50,,"10,043.50 Br"
+2026-10-03 17:25:10,CJA10004,Transfer to bank account,Abay Valley Bank,"5,000.00",,"5,043.50 Br"
+2026-10-04 10:11:37,CJA10005,Merchant payment received,0900000003,,"2,740.25","7,783.75 Br"
+2026-10-05 15:48:09,CJA10006,Refund to customer,0900000002,380.00,,"7,403.75 Br"
+2026-10-06 19:03:44,CJA10007,Merchant payment received,0900000004,,915.00,"8,318.75 Br"

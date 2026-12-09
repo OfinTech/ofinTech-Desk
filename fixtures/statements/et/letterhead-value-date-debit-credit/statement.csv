@@ -1,0 +1,19 @@
+Abay Valley Bank S.C. (invented),,,,,,
+Customer Account Statement,,,,,,
+Account Name: Entoto Spice Traders PLC (invented),,Account No: 1000000000000,,,,
+Period: 01/10/2026 - 31/10/2026,,Currency: ETB,,,,
+,,,,,,
+Txn Date,Value Date,Reference,Narrative,Debit,Credit,Balance
+01/10/2026,01/10/2026,,Balance B/F,,,"184,250.00"
+02/10/2026,04/10/2026,FT26275XQ1,Transfer from Abebe Kebede (invented) - shop rent,,"45,000.00","229,250.00"
+03/10/2026,03/10/2026,CHQ000112,Cheque 000112 - Sheger Paper Supplies (invented),"18,640.50",,"210,609.50"
+07/10/2026,07/10/2026,ATM26280A,ATM withdrawal - Bole branch,"6,000.00",,"204,609.50"
+13/10/2026,13/10/2026,FT26286MB,Mobile banking transfer in - order 4471,,"12,850.00","217,459.50"
+15/10/2026,15/10/2026,EEP26288,EEU electricity bill - meter 0000,"2,314.75",,"215,144.75"
+21/10/2026,21/10/2026,FT26294PS,Salary payment batch - 6 staff,"58,200.00",,"156,944.75"
+28/10/2026,28/10/2026,DEP26301,Cash deposit - Merkato branch,,"73,500.00","230,444.75"
+31/10/2026,31/10/2026,SMS2610,SMS banking service charge,10.00,,"230,434.75"
+31/10/2026,31/10/2026,INT2610,Saving interest credited,,412.36,"230,847.11"
+,,,,,,
+,,,Closing Balance,,,"230,847.11"
+Total Debits,"85,165.25",Total Credits,"131,762.36",,,
