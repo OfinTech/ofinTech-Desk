@@ -12,11 +12,6 @@ migrations are applied automatically on start-up and are never rewritten once re
   lines with CR/DR after the figure and `ETB` balances, and a mobile-wallet export with date and time in one cell.
   Birr written `Br` or `ብር` before or after a figure is read as a number.
 
-### Fixed
-
-- **A "Debit Amount" / "Credit Amount" pair is read as two sides.** Both headings hold the word "amount", and the
-  reader took the first as one signed amount column, so every payment out was read as money in.
-
 - **Invoice images and scanned PDFs can be read visually, with cloud vision off by default.** Images (PNG, JPEG,
   TIFF) and scanned PDFs without an embedded text layer index cleanly without Tesseract, attach normalized page
   images (up to 2048 px and four pages) in `read_document`, and fall back to text when a model refuses image
@@ -231,6 +226,9 @@ migrations are applied automatically on start-up and are never rewritten once re
   close, statements, overview, oversight, ledger and workflow pages. `docs/LANGUAGES.md`.
 
 ### Fixed
+
+- **A "Debit Amount" / "Credit Amount" pair is read as two sides.** Both headings hold the word "amount", and the
+  reader took the first as one signed amount column, so every payment out was read as money in.
 
 - **The translation check runs on Windows and from a folder with a space in its name.** `ui/scripts/i18n.mjs`
   found its own folder with `new URL(import.meta.url).pathname`, which on Windows is `/C:/Users/…` and resolved
