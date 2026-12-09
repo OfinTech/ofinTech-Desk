@@ -91,7 +91,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       credentials: "same-origin",
     });
   } catch {
-    throw new ApiError(0, "offline", "The OfinTech Desk engine is not reachable.");
+    throw new ApiError(0, "offline", "The Mezgeb engine is not reachable.");
   }
   if (resp.status === 403 && !retried && reauthHandler && path !== "/api/auth/reauth") {
     const copy = resp.clone();

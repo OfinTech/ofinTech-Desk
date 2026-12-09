@@ -41,7 +41,7 @@ FINDING_FILL = {"high": PatternFill("solid", fgColor="F8D7DA"), "medium": Patter
                 "low": PatternFill("solid", fgColor="E2ECF7")}
 THIN = Side(style="thin", color="9CA3AF")
 DOUBLE = Side(style="double", color="111827")
-AUTHOR = "OfinTech Desk"
+AUTHOR = "Mezgeb"
 
 
 def _q(sheet: str) -> str:
@@ -278,7 +278,7 @@ def _sources_sheet(wb: Workbook, model: dict[str, Any], meta: dict[str, Any], ap
     rows = [
         ("Sources and checks", None),
         (model["title"], None),
-        (f"Prepared by {meta.get('author') or 'OfinTech Desk'} in {meta.get('workspace') or 'the workspace'}, "
+        (f"Prepared by {meta.get('author') or 'Mezgeb'} in {meta.get('workspace') or 'the workspace'}, "
          f"version {meta.get('version', 1)}, {datetime.fromtimestamp(model['created_at']).strftime('%Y-%m-%d %H:%M')}", None),
         (f"{total} input figures: {s.get('cells_sourced', 0)} traced to a source, {s.get('cells_unverified', 0)} "
          f"without a source; {s.get('cells_computed', 0)} figures are live formulas.", None),
@@ -308,7 +308,7 @@ def _sources_sheet(wb: Workbook, model: dict[str, Any], meta: dict[str, Any], ap
         url = app_url(src["link"]) if src.get("link") else None
         if url:
             c = ws.cell(r, 6)
-            _set(c, "Open in OfinTech Desk")
+            _set(c, "Open in Mezgeb")
             c.hyperlink = url
             c.font = LINK
     for col, w in zip("ABCDEF", (6, 46, 26, 17, 80, 22), strict=True):

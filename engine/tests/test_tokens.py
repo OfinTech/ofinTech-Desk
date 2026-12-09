@@ -55,7 +55,7 @@ class Tokens(unittest.TestCase):
         system = [m for m in small["messages"] if m["role"] == "system"]
         self.assertEqual(len(system), 1)  # OpenAI-compatible servers get one system message
         stable, _, dynamic = system[0]["content"].partition("Today is ")
-        self.assertIn("You are OfinTech Desk", stable)
+        self.assertIn("You are Mezgeb", stable)
         self.assertTrue(dynamic)
 
     def test_request_words_and_more_tools_bring_groups(self) -> None:

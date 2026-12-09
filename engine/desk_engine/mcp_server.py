@@ -1,4 +1,4 @@
-"""OfinTech Desk as an MCP server (Streamable HTTP at ``/mcp``).
+"""Mezgeb as an MCP server (Streamable HTTP at ``/mcp``).
 
 Other MCP clients (Claude Desktop, IDEs, other agents) can use the workspace's read-only finance
 tools: the statements, ageing, anomalies, what moved a month's profit, an account's lines, whole
@@ -59,7 +59,7 @@ def _ctx_from_request(engine: Engine, ctx: Any) -> ToolContext:
     header = request.headers.get("authorization", "") if request is not None else ""
     tctx = resolve(engine, header)
     if tctx is None:
-        raise PermissionError("A valid OfinTech Desk MCP access key is required.")
+        raise PermissionError("A valid Mezgeb MCP access key is required.")
     return tctx
 
 
@@ -98,7 +98,7 @@ def build_mcp_app(engine: Engine) -> ASGIApp:
                                     is_error=out.text.startswith("Error:"))
 
     server = Server("ofintech-desk", version=VERSION,
-                    instructions="Read-only finance and accounting tools over one OfinTech Desk workspace. Its figures "
+                    instructions="Read-only finance and accounting tools over one Mezgeb workspace. Its figures "
                                  "are computed from the general ledger by the same code as the product's pages: "
                                  "report them as given and do not recompute them. Start with financial_statements, "
                                  "financial_kpis or cash_runway; use profit_drivers for why a month moved, "
@@ -156,7 +156,7 @@ class _AuthWrapper:
             if self._limited(f"anon:{client}", MCP_UNAUTH_RATE_PER_MINUTE):
                 resp = JSONResponse({"error": "rate_limited", "message": "Too many requests."}, status_code=429)
             else:
-                resp = JSONResponse({"error": "unauthorized", "message": "A valid OfinTech Desk MCP access key is required."},
+                resp = JSONResponse({"error": "unauthorized", "message": "A valid Mezgeb MCP access key is required."},
                                     status_code=401, headers={"WWW-Authenticate": "Bearer"})
             await resp(scope, receive, send)
             return

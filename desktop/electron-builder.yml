@@ -1,6 +1,6 @@
-appId: ai.ofintech.desk
-productName: OfinTech Desk
-copyright: Copyright © 2026 OFIN INC
+appId: et.mezgeb.desk
+productName: Mezgeb Desk
+copyright: Copyright © 2026 Mezgeb. Based on OfinTech Desk, Copyright © 2026 OFIN INC (Apache-2.0)
 directories:
   output: release
   buildResources: build
@@ -20,7 +20,7 @@ extraResources:
     to: ui
 asar: true
 protocols:
-  - name: OfinTech Desk link
+  - name: Mezgeb Desk link
     schemes: [ofintech-desk]
 mac:
   category: public.app-category.finance

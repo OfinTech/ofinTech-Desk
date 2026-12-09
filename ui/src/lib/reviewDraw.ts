@@ -30,7 +30,10 @@ export type CardSpec = {
   alt: string;                     // the card in words, for people who cannot see it
 };
 
-export type Brand = { mono: string; monoTransform: string; wordmark: string };
+/** The gold of the Mezgeb mark. */
+const BRAND_ACCENT = "#B8902A";
+
+export type Brand = { mono: string; accent: string; monoTransform: string; wordmark: string };
 
 export const CARD_W = 1080;
 export const CARD_H = 1350;
@@ -250,7 +253,7 @@ export function drawCard(canvas: HTMLCanvasElement, spec: CardSpec, brand: Brand
   // the brand: the monogram on its tile, then the wordmark
   const tile = 46;
   const wordH = 21;
-  const wordW = (605 / 79.12) * wordH;
+  const wordW = 6.6 * wordH;
   const brandW = tile + 14 + wordW;
   text(clip(spec.source, width - brandW - 48 - 50), startX + sign * 50, fy);
   const bx = rtl ? M : CARD_W - M - brandW;
@@ -263,11 +266,14 @@ export function drawCard(canvas: HTMLCanvasElement, spec: CardSpec, brand: Brand
   if (t) { ctx.translate(Number(t[1]), Number(t[2])); ctx.scale(Number(t[3]), Number(t[3])); }
   ctx.fillStyle = p.tileInk;
   ctx.fill(new Path2D(brand.mono), "evenodd");
+  ctx.fillStyle = BRAND_ACCENT;
+  ctx.fill(new Path2D(brand.accent));
   ctx.restore();
   ctx.save();
-  ctx.translate(bx + tile + 14, fy - 22);
-  ctx.scale(wordH / 79.12, wordH / 79.12);
+  font(700, wordH * 1.25);
+  ctx.direction = "ltr";
+  ctx.textAlign = "left";
   ctx.fillStyle = p.ink;
-  ctx.fill(new Path2D(brand.wordmark), "evenodd");
+  ctx.fillText(brand.wordmark, bx + tile + 14, fy - 2, wordW);
   ctx.restore();
 }

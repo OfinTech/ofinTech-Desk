@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "../lib/api";
 import { LANGUAGES, N, lang, setLang, tr, type Lang } from "../lib/i18n";
+import { BRAND } from "../lib/brand";
 
 // ---- icons (1.6px strokes, 24px grid) ------------------------------------------------------------
 const paths: Record<string, string> = {
@@ -47,25 +48,40 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }): Reac
   );
 }
 
-export const WORDMARK = "M360.31 3.25 L360.31 76.56 L427.00 76.56 L427.00 61.62 L426.62 61.00 L377.75 61.00 L376.19 60.38 L376.41 49.12 L376.41 47.75 L400.62 47.75 L400.62 32.88 L400.12 31.62 L376.75 31.62 L376.12 30.62 L376.12 19.75 L377.25 18.88 L426.62 18.88 L427.31 18.38 L427.31 3.25 Z M195.38 3.19 L195.38 76.81 L210.25 76.81 L211.12 76.25 L211.12 9.25 L212.00 8.12 L213.62 10.00 L240.00 76.12 L241.12 76.69 L271.62 76.69 L271.62 3.31 L255.94 3.31 L255.94 70.00 L255.25 71.62 L254.00 71.00 L227.12 3.75 L226.12 3.19 Z M154.29 3.38 L87.38 3.38 L87.38 76.56 L103.12 76.56 L103.12 48.88 L103.75 47.88 L127.12 47.88 L127.56 47.00 L127.56 31.75 L104.12 31.75 L103.38 30.62 L103.38 19.50 L104.75 18.88 L154.30 18.88 L154.29 16.12 Z M526.50 3.50 L526.50 76.50 L542.25 76.50 L542.25 48.62 L543.38 47.75 L586.25 47.75 L587.06 48.50 L587.06 76.50 L602.56 76.50 L602.56 3.00 L588.00 3.00 L587.00 3.50 L587.00 30.75 L586.25 31.69 L543.25 31.69 L542.25 30.62 L542.25 3.50 L541.12 2.88 L527.38 2.88 Z M440.38 3.50 L440.38 63.12 L441.50 67.88 L445.50 73.25 L449.38 75.75 L453.00 76.69 L514.38 76.69 L514.38 62.38 L513.75 61.00 L457.88 61.00 L456.75 60.25 L456.75 19.00 L513.75 19.00 L514.25 18.00 L514.25 3.00 L441.75 3.00 Z M282.75 3.25 L282.94 17.75 L282.94 19.00 L307.88 19.00 L307.88 76.56 L323.75 76.56 L323.75 19.75 L324.88 18.75 L349.31 18.75 L349.31 3.25 Z M2.06 3.50 L2.06 62.38 L3.00 67.38 L6.75 72.75 L11.00 75.75 L15.38 76.94 L74.62 76.94 L76.12 76.38 L76.12 17.00 L75.38 12.62 L71.25 6.75 L66.88 4.00 L63.38 2.94 L3.25 2.94 Z M18.44 19.00 L59.00 19.00 L60.00 19.62 L60.00 60.25 L59.38 60.94 L19.38 60.94 L18.44 60.38 Z M165.75 2.00 L164.88 2.75 L164.88 76.12 L165.62 76.88 L181.00 76.88 L181.75 76.25 L181.75 2.88 L181.00 2.00 Z";
-export const MONO_TRANSFORM = "translate(97.66 94.21) scale(4.0508)";
-export const MONO = "M2.06 3.50 L2.06 62.38 L3.00 67.38 L6.75 72.75 L11.00 75.75 L15.38 76.94 L74.62 76.94 L76.12 76.38 L76.12 17.00 L75.38 12.62 L71.25 6.75 L66.88 4.00 L63.38 2.94 L3.25 2.94 Z M18.44 19.00 L59.00 19.00 L60.00 19.62 L60.00 60.25 L59.38 60.94 L19.38 60.94 L18.44 60.38 Z";
+/** The Mezgeb "M" mark: three navy strokes and one gold bar, drawn on a 244-unit square (docs/brand/mezgeb-mark.svg). */
+export const MARK_STROKES = [
+  "13,27 44,52 44,230 13,204",
+  "47,12 122,74 197,12 197,52 99,134 99,204 68,230 68,120 97,96 47,54",
+  "199,149 230,124 230,204 199,230",
+];
+export const MARK_ACCENT = "122,144 229,55 229,95 122,183";
+/** The same mark as SVG path data, for canvas drawing (lib/reviewDraw.ts). */
+const toPath = (pts: string): string => "M" + pts.split(" ").map((xy) => xy.replace(",", " ")).join(" L") + " Z";
+export const MONO = MARK_STROKES.map(toPath).join(" ");
+export const MONO_ACCENT = toPath(MARK_ACCENT);
+export const MARK_TRANSFORM = "translate(67 67) scale(1.55)";
+export const MONO_TRANSFORM = MARK_TRANSFORM;
+export const WORDMARK = BRAND.wordmark;
 
-/** The OFINTECH monogram (the "O" of the wordmark) on a rounded square. */
+/** The Mezgeb mark on a rounded square. */
 export function BrandMark(): ReactNode {
   return (
     <svg className="brand-mark" viewBox="0 0 512 512" aria-hidden="true">
       <rect width="512" height="512" rx="112" fill="var(--brand-tile)" />
-      <path fill="var(--brand-tile-ink)" fillRule="evenodd" transform={MONO_TRANSFORM} d={MONO} />
+      <g transform={MARK_TRANSFORM}>
+        {MARK_STROKES.map((pts) => <polygon key={pts} fill="var(--brand-tile-ink)" points={pts} />)}
+        <polygon fill="var(--brand-accent)" points={MARK_ACCENT} />
+      </g>
     </svg>
   );
 }
 
-/** The OFINTECH wordmark in the current text colour. */
+/** The MEZGEB wordmark in the current text colour. */
 export function Wordmark({ height = 16 }: { height?: number }): ReactNode {
   return (
-    <svg className="wordmark" viewBox="0 0 605.00 79.12" height={height} role="img" aria-label={tr("OFINTECH")}>
-      <path fill="currentColor" fillRule="evenodd" d={WORDMARK} />
+    <svg className="wordmark" viewBox="0 0 132 20" height={height} role="img" aria-label={BRAND.wordmark}>
+      <text x="0" y="17" fill="currentColor" fontFamily="Inter, system-ui, sans-serif" fontWeight="700" fontSize="20"
+        letterSpacing="1.5" textLength="130" lengthAdjust="spacingAndGlyphs">{BRAND.wordmark}</text>
     </svg>
   );
 }

@@ -3,9 +3,9 @@
 Two ways, one data format (the models below):
 
 * **Pull** — you run a small HTTPS adapter in front of your system that answers the GET endpoints below (journal
-  lines are optional). OfinTech Desk
+  lines are optional). Mezgeb
   calls it with a bearer key on every sync and whenever the assistant asks for a report.
-* **Push** — your system sends the same JSON to OfinTech Desk's ingest API with a per-connection ingest key
+* **Push** — your system sends the same JSON to Mezgeb's ingest API with a per-connection ingest key
   (useful behind firewalls, or from scheduled exports).
 
 The OpenAPI 3.1 description is built from these models (``openapi()``) and served at
@@ -393,7 +393,7 @@ def openapi(public_url: str = "https://desk.example.com") -> dict[str, Any]:
             "bills": "DocumentsResponse", "company": "Company", "journal-lines": "JournalLinesResponse"}
     push = {
         f"/api/ingest/v1/accounting/{kind}": {"post": {
-            "tags": ["Push (OfinTech Desk implements)"], "operationId": f"push{kind.title().replace('-', '')}",
+            "tags": ["Push (Mezgeb implements)"], "operationId": f"push{kind.title().replace('-', '')}",
             "summary": f"Replace the {kind.replace('-', ' ')} held for this connection",
             "security": [{"ingestKey": []}],
             "servers": [{"url": public_url}],
@@ -407,9 +407,9 @@ def openapi(public_url: str = "https://desk.example.com") -> dict[str, Any]:
     }
     return {
         "openapi": "3.1.0",
-        "info": {"title": "OfinTech Desk — Open Accounting Connector", "version": "1.0.0",
+        "info": {"title": "Mezgeb — Open Accounting Connector", "version": "1.0.0",
                  "description": "Connect any accounting system. Pull: implement the GET endpoints (journal lines are optional) in an HTTPS "
-                                "adapter in front of your system; OfinTech Desk calls them with `Authorization: Bearer "
+                                "adapter in front of your system; Mezgeb calls them with `Authorization: Bearer "
                                 "<adapter key>`. Push: send the same JSON to the ingest endpoints with the connection's "
                                 "ingest key. Amounts are in the company's base currency unless a document says "
                                 "otherwise. See docs/ACCOUNTING_API.md."},

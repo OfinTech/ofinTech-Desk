@@ -198,7 +198,7 @@ class Channels:
                              (connection["id"], external_id))
         if link is None:
             await self.reply(connection, external_id,
-                             "This chat is not linked to OfinTech Desk. In the app open Connections, choose this "
+                             "This chat is not linked to Mezgeb. In the app open Connections, choose this "
                              "channel and press 'Link my account' to get a code.")
             return
         member = engine.db.one("SELECT m.role, u.disabled FROM members m JOIN users u ON u.id = m.user_id "
@@ -308,7 +308,7 @@ class Channels:
         elif run["status"] == "waiting_approval":
             pending = self.engine.db.all("SELECT summary FROM approvals WHERE source = 'agent' AND source_id = ? AND "
                                          "status = 'pending'", (run["id"],))
-            await self.reply(conn, link["external_id"], "This needs approval in the OfinTech Desk app (Inbox):\n- "
+            await self.reply(conn, link["external_id"], "This needs approval in the Mezgeb app (Inbox):\n- "
                              + "\n- ".join(p["summary"][:300] for p in pending))
         elif run["status"] == "error":
             await self.reply(conn, link["external_id"], f"Sorry, that failed: {run.get('error')}")

@@ -676,7 +676,7 @@ class Workflows:
                     from ..connectors.oauth import get_connection
 
                     g = GoogleClient(engine, get_connection(engine, workspace["id"], None, "google"))
-                    await g.send(build_raw_email(sender=None, to=u["email"], subject=f"[OfinTech Desk] {wf['name']}",
+                    await g.send(build_raw_email(sender=None, to=u["email"], subject=f"[Mezgeb] {wf['name']}",
                                                  body=message))
                     sent.append(f"email:{u['email']}")
                 except AppError as exc:

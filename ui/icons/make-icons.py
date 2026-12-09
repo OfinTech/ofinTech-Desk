@@ -17,8 +17,8 @@ import pathlib
 from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
-SOURCE = HERE.parent.parent / "site" / "assets" / "ofintech-icon-512.png"
-TILE = (11, 15, 20, 255)          # the mark's own tile colour, so the fill is invisible
+SOURCE = HERE.parent.parent / "docs" / "brand" / "mezgeb-icon-512.png"
+TILE = (18, 42, 65, 255)          # the mark's own tile colour, so the fill is invisible
 SAFE = 0.80                       # the share of the canvas a maskable icon may rely on
 
 

@@ -1,31 +1,24 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/ofintech-wordmark-light.svg">
-    <img alt="OFINTECH" src="docs/brand/ofintech-wordmark-dark.svg" height="44">
-  </picture>
+  <img alt="Mezgeb Enterprise" src="docs/brand/mezgeb-logo-transparent.png" height="160">
 </p>
 
-<h1 align="center">OfinTech Desk</h1>
+<h1 align="center">Mezgeb Enterprise · Mezgeb Desk</h1>
 
 <p align="center">
-  An open-source AI workspace for finance and accounting teams, in which every figure is traced to its source.<br>
-  Desktop app for each person · optional Team Server for collaboration · English, العربية, Español, Français
+  An auditable AI workspace for finance operations, reconciliation and reporting in Ethiopia, in which every figure
+  is traced to its source.<br>
+  Mezgeb Enterprise (Team Server) for banks, MFIs and fintechs · Mezgeb Desk (desktop) for traders and merchants
 </p>
 
 <p align="center">
-  <a href="LICENSE">Apache-2.0</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="SECURITY.md">Security policy</a> ·
-  <a href="https://discord.gg/xwmqhkSHNk">Discord</a>
+  <a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">NOTICE</a>
 </p>
 
-<p align="center">
-  <a href="https://www.producthunt.com/products/ofintech-desk?embed=true&amp;utm_source=badge-top-post-badge&amp;utm_medium=badge&amp;utm_campaign=badge-ofintech-desk-2-0" target="_blank" rel="noopener noreferrer"><img alt="OfinTech Desk 2.0 - Accounting workspace for computing based on your books | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1342458&amp;theme=light&amp;period=daily&amp;t=1796803440021"></a>
-  &nbsp;
-  <a href="https://devhunt.org/tool/ofintech-desk" target="_blank" title="OfinTech Desk on DevHunt"><img src="https://devhunt.org/badge/ofintech-desk.svg" alt="OfinTech Desk - Featured on DevHunt" width="220" height="54" /></a>
-</p>
+> Mezgeb is built on [OfinTech Desk](https://github.com/OfinTech/ofinTech-Desk) (Apache-2.0, © OFIN INC) and keeps
+> its guardrails: arithmetic in code, never by the model; read-only ledger connectors; and a person's approval
+> before anything is sent or changed. Mezgeb prepares audit-ready material and decision support; it is not
+> certified by the National Bank of Ethiopia or the Ministry of Revenues (formerly ERCA). The rest of this
+> page is the upstream description of the product.
 
 ---
 

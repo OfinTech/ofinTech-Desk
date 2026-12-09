@@ -91,5 +91,5 @@ def _build_model(engine: Engine, ws_id: str, provider_id: str, model: str) -> Ch
         # one) was recorded as using no tokens at all. A server that refuses the field is asked once and no more.
         stream_usage=options.get("stream_usage", kind.kind != "mistral"),
         transport=transport,
-        extra_headers={"X-Title": "OfinTech Desk"} if kind.kind == "openrouter" else None,
+        extra_headers={"X-Title": "Mezgeb"} if kind.kind == "openrouter" else None,
     )

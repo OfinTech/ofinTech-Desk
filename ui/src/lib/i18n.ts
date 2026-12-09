@@ -8,6 +8,7 @@
 import ar from "../i18n/ar";
 import es from "../i18n/es";
 import fr from "../i18n/fr";
+import { rebrand } from "./brand";
 
 export type Lang = "en" | "ar" | "es" | "fr";
 export const LANGUAGES: { code: Lang; name: string; dir: "ltr" | "rtl" }[] = [
@@ -66,7 +67,7 @@ export const N = (text: string): string => text;
 
 /** Translate an English interface string. `{name}` placeholders are filled from `vars`. */
 export function tr(text: string, vars?: Record<string, string | number>): string {
-  let out = (current !== "en" && DICTS[current][text]) || text;
+  let out = rebrand((current !== "en" && DICTS[current][text]) || text);
   if (vars) for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
   return out;
 }

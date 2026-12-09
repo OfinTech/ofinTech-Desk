@@ -21,8 +21,8 @@ from docx.shared import Pt, RGBColor
 
 from .resolve import fmt_value
 
-AUTHOR = "OfinTech Desk"
-REVIEWER = "OfinTech Reviewer"
+AUTHOR = "Mezgeb"
+REVIEWER = "Mezgeb Reviewer"
 MUTED = RGBColor(0x6B, 0x72, 0x80)
 ACCENT = RGBColor(0x1F, 0x4E, 0x79)
 
@@ -112,7 +112,7 @@ def render_docx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
     if model.get("subtitle"):
         doc.add_paragraph(model["subtitle"], style="Subtitle")
     p = doc.add_paragraph()
-    r = p.add_run(f"Prepared by {meta.get('author') or 'OfinTech Desk'} on "
+    r = p.add_run(f"Prepared by {meta.get('author') or 'Mezgeb'} on "
                   f"{datetime.fromtimestamp(model['created_at']).strftime('%d %B %Y')}, version {meta.get('version', 1)}. "
                   "Figures are marked with their source [S] or calculation [C], listed at the end. "
                   "Highlighted figures have no source and must be checked.")
