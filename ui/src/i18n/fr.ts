@@ -2075,5 +2075,8 @@ const d: Record<string, string> = {
   "Blocked while data is kept inside the organization.": "Bloqu? tant que les donn?es restent au sein de l?organisation.",
   "Turn off cloud vision": "D?sactiver la vision cloud",
   "Allow cloud vision": "Autoriser la vision cloud",
+  // Mezgeb: demo company picker
+  "Demo company": "Entreprise de démonstration",
+  "Removing it deletes only what it brought in.": "La retirer supprime uniquement ce qu’elle a apporté.",
 };
 export default d;

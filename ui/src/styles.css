@@ -29,22 +29,27 @@
 
 :root {
   /* ---- 1. OfinTech brand primitives (official palette) ---------------------------------------- */
-  --ofin-navy: #122A41;          /* Mezgeb navy — brand foundation (upstream: #14243A) */
-  --mezgeb-gold: #B8902A;        /* Mezgeb gold — the accent bar of the mark */
-  --ofin-blue: #2563EB;          /* Primary Blue — the interactive colour */
-  --ofin-blue-2: #3B82F6;        /* Secondary Blue — hover, focus, charts */
-  --ofin-blue-light: #EFF6FF;    /* Light Blue — selected and tinted surfaces */
+  /* Mezgeb "Emerald and Gold" palette. The --ofin-* names are kept so upstream's components and their merges
+     stay untouched; only the values below change (upstream values in the comments). */
+  --ofin-navy: #122A41;          /* Mezgeb navy — logo, headings, dark theme ink (upstream #14243A) */
+  --mezgeb-emerald-deep: #0F3D33;/* deep emerald — navigation rail, brand surfaces */
+  --mezgeb-gold: #B8902A;        /* gold — accents only: too light for text on white (3:1) */
+  --mezgeb-gold-bright: #D4AF37; /* gold on dark surfaces (7:1 on navy) */
+  --mezgeb-gold-ink: #8A6A12;    /* gold as text on light surfaces (5.1:1) */
+  --ofin-blue: #13795B;          /* Emerald — the interactive colour, 5.4:1 on white (upstream #2563EB) */
+  --ofin-blue-2: #1F9A73;        /* light emerald — hover, focus, charts (upstream #3B82F6) */
+  --ofin-blue-light: #E7F3EE;    /* emerald wash — selected and tinted surfaces (upstream #EFF6FF) */
   --ofin-white: #FFFFFF;
-  --ofin-bg: #F8FAFC;            /* main background */
+  --ofin-bg: #F6F8F6;            /* main background */
   --ofin-surface: #FFFFFF;
-  --ofin-text: #172033;
-  --ofin-text-2: #64748B;
-  --ofin-border: #E2E8F0;
-  --ofin-muted: #F1F5F9;         /* muted background */
-  --ofin-success: #16A34A;
-  --ofin-warning: #D97706;
-  --ofin-error: #DC2626;
-  --ofin-info: #0284C7;
+  --ofin-text: #1B2430;
+  --ofin-text-2: #5B6676;
+  --ofin-border: #DCE3DE;
+  --ofin-muted: #EEF2EF;         /* muted background */
+  --ofin-success: #1E5A8A;      /* gains and success are blue: green is the brand colour (upstream #16A34A) */
+  --ofin-warning: #C2410C;
+  --ofin-error: #B42318;
+  --ofin-info: #0E7490;
 
   /* ---- 2. semantic tokens --------------------------------------------------------------------- */
   --color-bg: var(--ofin-bg);
@@ -56,7 +61,7 @@
   --color-text-tertiary: color-mix(in srgb, var(--ofin-text-2) 72%, var(--ofin-surface));
   --color-border: var(--ofin-border);
   --color-border-strong: color-mix(in srgb, var(--ofin-border) 55%, var(--ofin-text-2));
-  --color-brand: var(--ofin-navy);
+  --color-brand: var(--mezgeb-emerald-deep);
   --color-on-brand: var(--ofin-white);
   --color-primary: var(--ofin-blue);
   --color-primary-hover: color-mix(in srgb, var(--ofin-blue) 82%, var(--ofin-navy));
@@ -73,22 +78,22 @@
   --color-info-soft: color-mix(in srgb, var(--ofin-info) 11%, var(--ofin-surface));
   --color-scrim: rgba(20, 36, 58, .5);
   /* navigation rail: navy in both themes */
-  --rail-bg: var(--ofin-navy);
-  --rail-text: color-mix(in srgb, var(--ofin-white) 78%, var(--ofin-navy));
+  --rail-bg: var(--mezgeb-emerald-deep);
+  --rail-text: color-mix(in srgb, var(--ofin-white) 78%, var(--mezgeb-emerald-deep));
   --rail-text-strong: var(--ofin-white);
-  --rail-text-muted: color-mix(in srgb, var(--ofin-white) 50%, var(--ofin-navy));
-  --rail-hover: color-mix(in srgb, var(--ofin-white) 8%, var(--ofin-navy));
-  --rail-active: color-mix(in srgb, var(--ofin-blue) 42%, var(--ofin-navy));
+  --rail-text-muted: color-mix(in srgb, var(--ofin-white) 50%, var(--mezgeb-emerald-deep));
+  --rail-hover: color-mix(in srgb, var(--ofin-white) 8%, var(--mezgeb-emerald-deep));
+  --rail-active: color-mix(in srgb, var(--ofin-blue) 45%, var(--mezgeb-emerald-deep));
   --rail-active-text: var(--ofin-white);
-  --rail-border: color-mix(in srgb, var(--ofin-white) 12%, var(--ofin-navy));
-  --rail-field: color-mix(in srgb, var(--ofin-white) 6%, var(--ofin-navy));
+  --rail-border: color-mix(in srgb, var(--ofin-white) 12%, var(--mezgeb-emerald-deep));
+  --rail-field: color-mix(in srgb, var(--ofin-white) 6%, var(--mezgeb-emerald-deep));
   /* chart series, all from the palette; adjacent series differ in hue or lightness */
-  --series-1: var(--ofin-blue); --series-2: var(--ofin-navy); --series-3: var(--ofin-info);
+  --series-1: var(--ofin-blue); --series-2: var(--ofin-navy); --series-3: var(--mezgeb-gold);
   --series-4: var(--ofin-success); --series-5: var(--ofin-warning); --series-6: var(--ofin-text-2);
   --series-7: color-mix(in srgb, var(--ofin-blue-2) 55%, var(--ofin-blue-light)); --series-8: var(--ofin-error);
   /* value provenance: actual, forecast, budget, estimate, unverified */
   --prov-actual: var(--color-text); --prov-forecast: var(--ofin-blue-2); --prov-budget: var(--ofin-text-2);
-  --prov-estimate: var(--ofin-info); --prov-unverified: var(--ofin-warning);
+  --prov-estimate: var(--ofin-info); --prov-unverified: var(--mezgeb-gold-ink);
 
   /* ---- 3. component aliases -------------------------------------------------------------------- */
   --paper: var(--color-bg);
@@ -113,6 +118,7 @@
   --shadow: 0 1px 2px rgba(20, 36, 58, .05), 0 4px 16px rgba(20, 36, 58, .05);
   --radius: 6px;
   --radius-lg: 10px;
+  --mezgeb-dark: #0F2621;       /* dark theme surface (upstream used navy) */
   --brand-tile: var(--ofin-navy); --brand-tile-ink: var(--ofin-white); --brand-accent: var(--mezgeb-gold);
 
   /* typography: Inter for Latin, IBM Plex Sans Arabic for Arabic (see :root:lang(ar)) */
@@ -124,32 +130,33 @@
   color-scheme: light;
 }
 
-/* dark theme: the same palette on navy surfaces; interactive blue lifts one step for contrast */
+/* dark theme: the same palette on dark emerald surfaces; the interactive colour lifts one step for contrast */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-bg: color-mix(in srgb, var(--ofin-navy) 70%, #000);
-    --color-surface: var(--ofin-navy);
-    --color-surface-muted: color-mix(in srgb, var(--ofin-white) 6%, var(--ofin-navy));
-    --color-surface-selected: color-mix(in srgb, var(--ofin-blue) 22%, var(--ofin-navy));
-    --color-text: color-mix(in srgb, var(--ofin-white) 92%, var(--ofin-navy));
-    --color-text-secondary: color-mix(in srgb, var(--ofin-white) 62%, var(--ofin-navy));
-    --color-text-tertiary: color-mix(in srgb, var(--ofin-white) 46%, var(--ofin-navy));
-    --color-border: color-mix(in srgb, var(--ofin-white) 12%, var(--ofin-navy));
-    --color-border-strong: color-mix(in srgb, var(--ofin-white) 22%, var(--ofin-navy));
+    --color-bg: color-mix(in srgb, var(--mezgeb-dark) 70%, #000);
+    --color-surface: var(--mezgeb-dark);
+    --color-surface-muted: color-mix(in srgb, var(--ofin-white) 6%, var(--mezgeb-dark));
+    --color-surface-selected: color-mix(in srgb, var(--ofin-blue) 22%, var(--mezgeb-dark));
+    --color-text: color-mix(in srgb, var(--ofin-white) 92%, var(--mezgeb-dark));
+    --color-text-secondary: color-mix(in srgb, var(--ofin-white) 62%, var(--mezgeb-dark));
+    --color-text-tertiary: color-mix(in srgb, var(--ofin-white) 46%, var(--mezgeb-dark));
+    --color-border: color-mix(in srgb, var(--ofin-white) 12%, var(--mezgeb-dark));
+    --color-border-strong: color-mix(in srgb, var(--ofin-white) 22%, var(--mezgeb-dark));
     --color-primary: var(--ofin-blue-2);
     --color-primary-hover: color-mix(in srgb, var(--ofin-blue-2) 80%, var(--ofin-white));
-    --color-primary-soft: color-mix(in srgb, var(--ofin-blue) 22%, var(--ofin-navy));
+    --color-primary-soft: color-mix(in srgb, var(--ofin-blue) 22%, var(--mezgeb-dark));
     --color-success: color-mix(in srgb, var(--ofin-success) 70%, var(--ofin-white));
-    --color-success-soft: color-mix(in srgb, var(--ofin-success) 18%, var(--ofin-navy));
+    --color-success-soft: color-mix(in srgb, var(--ofin-success) 18%, var(--mezgeb-dark));
     --color-warning: color-mix(in srgb, var(--ofin-warning) 72%, var(--ofin-white));
-    --color-warning-soft: color-mix(in srgb, var(--ofin-warning) 18%, var(--ofin-navy));
+    --color-warning-soft: color-mix(in srgb, var(--ofin-warning) 18%, var(--mezgeb-dark));
     --color-error: color-mix(in srgb, var(--ofin-error) 70%, var(--ofin-white));
-    --color-error-soft: color-mix(in srgb, var(--ofin-error) 18%, var(--ofin-navy));
+    --color-error-soft: color-mix(in srgb, var(--ofin-error) 18%, var(--mezgeb-dark));
     --color-info: color-mix(in srgb, var(--ofin-info) 70%, var(--ofin-white));
-    --color-info-soft: color-mix(in srgb, var(--ofin-info) 18%, var(--ofin-navy));
+    --color-info-soft: color-mix(in srgb, var(--ofin-info) 18%, var(--mezgeb-dark));
     --color-scrim: rgba(0, 0, 0, .6);
-    --rail-bg: color-mix(in srgb, var(--ofin-navy) 85%, #000);
-    --series-2: color-mix(in srgb, var(--ofin-white) 70%, var(--ofin-navy));
+    --rail-bg: color-mix(in srgb, var(--mezgeb-dark) 85%, #000);
+    --series-2: color-mix(in srgb, var(--ofin-white) 70%, var(--mezgeb-dark)); --series-3: var(--mezgeb-gold-bright);
+    --prov-unverified: var(--mezgeb-gold-bright);
     --series-6: color-mix(in srgb, var(--ofin-text-2) 60%, var(--ofin-white));
     --prov-actual: var(--color-text);
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
@@ -157,29 +164,30 @@
   }
 }
 :root[data-theme="dark"] {
-  --color-bg: color-mix(in srgb, var(--ofin-navy) 70%, #000);
-  --color-surface: var(--ofin-navy);
-  --color-surface-muted: color-mix(in srgb, var(--ofin-white) 6%, var(--ofin-navy));
-  --color-surface-selected: color-mix(in srgb, var(--ofin-blue) 22%, var(--ofin-navy));
-  --color-text: color-mix(in srgb, var(--ofin-white) 92%, var(--ofin-navy));
-  --color-text-secondary: color-mix(in srgb, var(--ofin-white) 62%, var(--ofin-navy));
-  --color-text-tertiary: color-mix(in srgb, var(--ofin-white) 46%, var(--ofin-navy));
-  --color-border: color-mix(in srgb, var(--ofin-white) 12%, var(--ofin-navy));
-  --color-border-strong: color-mix(in srgb, var(--ofin-white) 22%, var(--ofin-navy));
+  --color-bg: color-mix(in srgb, var(--mezgeb-dark) 70%, #000);
+  --color-surface: var(--mezgeb-dark);
+  --color-surface-muted: color-mix(in srgb, var(--ofin-white) 6%, var(--mezgeb-dark));
+  --color-surface-selected: color-mix(in srgb, var(--ofin-blue) 22%, var(--mezgeb-dark));
+  --color-text: color-mix(in srgb, var(--ofin-white) 92%, var(--mezgeb-dark));
+  --color-text-secondary: color-mix(in srgb, var(--ofin-white) 62%, var(--mezgeb-dark));
+  --color-text-tertiary: color-mix(in srgb, var(--ofin-white) 46%, var(--mezgeb-dark));
+  --color-border: color-mix(in srgb, var(--ofin-white) 12%, var(--mezgeb-dark));
+  --color-border-strong: color-mix(in srgb, var(--ofin-white) 22%, var(--mezgeb-dark));
   --color-primary: var(--ofin-blue-2);
   --color-primary-hover: color-mix(in srgb, var(--ofin-blue-2) 80%, var(--ofin-white));
-  --color-primary-soft: color-mix(in srgb, var(--ofin-blue) 22%, var(--ofin-navy));
+  --color-primary-soft: color-mix(in srgb, var(--ofin-blue) 22%, var(--mezgeb-dark));
   --color-success: color-mix(in srgb, var(--ofin-success) 70%, var(--ofin-white));
-  --color-success-soft: color-mix(in srgb, var(--ofin-success) 18%, var(--ofin-navy));
+  --color-success-soft: color-mix(in srgb, var(--ofin-success) 18%, var(--mezgeb-dark));
   --color-warning: color-mix(in srgb, var(--ofin-warning) 72%, var(--ofin-white));
-  --color-warning-soft: color-mix(in srgb, var(--ofin-warning) 18%, var(--ofin-navy));
+  --color-warning-soft: color-mix(in srgb, var(--ofin-warning) 18%, var(--mezgeb-dark));
   --color-error: color-mix(in srgb, var(--ofin-error) 70%, var(--ofin-white));
-  --color-error-soft: color-mix(in srgb, var(--ofin-error) 18%, var(--ofin-navy));
+  --color-error-soft: color-mix(in srgb, var(--ofin-error) 18%, var(--mezgeb-dark));
   --color-info: color-mix(in srgb, var(--ofin-info) 70%, var(--ofin-white));
-  --color-info-soft: color-mix(in srgb, var(--ofin-info) 18%, var(--ofin-navy));
+  --color-info-soft: color-mix(in srgb, var(--ofin-info) 18%, var(--mezgeb-dark));
   --color-scrim: rgba(0, 0, 0, .6);
-  --rail-bg: color-mix(in srgb, var(--ofin-navy) 85%, #000);
-  --series-2: color-mix(in srgb, var(--ofin-white) 70%, var(--ofin-navy));
+  --rail-bg: color-mix(in srgb, var(--mezgeb-dark) 85%, #000);
+  --series-2: color-mix(in srgb, var(--ofin-white) 70%, var(--mezgeb-dark)); --series-3: var(--mezgeb-gold-bright);
+    --prov-unverified: var(--mezgeb-gold-bright);
   --series-6: color-mix(in srgb, var(--ofin-text-2) 60%, var(--ofin-white));
   --prov-actual: var(--color-text);
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
@@ -243,6 +251,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   text-decoration: none; font-weight: 520; }
 .nav a:hover { background: var(--rail-hover); color: var(--rail-text-strong); }
 .nav a[aria-current="page"] { background: var(--rail-active); color: var(--rail-active-text); font-weight: 600; }
+/* Mezgeb: a gold marker on the current page */
+.nav a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--mezgeb-gold-bright); }
+[dir="rtl"] .nav a[aria-current="page"] { box-shadow: inset -3px 0 0 var(--mezgeb-gold-bright); }
 .nav svg { width: 18px; height: 18px; flex: none; opacity: .9; }
 .nav .count { margin-inline-start: auto; background: var(--ofin-warning); color: var(--ofin-white); border-radius: 10px; font-size: 11px;
   padding: 0 7px; font-weight: 700; line-height: 18px; font-variant-numeric: tabular-nums; }
@@ -771,6 +782,9 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .exec-tile:hover { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-wash); }
 .exec-tile-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--t-sm); color: var(--ink-2); font-weight: 560; }
 .exec-tile-value { font-family: var(--font-figures); font-size: var(--t-2xl); font-weight: 680; letter-spacing: -0.02em; line-height: 1.15; text-align: start; }
+/* A bank's figures run to billions ("ETB 2,905,311,364.46"): the value shrinks to its tile instead of being cut off. */
+.exec-tile { container-type: inline-size; min-width: 0; }
+.exec-tile-value { font-size: clamp(var(--t-md), 8.2cqi, var(--t-2xl)); overflow-wrap: anywhere; }
 .exec-tile-deltas { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .exec-tile-why { font-size: var(--t-xs); color: var(--ink-3); line-height: 1.4; margin-top: auto; }
 .exec-tile .spark { height: 30px; }

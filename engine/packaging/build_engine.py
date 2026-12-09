@@ -19,6 +19,8 @@ cmd = [
     "--add-data", f"{root / 'desk_engine' / 'skills' / 'builtin'}{sep}desk_engine/skills/builtin",
     # The three invented files "Try it with a demo company" loads (desk_engine/demo.py looks for them here).
     "--add-data", f"{root.parent / 'examples' / 'demo-company' / 'HarborLine-demo' / 'ofintech-desk'}{sep}desk_engine/demo_company",
+    # Mezgeb: the Ethiopian demo companies (companies.json and one folder each), found by demo._et_directory.
+    "--add-data", f"{root.parent / 'examples' / 'demo-company-et'}{sep}desk_engine/demo_company_et",
     "--collect-submodules", "desk_engine",
     "--collect-submodules", "uvicorn",
     # not --collect-all mcp: that imports every submodule, and mcp.cli turns its missing optional extra
