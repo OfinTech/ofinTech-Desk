@@ -13,13 +13,13 @@ This page covers the cloud client.
 
 - Opens the Team Server at start. People sign in with their e-mail and password, or with Google (below).
 - Shows a *cannot reach the server* page with **Try again** when the computer is offline.
-- Opens `ofintech-desk://` links from Excel and Word files in the app.
+- Opens `mezgeb-desk://` links from Excel and Word files in the app.
 - Keeps the security settings of the standalone app: sandboxed page, no Node, navigation pinned to the server,
   external links in the system browser, permission requests denied.
 - *File → Connect to a Team Server…* can point it at another server; there is no local mode in this edition.
 
 **Google sign-in.** Google does not allow sign-in inside embedded browsers, so the app opens Google in the system
-browser. After sign-in the browser shows *You are signed in* and opens the app through `ofintech-desk://`; the app
+browser. After sign-in the browser shows *You are signed in* and opens the app through `mezgeb-desk://`; the app
 then redeems a one-time code in its own window. The code is valid for two minutes, works once, and only for the app
 that started the sign-in (it holds a secret verifier whose hash was sent at the start), so a link sent by someone
 else cannot sign a person into another account.
@@ -59,7 +59,7 @@ the same page over the same HTTPS they already trust, so there is nothing for an
 nothing to sign and nothing to notarise. Safari does not read the manifest, which is why `index.html` also carries
 `apple-touch-icon` and the two `apple-mobile-web-app-*` tags.
 
-What it does not give you: a protocol handler for `ofintech-desk://` links, and a presence in the Applications
+What it does not give you: a protocol handler for `mezgeb-desk://` links, and a presence in the Applications
 folder for people who look there first. Those need the packaged app below.
 
 `e2e/installable.py` holds the parts that make it work — the manifest linked, served as a manifest, an icon at 192

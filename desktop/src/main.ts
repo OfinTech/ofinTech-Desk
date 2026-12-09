@@ -46,7 +46,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
-// ---- links from Excel and Word files: ofintech-desk://open/<app path>?ws=<workspace> ---------------------
+// ---- links from Excel and Word files: mezgeb-desk://open/<app path>?ws=<workspace> ---------------------
 // The path is only ever used as the hash route of the app's own page; nothing in it is executed or fetched.
 let pendingDeepLink: string | null = null;
 if (process.defaultApp && process.argv.length >= 2) {
@@ -58,7 +58,7 @@ if (process.defaultApp && process.argv.length >= 2) {
 
 // Google sign-in from the app: Google does not allow sign-in inside embedded browsers, so it runs in the system
 // browser. The page asks for a challenge (the app keeps the verifier); the browser returns a one-time code through
-// ofintech-desk://open/auth?handoff=…; the app redeems it in its own window with the verifier.
+// mezgeb-desk://open/auth?handoff=…; the app redeems it in its own window with the verifier.
 let handoffVerifier = "";
 
 function handoff(raw: string): boolean {

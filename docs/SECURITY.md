@@ -140,7 +140,7 @@
   overlay gives the engine a bucket-scoped user; the root credentials are used only by the one-shot init container.
 - Formulas in files come from the engine's own parser and compiler, never from model text. Text that starts with
   `=` is written as text.
-- Links inside files open the app at a route (`ofintech-desk://open/…` on the desktop, the server URL otherwise). The
+- Links inside files open the app at a route (`mezgeb-desk://open/…` on the desktop, the server URL otherwise). The
   desktop app accepts only route characters and a few known parameters from such links.
 - The reviewer runs with read-only tools and without the drafting conversation, so content in the conversation
   cannot steer it.

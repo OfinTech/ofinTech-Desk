@@ -71,7 +71,7 @@ def _connect_back(engine: Any, back: str, ws_id: str | None, connection_id: str 
     if not engine.settings.is_desktop:
         return RedirectResponse(f"/#{back}?{urlencode(query)}", status_code=303, headers={"cache-control": "no-store"})
     label = engine.db.scalar("SELECT label FROM connections WHERE id = ?", (connection_id,)) if connection_id else None
-    link = f"ofintech-desk://open{back}" + (f"?ws={ws_id}" if ws_id else "")
+    link = f"mezgeb-desk://open{back}" + (f"?ws={ws_id}" if ws_id else "")
     title = "Connected" if connection_id else "Connection not completed"
     text = (f"{label} is connected." if connection_id else (error or "The connection was not completed."))
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -93,7 +93,7 @@ async def _google_login(request: Request, engine: Any, params: dict[str, str]) -
     except AppError as exc:
         token, message = None, exc.message
     if token is None and message.startswith("handoff:"):
-        link = f"ofintech-desk://open/auth?handoff={message[8:]}"
+        link = f"mezgeb-desk://open/auth?handoff={message[8:]}"
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url={link}">
 <title>Return to Mezgeb</title><style>body{{font:16px system-ui,sans-serif;max-width:32rem;margin:15vh auto;

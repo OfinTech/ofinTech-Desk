@@ -21,7 +21,7 @@ extraResources:
 asar: true
 protocols:
   - name: Mezgeb Desk link
-    schemes: [ofintech-desk]
+    schemes: [mezgeb-desk]
 mac:
   category: public.app-category.finance
   hardenedRuntime: true
@@ -33,5 +33,5 @@ nsis:
   allowToChangeInstallationDirectory: true
 linux:
   category: Office;Finance
-  mimeTypes: [x-scheme-handler/ofintech-desk]
+  mimeTypes: [x-scheme-handler/mezgeb-desk]
   target: [AppImage, deb]

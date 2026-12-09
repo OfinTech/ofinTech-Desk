@@ -167,7 +167,7 @@ class Accounts(unittest.TestCase):
         r = system_browser.get("/oauth/callback", params={"code": "ok-code", "state": state}, follow_redirects=False)
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("set-cookie", r.headers)  # no session in the browser
-        code = re.search(r"ofintech-desk://open/auth\?handoff=([A-Za-z0-9_-]+)", r.text).group(1)
+        code = re.search(r"mezgeb-desk://open/auth\?handoff=([A-Za-z0-9_-]+)", r.text).group(1)
         app_window = self.client()
         bad = app_window.get("/api/auth/desktop-handoff", params={"code": code, "verifier": "w" * 50},
                              follow_redirects=False)

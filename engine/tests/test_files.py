@@ -267,7 +267,7 @@ class FilesApi(unittest.TestCase):
         self.assertIn("w:highlight", body)
         self.assertIn("No source found", comments)
         self.assertIn("Sources and calculations", body)
-        self.assertIn("ofintech-desk://open/data/", self._rels(docx_bytes))
+        self.assertIn("mezgeb-desk://open/data/", self._rels(docx_bytes))
 
     @staticmethod
     def _rels(data: bytes) -> str:

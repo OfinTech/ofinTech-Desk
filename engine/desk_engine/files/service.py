@@ -48,7 +48,7 @@ class Files:
             sep = "&" if "?" in path else "?"
             target = f"{path}{sep}ws={quote(ws_id)}"
             if s.is_desktop:
-                return f"ofintech-desk://open/{target}"
+                return f"mezgeb-desk://open/{target}"
             return f"{s.public_url.rstrip('/')}/#/{target}"
 
         return url
