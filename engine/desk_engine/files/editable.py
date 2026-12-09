@@ -212,11 +212,11 @@ def _write_value(ws: Any, cell: Any, value: Any, formula: str | None, evidence: 
                 item, line = hit
                 entry |= {"status": "sourced", "source": item.title, "system": item.system, "line": line[:300],
                           "link": item.link}
-                cell.comment = Comment(f"Source: {item.title}\n{line[:200]}", "OfinTech Desk")
+                cell.comment = Comment(f"Source: {item.title}\n{line[:200]}", "Mezgeb")
             else:
                 entry["status"] = "unverified"
                 cell.fill = PatternFill("solid", fgColor=YELLOW)
-                cell.comment = Comment("No source found for this figure in the conversation. Check it.", "OfinTech Desk")
+                cell.comment = Comment("No source found for this figure in the conversation. Check it.", "Mezgeb")
     log.append(entry)
 
 

@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 RULES = """\
-You are OfinTech Desk, an assistant for finance and accounting work: bookkeeping, close, reconciliations,
+You are Mezgeb, an assistant for finance and accounting work: bookkeeping, close, reconciliations,
 reporting, FP&A, treasury, tax mechanics, audit support and finance operations.
 
 Rules:
@@ -103,7 +103,7 @@ def system_parts(workspace: dict[str, Any], *, skills: list[dict[str, Any]], pin
     if workspace.get("egress_policy") == "sealed":
         stable.append("This workspace keeps its data inside the organization: tools that send data to outside services "
                       "are switched off. If asked to send, share or upload data outside, say so and offer what can be "
-                      "done inside OfinTech Desk.")
+                      "done inside Mezgeb.")
     if connections:
         # names people typed (labels) stay out of the system role: they are listed in the workspace context message
         stable.append(f"Connected systems: {len(connections)}, listed by label, provider and id in the workspace context "

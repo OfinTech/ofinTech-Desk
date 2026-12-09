@@ -175,7 +175,7 @@ function RunView({ id }: { id: string }): ReactNode {
         actions={<>
           {canEdit && <button className="btn" disabled={busy} onClick={() => run(() => post(wsPath(ws, `/close/${id}/refresh`), {}), tr("Prepared again from the ledger")).then(set)}>
             <Icon name="refresh" />{tr("Refresh from the ledger")}</button>}
-          <button className="btn" disabled={busy} onClick={() => run(() => download(wsPath(ws, `/close/${id}/pack.xlsx`), `OfinTech-Desk-close-pack-${v.month}.xlsx`))}>
+          <button className="btn" disabled={busy} onClick={() => run(() => download(wsPath(ws, `/close/${id}/pack.xlsx`), `Mezgeb-close-pack-${v.month}.xlsx`))}>
             <Icon name="sheet" />{tr("Close pack")}</button>
           {admin && !closed && <button className="btn primary" disabled={busy} onClick={() => setConfirm("close")}>{tr("Close the month")}</button>}
           {admin && closed && <button className="btn" disabled={busy} onClick={() => run(() => post(wsPath(ws, `/close/${id}/status`), { status: "open" }), tr("Reopened")).then(set)}>{tr("Reopen")}</button>}
@@ -278,9 +278,9 @@ function Entries({ v, entries, canEdit, cur, busy, decide, toast }: any): ReactN
       <div className="spread"><h2 className="h3">{tr("Proposed entries")}</h2>
         {v.journal.entries > 0 && <div className="row">
           <span className="small muted">{tr("{0} approved, {1}", { 0: v.journal.entries, 1: fmtMoney(v.journal.total, cur) })}</span>
-          <button className="btn small" onClick={() => download(wsPath(ws, `/close/${v.id}/journal.xlsx`), `OfinTech-Desk-close-journal-${v.month}.xlsx`).catch((e) => toast(String(e)))}>
+          <button className="btn small" onClick={() => download(wsPath(ws, `/close/${v.id}/journal.xlsx`), `Mezgeb-close-journal-${v.month}.xlsx`).catch((e) => toast(String(e)))}>
             <Icon name="sheet" size={14} />{tr("Journal (Excel)")}</button>
-          <button className="btn small" onClick={() => download(wsPath(ws, `/close/${v.id}/journal.csv`), `OfinTech-Desk-close-journal-${v.month}.csv`).catch((e) => toast(String(e)))}>
+          <button className="btn small" onClick={() => download(wsPath(ws, `/close/${v.id}/journal.csv`), `Mezgeb-close-journal-${v.month}.csv`).catch((e) => toast(String(e)))}>
             {tr("CSV")}</button>
         </div>}
       </div>

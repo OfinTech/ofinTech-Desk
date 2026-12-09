@@ -1,3 +1,17 @@
+Mezgeb Enterprise and Mezgeb Desk
+Copyright 2026 Mezgeb
+
+Mezgeb is a modified version of OfinTech Desk, adapted for finance teams in Ethiopia. The changes are licensed
+under the Apache License, Version 2.0 (see LICENSE). Files changed from the original carry the history of those
+changes in this repository's git log.
+
+"Mezgeb" and the Mezgeb logo (docs/brand/mezgeb-*) identify this modified version. The name "OfinTech Desk" is
+used below and in the source only to describe the origin of the software.
+
+The original NOTICE of OfinTech Desk follows, unchanged.
+
+--------------------------------------------------------------------------------------------------------------------
+
 OfinTech Desk
 Copyright 2026 OFIN INC
 8 The Green, Suite B, Dover, DE 19901, United States

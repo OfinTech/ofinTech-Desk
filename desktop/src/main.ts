@@ -46,7 +46,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
-// ---- links from Excel and Word files: ofintech-desk://open/<app path>?ws=<workspace> ---------------------
+// ---- links from Excel and Word files: mezgeb-desk://open/<app path>?ws=<workspace> ---------------------
 // The path is only ever used as the hash route of the app's own page; nothing in it is executed or fetched.
 let pendingDeepLink: string | null = null;
 if (process.defaultApp && process.argv.length >= 2) {
@@ -58,7 +58,7 @@ if (process.defaultApp && process.argv.length >= 2) {
 
 // Google sign-in from the app: Google does not allow sign-in inside embedded browsers, so it runs in the system
 // browser. The page asks for a challenge (the app keeps the verifier); the browser returns a one-time code through
-// ofintech-desk://open/auth?handoff=…; the app redeems it in its own window with the verifier.
+// mezgeb-desk://open/auth?handoff=…; the app redeems it in its own window with the verifier.
 let handoffVerifier = "";
 
 function handoff(raw: string): boolean {
@@ -120,13 +120,13 @@ function masterKey(): string {
     safeStorage.setUsePlainTextEncryption(true);
     if (!warnedBasic && !process.env.DESK_SMOKE_OUT) {
       warnedBasic = true;
-      void dialog.showMessageBox({ type: "warning", title: "OfinTech Desk",
+      void dialog.showMessageBox({ type: "warning", title: "Mezgeb Desk",
         message: "No system keyring was found, so stored credentials are protected only by file permissions. Install and "
           + "unlock GNOME Keyring or KWallet for stronger protection." });
     }
   }
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("The operating system's secure storage is not available, so OfinTech Desk cannot protect your "
+    throw new Error("The operating system's secure storage is not available, so Mezgeb Desk cannot protect your "
       + "credentials.");
   }
   if (existsSync(file)) {
@@ -195,7 +195,7 @@ function startEngine(): Promise<number> {
       log.write(`\n[engine exited with code ${code}]\n`);
       if (!settled) { settled = true; clearTimeout(timer); reject(new Error(`The engine stopped (code ${code}). Log: ${logFile}`)); }
       else if (!quitting) {
-        dialog.showErrorBox("OfinTech Desk", `The engine stopped unexpectedly (code ${code}). Restart the app. Log: ${logFile}`);
+        dialog.showErrorBox("Mezgeb Desk", `The engine stopped unexpectedly (code ${code}). Restart the app. Log: ${logFile}`);
       }
     });
     child.on("error", (err) => {
@@ -225,7 +225,7 @@ function openSafe(url: string): void {
 
 function createWindow(url: string): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1360, height: 880, minWidth: 1024, minHeight: 680, show: false, title: "OfinTech Desk",
+    width: 1360, height: 880, minWidth: 1024, minHeight: 680, show: false, title: "Mezgeb Desk",
     backgroundColor: "#f6f7f5",
     webPreferences: {
       preload: join(__dirname, "preload.js"),
@@ -295,7 +295,7 @@ ipcMain.handle("desk:set-server", async (event, url: unknown) => {
     try {
       const resp = await fetch(new URL("/health", url).toString());
       const body = await resp.json();
-      if (body.mode !== "server") return { ok: false, error: "That address is not an OfinTech Desk Team Server." };
+      if (body.mode !== "server") return { ok: false, error: "That address is not a Mezgeb Desk Team Server." };
     } catch {
       return { ok: false, error: "The server could not be reached." };
     }
@@ -396,7 +396,7 @@ app.whenReady().then(async () => {
       mainWindow.webContents.once("did-finish-load", () => openDeepLink(link));
     }
   } catch (err) {
-    dialog.showErrorBox("OfinTech Desk could not start", err instanceof Error ? err.message : String(err));
+    dialog.showErrorBox("Mezgeb Desk could not start", err instanceof Error ? err.message : String(err));
     app.quit();
   }
 });

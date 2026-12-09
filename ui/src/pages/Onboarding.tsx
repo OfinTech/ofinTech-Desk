@@ -4,6 +4,7 @@ import type { Session } from "../lib/app";
 import { CURRENCIES, MONTHS } from "../lib/format";
 import { BrandMark, ErrorBox, Wordmark, Field, errorText } from "../components/ui";
 import { tr } from "../lib/i18n";
+import { BRAND } from "../lib/brand";
 
 const FRAMEWORKS = ["IFRS", "IFRS for SMEs", "US GAAP", "UK GAAP (FRS 102)", "Local GAAP", "Other"];
 
@@ -47,7 +48,7 @@ export function Onboarding({ session, onDone, embedded }: { session: Session; on
 
   return (
     <div className="page" style={{ maxWidth: 720, margin: embedded ? undefined : "0 auto", paddingTop: embedded ? undefined : 64 }}>
-      {!embedded && <div className="row" style={{ marginBottom: 24 }}><BrandMark /><Wordmark height={16} /><strong className="brand-desk">Desk</strong></div>}
+      {!embedded && <div className="row" style={{ marginBottom: 24 }}><BrandMark /><Wordmark height={16} /><strong className="brand-desk">{BRAND.tier}</strong></div>}
       <h1>{embedded ? tr("New workspace") : `Welcome${session.user ? ", " + session.user.name.split(" ")[0] : ""}`}</h1>
       <p className="muted" style={{ margin: "6px 0 24px", maxWidth: "60ch" }}>{tr("A workspace holds one company's books, data, dashboards and conversations. These settings tell the assistant which currency, fiscal year and accounting framework to use.")}</p>
       <form className="panel panel-pad stack" onSubmit={submit}>

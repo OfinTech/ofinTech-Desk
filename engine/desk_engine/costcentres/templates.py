@@ -127,7 +127,7 @@ def budget_template(name: str = "Project budget", currency: str = "USD") -> byte
     dv.add(f"C2:C{total_row - 1}")
     guide = wb.create_sheet("How to fill in")
     for line in [
-        f"{name}: budget lines for a cost centre in OfinTech Desk",
+        f"{name}: budget lines for a cost centre in Mezgeb",
         "",
         "1. One line per budget item on the Budget sheet. Keep the header row as it is.",
         "2. Code: the ledger account code the line covers (a prefix such as 51 covers 5100, 5110…). Leave it empty when there is none;",
@@ -197,7 +197,7 @@ def ledger_template(currency: str = "USD") -> bytes:
         "Cost centre tags  Project: Riyadh tower | Department: Sales (40%) — any dimension your system has (optional).",
     ]
     lines = [
-        "General ledger for OfinTech Desk: one row per journal line",
+        "General ledger for Mezgeb: one row per journal line",
         "",
         "Keep the header row exactly as it is and delete the example rows before you upload.",
         "",

@@ -22,7 +22,7 @@ from ..web import BodyTooLarge, read_body
 log = logging.getLogger("desk.public")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>OfinTech Desk</title><style>
+<title>Mezgeb</title><style>
 body{{font:16px/1.5 system-ui,sans-serif;background:#f3f5f4;color:#14231d;display:grid;place-items:center;min-height:100vh;margin:0}}
 main{{max-width:28rem;padding:2rem;background:#fff;border:1px solid #d5dcd8;border-radius:10px}}
 h1{{font-size:1.25rem;margin:0 0 .5rem}}p{{margin:.25rem 0}}
@@ -46,7 +46,7 @@ async def oauth_callback(request: Request) -> Response:
     ws_id = pending["workspace_id"] if pending else None
     if pending is None:  # not started from this app (or already used): no page to return to
         return page("Connection not completed", "This sign-in link has expired or was already used. Start the "
-                    "connection again from OfinTech Desk.", 400)
+                    "connection again from Mezgeb.", 400)
     try:
         result = await complete_callback(engine, params)
     except AppError as exc:
@@ -71,14 +71,14 @@ def _connect_back(engine: Any, back: str, ws_id: str | None, connection_id: str 
     if not engine.settings.is_desktop:
         return RedirectResponse(f"/#{back}?{urlencode(query)}", status_code=303, headers={"cache-control": "no-store"})
     label = engine.db.scalar("SELECT label FROM connections WHERE id = ?", (connection_id,)) if connection_id else None
-    link = f"ofintech-desk://open{back}" + (f"?ws={ws_id}" if ws_id else "")
+    link = f"mezgeb-desk://open{back}" + (f"?ws={ws_id}" if ws_id else "")
     title = "Connected" if connection_id else "Connection not completed"
     text = (f"{label} is connected." if connection_id else (error or "The connection was not completed."))
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="1;url={html.escape(link)}">
 <title>{html.escape(title)}</title><style>body{{font:16px system-ui,sans-serif;max-width:32rem;margin:15vh auto;
 padding:0 1rem;color:#1d2433}}a{{color:#1e4fa3}}</style></head><body><h1>{html.escape(title)}</h1>
-<p>{html.escape(text)}</p><p><a href="{html.escape(link)}">Return to OfinTech Desk</a>. You can close this tab.</p></body></html>""",
+<p>{html.escape(text)}</p><p><a href="{html.escape(link)}">Return to Mezgeb</a>. You can close this tab.</p></body></html>""",
                         status_code=200 if connection_id else 400, headers={"cache-control": "no-store"})
 
 
@@ -93,12 +93,12 @@ async def _google_login(request: Request, engine: Any, params: dict[str, str]) -
     except AppError as exc:
         token, message = None, exc.message
     if token is None and message.startswith("handoff:"):
-        link = f"ofintech-desk://open/auth?handoff={message[8:]}"
+        link = f"mezgeb-desk://open/auth?handoff={message[8:]}"
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url={link}">
-<title>Return to OfinTech Desk</title><style>body{{font:16px system-ui,sans-serif;max-width:32rem;margin:15vh auto;
+<title>Return to Mezgeb</title><style>body{{font:16px system-ui,sans-serif;max-width:32rem;margin:15vh auto;
 padding:0 1rem;color:#1d2433}}a{{color:#1e4fa3}}</style></head><body><h1>You are signed in</h1>
-<p>Return to the OfinTech Desk app. If it did not open, <a href="{link}">open OfinTech Desk</a>.</p>
+<p>Return to the Mezgeb app. If it did not open, <a href="{link}">open Mezgeb</a>.</p>
 <p>You can close this tab.</p></body></html>""", headers={"cache-control": "no-store"})
     if token is None:
         return page("Sign-in not completed", message, 400)

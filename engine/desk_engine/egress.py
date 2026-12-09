@@ -10,7 +10,7 @@ Two levels, both enforced in code rather than by the model's instructions:
   server may still reach (an internal accounting system, a licensed open-banking gateway) are listed in
   ``DESK_EGRESS_ALLOW``. The network around the server should enforce the same (deploy/sealed.compose.yml).
 
-Payments: OfinTech Desk reads banking and accounting data; it never initiates, approves, schedules or changes a
+Payments: Mezgeb reads banking and accounting data; it never initiates, approves, schedules or changes a
 payment, a transfer or a beneficiary. Tools that would are refused when they are registered (built-in tools) or
 listed (MCP tools), and again when they are called.
 """

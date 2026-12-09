@@ -28,8 +28,8 @@ export function TemplateLinks({ kinds = ["budget", "ledger"] }: { kinds?: ("budg
   const { ws } = useApp();
   const { busy, run } = useAction();
   const names: Record<string, [string, string]> = {
-    budget: [tr("Budget template"), "OfinTech-Desk-budget-template.xlsx"],
-    ledger: [tr("General ledger template"), "OfinTech-Desk-general-ledger-template.xlsx"],
+    budget: [tr("Budget template"), "Mezgeb-budget-template.xlsx"],
+    ledger: [tr("General ledger template"), "Mezgeb-general-ledger-template.xlsx"],
   };
   return (
     <>

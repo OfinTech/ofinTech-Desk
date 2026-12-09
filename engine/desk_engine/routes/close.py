@@ -139,7 +139,7 @@ async def journal(ctx: Ctx) -> Response:
 
     v = ctx.engine.close.view(ctx.ws_id, ctx.request.path_params["rid"])
     fmt = ctx.request.path_params["fmt"]
-    name = f"OfinTech-Desk-close-journal-{v['month']}"
+    name = f"Mezgeb-close-journal-{v['month']}"
     if fmt == "csv":
         return Response(journal_csv(v), media_type="text/csv; charset=utf-8",
                         headers={"content-disposition": f'attachment; filename="{name}.csv"'})
@@ -156,4 +156,4 @@ async def pack(ctx: Ctx) -> Response:
     v = ctx.engine.close.view(ctx.ws_id, ctx.request.path_params["rid"])
     data = await asyncio.to_thread(pack_xlsx, v, ctx.workspace.get("name") or "", ctx.workspace.get("base_currency") or "")
     return Response(data, media_type=XLSX, headers={
-        "content-disposition": f'attachment; filename="OfinTech-Desk-close-pack-{v["month"]}.xlsx"'})
+        "content-disposition": f'attachment; filename="Mezgeb-close-pack-{v["month"]}.xlsx"'})

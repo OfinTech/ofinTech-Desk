@@ -29,7 +29,7 @@ STORED_KIND = "stored"     # a document kept as it arrived: opened by downloadin
 
 def _safe_name(title: str) -> str:
     keep = "".join(ch if ch.isalnum() or ch in " -_()&" else " " for ch in title)
-    return " ".join(keep.split())[:80] or "OfinTech file"
+    return " ".join(keep.split())[:80] or "Mezgeb file"
 
 
 class Files:
@@ -48,7 +48,7 @@ class Files:
             sep = "&" if "?" in path else "?"
             target = f"{path}{sep}ws={quote(ws_id)}"
             if s.is_desktop:
-                return f"ofintech-desk://open/{target}"
+                return f"mezgeb-desk://open/{target}"
             return f"{s.public_url.rstrip('/')}/#/{target}"
 
         return url

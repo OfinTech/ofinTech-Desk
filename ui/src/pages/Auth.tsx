@@ -3,6 +3,7 @@ import { get, post } from "../lib/api";
 import type { Session } from "../lib/app";
 import { BrandMark, ErrorBox, LanguagePicker, Wordmark, Field, errorText } from "../components/ui";
 import { tr } from "../lib/i18n";
+import { BRAND } from "../lib/brand";
 
 function Tape(): ReactNode {
   // an adding-machine tape: the product's promise in figures that add up
@@ -19,7 +20,7 @@ function Tape(): ReactNode {
 function Art(): ReactNode {
   return (
     <section className="auth-art">
-      <div className="spread"><div className="row"><BrandMark /><Wordmark height={16} /><strong className="brand-desk">Desk</strong></div>
+      <div className="spread"><div className="row"><BrandMark /><Wordmark height={16} /><strong className="brand-desk">{BRAND.tier}</strong></div>
         <LanguagePicker compact /></div>
       <div>
         <h1 style={{ fontSize: 40, maxWidth: "14ch", marginBottom: 16 }}>{tr("Every figure traced to its source.")}</h1>

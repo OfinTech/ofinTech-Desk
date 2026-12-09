@@ -15,7 +15,7 @@ conversation then checks the file before anyone shares it.
 
 Every row also has a **Ref** column. It links to the **Sources** sheet, which lists each source with its system,
 the time it was retrieved, what was used, and a link that opens the source in OfinTech Desk. The desktop app
-registers `ofintech-desk://` links for this; on a Team Server the links are the server's own addresses.
+registers `mezgeb-desk://` links for this; on a Team Server the links are the server's own addresses.
 
 In **reports**, the narrative quotes figures from the tables through placeholders such as `{{pl.total.variance}}`
 or `{{[pl:Revenue:actual] / [pl:total:actual] | percent}}`, so a sentence cannot drift from its table. Each

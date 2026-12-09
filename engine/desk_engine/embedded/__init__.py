@@ -1,4 +1,4 @@
-"""Embedded Agent Gateway: lets a partner application run OfinTech Desk's financial agent inside its own UI over
+"""Embedded Agent Gateway: lets a partner application run Mezgeb's financial agent inside its own UI over
 the AG-UI protocol.
 
 Trust model in one paragraph (details in docs/embedded/ARCHITECTURE.md): a workspace admin registers an

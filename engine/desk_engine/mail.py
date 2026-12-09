@@ -23,7 +23,7 @@ class Mailer:
     def __init__(self, host: str = "", port: int = 587, user: str = "", password: str = "", sender: str = "",
                  security: str = "starttls") -> None:
         self.host, self.port, self.user, self.password = host, port, user, password
-        self.sender = sender or (f"OfinTech Desk <{user}>" if "@" in user else "")
+        self.sender = sender or (f"Mezgeb <{user}>" if "@" in user else "")
         if security not in {"starttls", "ssl", "none"}:
             raise ConfigError("DESK_SMTP_SECURITY must be 'starttls', 'ssl' or 'none' (an internal relay with no login).")
         if security == "none" and user:
@@ -94,19 +94,19 @@ class Mailer:
 
 
 def invite_text(inviter: str, workspace: str, link: str) -> tuple[str, str]:
-    return (f"{inviter} invited you to {workspace} on OfinTech Desk",
-            f"{inviter} invited you to the workspace “{workspace}” on OfinTech Desk.\n\n"
+    return (f"{inviter} invited you to {workspace} on Mezgeb",
+            f"{inviter} invited you to the workspace “{workspace}” on Mezgeb.\n\n"
             f"Accept the invitation (valid for 7 days, works once):\n{link}\n\n"
             "If you did not expect this e-mail, you can ignore it.\n")
 
 
 def reset_text(link: str) -> tuple[str, str]:
-    return ("Reset your OfinTech Desk password",
-            "Someone (hopefully you) asked to reset the password of your OfinTech Desk account.\n\n"
+    return ("Reset your Mezgeb password",
+            "Someone (hopefully you) asked to reset the password of your Mezgeb account.\n\n"
             f"Choose a new password (the link is valid for one hour and works once):\n{link}\n\n"
             "If you did not ask for this, ignore this e-mail; your password stays the same.\n")
 
 
 def added_text(inviter: str, workspace: str, link: str) -> tuple[str, str]:
-    return (f"You were added to {workspace} on OfinTech Desk",
-            f"{inviter} added you to the workspace “{workspace}” on OfinTech Desk.\n\nOpen it: {link}\n")
+    return (f"You were added to {workspace} on Mezgeb",
+            f"{inviter} added you to the workspace “{workspace}” on Mezgeb.\n\nOpen it: {link}\n")

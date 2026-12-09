@@ -183,7 +183,7 @@ def _tool_title(name: str, args: Mapping[str, Any], conns: Mapping[str, str]) ->
     if name in {"accounting_report", "list_invoices"} and not system and conns:
         system = next(iter(conns.values()))
     if not system:
-        system = "Dataset" if "dataset" in name else "Gmail" if name.startswith("gmail") else "OfinTech Desk"
+        system = "Dataset" if "dataset" in name else "Gmail" if name.startswith("gmail") else "Mezgeb"
     period = " · ".join(str(args[k]) for k in ("start_date", "end_date", "as_of") if args.get(k))
     if period:
         title += f" ({period})"

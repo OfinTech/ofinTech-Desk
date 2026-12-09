@@ -141,7 +141,7 @@ class OAuthFlows(unittest.TestCase):
         self.assertEqual(ok.status_code, 200, ok.text)
         self.assertIn("QuickBooks: Sandbox Co", ok.text)
         # the desktop app started the sign-in in the system browser: the page leads back into the app's page
-        self.assertIn(f"ofintech-desk://open/connections?ws={self.ws}", ok.text)
+        self.assertIn(f"mezgeb-desk://open/connections?ws={self.ws}", ok.text)
         token_req = r.find("https://oauth.platform.intuit.com")[0]
         self.assertTrue(token_req.headers["authorization"].startswith("Basic "))
         self.assertIn(b"code=c0de", token_req.content)

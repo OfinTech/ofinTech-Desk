@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { get } from "../lib/api";
 import { useApp, wsPath } from "../lib/app";
-import { Empty, ErrorBox, Icon, Loading, MONO, MONO_TRANSFORM, PageHead, WORDMARK, useLoad, useToast } from "../components/ui";
+import { Empty, ErrorBox, Icon, Loading, MONO, MONO_ACCENT, MONO_TRANSFORM, PageHead, WORDMARK, useLoad, useToast } from "../components/ui";
 import { lang, tr } from "../lib/i18n";
 import { CARD_FONTS, CARD_H, CARD_W, drawCard, type CardSpec } from "../lib/reviewDraw";
 import { cardSpecs, leftOutReason, type Privacy, type Review } from "../lib/reviewSpec";
@@ -11,7 +11,7 @@ import { TryDemoCompany } from "./DemoCompany";
 // GET /review (engine: analysis/review.py); what a card says is decided in lib/reviewSpec.ts and how it looks in
 // lib/reviewDraw.ts. This page only shows them, and hands over the picture.
 
-const BRAND = { mono: MONO, monoTransform: MONO_TRANSFORM, wordmark: WORDMARK };
+const BRAND = { mono: MONO, accent: MONO_ACCENT, monoTransform: MONO_TRANSFORM, wordmark: WORDMARK };
 
 /** Counts up once the card fonts have arrived, so the cards are drawn again with them. */
 function useCardFonts(): number {

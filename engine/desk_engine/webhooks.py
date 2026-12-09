@@ -6,7 +6,7 @@
   ``Authorization: Bearer <secret>`` or as an HMAC-SHA256 of the body in ``X-OfinTech-Signature-256``
   (``X-Hub-Signature-256`` is accepted too, so senders built for GitHub-style signatures work unchanged).
 * **Outgoing**: when something happens in the workspace (a workflow run, an approval, a file, a forecast approved,
-  a cost-centre change…) OfinTech Desk posts a signed JSON event to a URL the administrator set. Events come from
+  a cost-centre change…) Mezgeb posts a signed JSON event to a URL the administrator set. Events come from
   the audit log, so every outgoing event is also a line a person can read under Settings → Audit log. Deliveries are
   queued in the database and sent by the scheduler, with three retries, so a slow or failing receiver never blocks
   the person's work.
@@ -306,7 +306,7 @@ class Webhooks:
         ws = self.engine.db.one("SELECT id, name FROM workspaces WHERE id = ?", (ws_id,))
         did, ts = new_id("wd_"), now()
         payload = {"id": did, "event": "test.ping", "occurred_at": ts, "workspace": ws, "target": hook_id,
-                   "detail": {"message": "Test event from OfinTech Desk"}, "user": None}
+                   "detail": {"message": "Test event from Mezgeb"}, "user": None}
         self.engine.db.insert("webhook_deliveries", {
             "id": did, "webhook_id": hook_id, "workspace_id": ws_id, "direction": "out", "event": "test.ping",
             "status": "pending", "attempts": 0, "payload": dumps(payload), "created_at": ts, "next_attempt_at": ts})

@@ -418,8 +418,8 @@ function App(): ReactNode {
         <aside className={`rail ${menu ? "open" : ""}`} aria-label={tr("Main")} onClick={(e) => {
           if ((e.target as HTMLElement).closest("a")) setMenu(false);
         }}>
-          <div className="brand"><BrandMark /><div className="brand-name"><Wordmark height={14} /><span className="brand-desk">Desk</span>
-            <small>{session.mode === "desktop" ? tr("On this computer") : tr("Team Server")}</small></div></div>
+          <div className="brand"><BrandMark /><div className="brand-name"><Wordmark height={14} />
+            <small>{session.mode === "desktop" ? `Desk · ${tr("On this computer")}` : `Enterprise · ${tr("Team Server")}`}</small></div></div>
           <div className="ws-switch">
             <label className="sr" htmlFor="ws-select">{tr("Workspace")}</label>
             <select id="ws-select" value={ws.id} onChange={(e) => {

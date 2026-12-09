@@ -1,7 +1,7 @@
 // Pure decisions the main process makes about URLs and IPC senders. Kept free of Electron so that
 // desktop/test/guards.test.mjs can run them under plain Node (npm test), and so that each rule is read in one place.
 
-export const PROTOCOL = "ofintech-desk";
+export const PROTOCOL = "mezgeb-desk";
 
 /** The app's own origin: http://localhost:<port> for the local engine, or the Team Server's https origin. */
 export function isAppUrl(url: string, appOrigin: string): boolean {
@@ -42,7 +42,7 @@ export function isAcceptableServerUrl(url: unknown): url is string {
   return typeof url === "string" && /^https:\/\/[^\s/]+/.test(url);
 }
 
-/** ofintech-desk://open/<route>?ws=…: the route becomes the page's hash and nothing else; anything outside the
+/** mezgeb-desk://open/<route>?ws=…: the route becomes the page's hash and nothing else; anything outside the
  *  allowed characters, or any other host or scheme, is dropped. */
 export function routeFromDeepLink(raw: string): string | null {
   try {
@@ -62,7 +62,7 @@ export function routeFromDeepLink(raw: string): string | null {
   }
 }
 
-/** ofintech-desk://open/auth?handoff=<code>: the one-time code from the Google sign-in in the system browser. */
+/** mezgeb-desk://open/auth?handoff=<code>: the one-time code from the Google sign-in in the system browser. */
 export function handoffCode(raw: string): string | null {
   try {
     const u = new URL(raw);

@@ -77,7 +77,7 @@ def seal(plaintext: bytes, key: bytes) -> bytes:
 def open_sealed(blob: bytes, key: bytes) -> bytes:
     head = len(MAGIC) + 1 + 12
     if not blob.startswith(MAGIC) or len(blob) < head + 16:
-        raise BackupError("This is not an OfinTech Desk encrypted backup.")
+        raise BackupError("This is not a Mezgeb encrypted backup.")
     if blob[len(MAGIC):len(MAGIC) + 1] != VERSION:
         raise BackupError("This backup was written by a newer version of the engine.")
     nonce = blob[len(MAGIC) + 1:head]

@@ -41,7 +41,7 @@ test("IPC senders: the app origin or a setup page, nothing else", () => {
 test("external links: http(s) only", () => {
   assert.equal(g.isOpenableExternally("https://example.com/x"), true);
   assert.equal(g.isOpenableExternally("http://example.com/x"), true);
-  for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "smb://share/x", "ofintech-desk://open/x", "mailto:a@b", "data:text/html,<script>", ""]) {
+  for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "smb://share/x", "mezgeb-desk://open/x", "mailto:a@b", "data:text/html,<script>", ""]) {
     assert.equal(g.isOpenableExternally(bad), false, bad);
   }
 });
@@ -54,25 +54,25 @@ test("a Team Server address must be https", () => {
 });
 
 test("deep links set a hash route and nothing else", () => {
-  assert.equal(g.routeFromDeepLink("ofintech-desk://open/files/f_1?ws=ws_1&cell=Pack!B4"), "#/files/f_1?ws=ws_1&cell=Pack%21B4");
-  assert.equal(g.routeFromDeepLink("ofintech-desk://open/chat?ws=ws_1&evil=1"), "#/chat?ws=ws_1");
-  for (const bad of ["ofintech-desk://evil/x", "https://open/x", "ofintech-desk://open/../../etc", "ofintech-desk://open/x%00y",
-                     "ofintech-desk://open/<script>", "ofintech-desk://open/" + "a".repeat(300), "ofintech-desk://open/",
-                     "ofintech-desk://open/x?ws=<img>", "javascript:alert(1)"]) {
+  assert.equal(g.routeFromDeepLink("mezgeb-desk://open/files/f_1?ws=ws_1&cell=Pack!B4"), "#/files/f_1?ws=ws_1&cell=Pack%21B4");
+  assert.equal(g.routeFromDeepLink("mezgeb-desk://open/chat?ws=ws_1&evil=1"), "#/chat?ws=ws_1");
+  for (const bad of ["mezgeb-desk://evil/x", "https://open/x", "mezgeb-desk://open/../../etc", "mezgeb-desk://open/x%00y",
+                     "mezgeb-desk://open/<script>", "mezgeb-desk://open/" + "a".repeat(300), "mezgeb-desk://open/",
+                     "mezgeb-desk://open/x?ws=<img>", "javascript:alert(1)"]) {
     const r = g.routeFromDeepLink(bad);
     assert.ok(r === null || !/[<>"'`%\s]/.test(r.replace(/%2[01]|%21/g, "")), bad + " -> " + r);
     if (bad.startsWith("https") || bad.includes("evil/") || bad.includes("open/<")) assert.equal(r, null, bad);
   }
   // a bad parameter is dropped, the route itself survives
-  assert.equal(g.routeFromDeepLink("ofintech-desk://open/x?ws=<img>"), "#/x");
+  assert.equal(g.routeFromDeepLink("mezgeb-desk://open/x?ws=<img>"), "#/x");
   // ".." is normalised by the URL parser into an ordinary route name; the hash never reaches a file system
-  assert.equal(g.routeFromDeepLink("ofintech-desk://open/../../etc"), "#/etc");
+  assert.equal(g.routeFromDeepLink("mezgeb-desk://open/../../etc"), "#/etc");
 });
 
 test("the sign-in handoff accepts only a well-formed one-time code", () => {
-  assert.equal(g.handoffCode("ofintech-desk://open/auth?handoff=abcDEF0123456789_-abcdef"), "abcDEF0123456789_-abcdef");
-  for (const bad of ["ofintech-desk://open/auth?handoff=short", "ofintech-desk://open/auth?handoff=" + "a".repeat(101),
-                     "ofintech-desk://open/auth?handoff=../x", "ofintech-desk://open/auth", "ofintech-desk://open/files?handoff=abcdefghijklmnopqrstuvwxyz",
+  assert.equal(g.handoffCode("mezgeb-desk://open/auth?handoff=abcDEF0123456789_-abcdef"), "abcDEF0123456789_-abcdef");
+  for (const bad of ["mezgeb-desk://open/auth?handoff=short", "mezgeb-desk://open/auth?handoff=" + "a".repeat(101),
+                     "mezgeb-desk://open/auth?handoff=../x", "mezgeb-desk://open/auth", "mezgeb-desk://open/files?handoff=abcdefghijklmnopqrstuvwxyz",
                      "https://open/auth?handoff=abcdefghijklmnopqrstuvwxyz"]) {
     assert.equal(g.handoffCode(bad), null, bad);
   }

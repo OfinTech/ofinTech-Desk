@@ -30,9 +30,9 @@ async def template(ctx: Ctx) -> Response:
     kind = ctx.request.path_params["kind"]
     currency = ctx.workspace.get("base_currency") or "USD"
     if kind == "budget":
-        data, filename = budget_template(currency=currency), "OfinTech-Desk-budget-template.xlsx"
+        data, filename = budget_template(currency=currency), "Mezgeb-budget-template.xlsx"
     elif kind == "ledger":
-        data, filename = ledger_template(currency=currency), "OfinTech-Desk-general-ledger-template.xlsx"
+        data, filename = ledger_template(currency=currency), "Mezgeb-general-ledger-template.xlsx"
     else:
         raise Invalid("Templates: budget or ledger.")
     return Response(data, media_type=XLSX, headers={"content-disposition": f'attachment; filename="{filename}"'})

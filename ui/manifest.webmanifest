@@ -1,13 +1,13 @@
 {
-  "name": "OfinTech Desk",
-  "short_name": "Desk",
+  "name": "Mezgeb Enterprise",
+  "short_name": "Mezgeb",
   "description": "Ask about your finances in plain words and get an answer built from your own ledgers, with the account, the period and the entries behind every figure.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",
-  "theme_color": "#14243A",
+  "theme_color": "#122A41",
   "icons": [
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

@@ -89,7 +89,7 @@ async def migrate_local_files(settings: object) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="desk_engine", description="OfinTech Desk engine")
+    parser = argparse.ArgumentParser(prog="desk_engine", description="Mezgeb engine")
     parser.add_argument("command", nargs="?", default="serve",
                         choices=["serve", "keygen", "check", "backup", "restore", "backup-check", "storage-migrate",
                                  "storage-encrypt"])

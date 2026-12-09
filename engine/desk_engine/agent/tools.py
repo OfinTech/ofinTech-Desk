@@ -209,7 +209,7 @@ class Tool:
         from ..egress import SEALED_MESSAGE, is_payment_tool, tool_sends_out, workspace_sealed
         if is_payment_tool(self.name, self.description, acts=self.category == "mcp" or self.needs_approval()):
             self._refused(ctx, "payment")
-            return ToolOutput("Refused: OfinTech Desk never initiates, approves or changes payments, transfers or "
+            return ToolOutput("Refused: Mezgeb never initiates, approves or changes payments, transfers or "
                               "beneficiaries.")
         if tool_sends_out(self) and workspace_sealed(ctx.engine, ctx.workspace):
             self._refused(ctx, "sealed")
@@ -276,7 +276,7 @@ class ToolRegistry:
             raise ValueError(f"duplicate tool {tool.name}")
         from ..egress import is_payment_tool
         if is_payment_tool(tool.name, tool.description, acts=tool.effect == "write"):
-            raise ValueError(f"{tool.name}: OfinTech Desk never initiates, approves or changes payments, transfers or "
+            raise ValueError(f"{tool.name}: Mezgeb never initiates, approves or changes payments, transfers or "
                              "beneficiaries, so tools that do are not registered.")
         self._tools[tool.name] = tool
         return tool

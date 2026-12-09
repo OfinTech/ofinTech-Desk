@@ -314,7 +314,7 @@ class Embedded:
                 await self.engine.agent.decide(principal.workspace, item.interruptId, principal.user["id"], role,
                                                payload["approved"], note)
             except Forbidden:
-                return translator.error("Approvals are decided inside OfinTech Desk by a workspace editor.",
+                return translator.error("Approvals are decided inside Mezgeb by a workspace editor.",
                                         code="approval_requires_desk_editor",
                                         approval_url=f"{self.desk_url().rstrip('/')}/w/{principal.workspace['id']}/approvals/{item.interruptId}")
             except AppError as exc:
