@@ -316,6 +316,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Stopping or deleting the conversation of a workflow's step ends the run that was waiting for it.** Stopping a
+  conversation while the assistant is working has always ended the workflow's run as failed. Stopping it while the
+  assistant waits for an approval did not, and neither did deleting the conversation: in the first case no task was
+  left to tell the run, in the second the task's row was gone before it could be read, and the run stayed
+  `waiting` for ever with an approval nobody could give any more. Both now tell the run, which ends as failed with
+  "Stopped by the user." and notifies its creator once. A conversation nothing is waiting for is stopped as before.
+
 - **A schedule that follows the workspace's clock moves with it when the workspace's time zone is changed.** A
   schedule with no time zone of its own runs on the workspace's clock, but its next run was worked out when it was
   saved and kept as a moment: after an admin changed the workspace's time zone, each such schedule still ran once

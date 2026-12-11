@@ -11,6 +11,10 @@ restart.", the run ends as failed with the same words and its creator is notifie
 says `on_error: continue`). Nothing the step had already done is done again; run the workflow again when you want
 the answer.
 
+The same holds when a person stops the conversation of an `agent` step, or deletes it, while the run waits for it:
+the run ends as failed with "Stopped by the user.", whether the assistant was working or waiting for an approval,
+and an approval it was waiting for can no longer be given.
+
 ## Triggers
 
 | Type | Fields | Notes |

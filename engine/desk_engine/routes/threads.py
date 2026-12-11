@@ -156,15 +156,40 @@ async def patch_thread(ctx: Ctx) -> dict[str, Any]:
     return _thread_out(thread_for(ctx, t["id"]))
 
 
+async def _stop_turns(ctx: Ctx, thread_id: str, *, gone: bool = False) -> None:
+    """Stops what the assistant has under way in a conversation: the turn is cancelled, the approvals it was waiting
+    for are closed, and a workflow's run that was waiting for the turn is told that it ended.
+
+    A turn that is working tells the run itself when its task ends. A turn that waits for a person has no task, so
+    the run is told here; and so is the run of a working turn when the conversation is about to be deleted
+    (``gone``), because by the time that task ends its row is no longer there to be read. Told twice, a run ends
+    once (``Workflows.on_agent_done``)."""
+    engine = ctx.engine
+    was = engine.db.all("SELECT id, status FROM agent_runs WHERE thread_id = ? AND status IN "
+                        "('running','waiting_approval')", (thread_id,))
+    task = engine.agent.tasks.get(thread_id)
+    if task and not task.done():
+        task.cancel()
+    engine.db.execute("UPDATE agent_runs SET status = 'error', error = 'Stopped by the user.', updated_at = ? "
+                      "WHERE thread_id = ? AND status IN ('running','waiting_approval')", (now(), thread_id))
+    engine.db.execute("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND source = 'agent' AND "
+                      "source_id IN (SELECT id FROM agent_runs WHERE thread_id = ?)", (thread_id,))
+    for r in was:
+        if r["status"] != "waiting_approval" and not gone:
+            continue
+        turn = engine.db.one("SELECT * FROM agent_runs WHERE id = ?", (r["id"],))
+        parent = (loads(turn["state"], {}) or {}).get("parent") if turn else None
+        if parent and parent.get("type") == "workflow_run":
+            await engine.workflows.on_agent_done(turn, parent)
+
+
 @router.delete("/api/w/{ws}/threads/{tid}", role="viewer")
 async def delete_thread(ctx: Ctx) -> None:
     t = thread_for(ctx, ctx.request.path_params["tid"])
     if t["created_by"] != ctx.user_id:
         ctx.require("admin")
     if ctx.engine.agent.thread_busy(t["id"]):
-        task = ctx.engine.agent.tasks.get(t["id"])
-        if task:
-            task.cancel()
+        await _stop_turns(ctx, t["id"], gone=True)
     ctx.engine.db.execute("DELETE FROM threads WHERE id = ? AND workspace_id = ?", (t["id"], ctx.ws_id))
     ctx.audit("thread.delete", t["id"])
 
@@ -199,13 +224,7 @@ async def send_message(ctx: Ctx) -> dict[str, Any]:
 @router.post("/api/w/{ws}/threads/{tid}/stop", role="viewer")
 async def stop(ctx: Ctx) -> None:
     t = thread_for(ctx, ctx.request.path_params["tid"])
-    task = ctx.engine.agent.tasks.get(t["id"])
-    if task and not task.done():
-        task.cancel()
-    ctx.engine.db.execute("UPDATE agent_runs SET status = 'error', error = 'Stopped by the user.', updated_at = ? "
-                          "WHERE thread_id = ? AND status IN ('running','waiting_approval')", (now(), t["id"]))
-    ctx.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND source = 'agent' AND "
-                          "source_id IN (SELECT id FROM agent_runs WHERE thread_id = ?)", (t["id"],))
+    await _stop_turns(ctx, t["id"])
     ctx.engine.events.publish(t["id"], {"type": "run", "run": {"status": "error", "error": "Stopped by the user."}})
 
 

@@ -1,4 +1,4 @@
-"""A workflow's run whose assistant was cut short by a restart.
+"""A workflow's run whose assistant will not answer: cut short by a restart, or stopped by a person.
 
 When the engine stops while the assistant is working on a step, that turn is marked as interrupted the next time the
 engine starts. The run that was waiting for it used to be told nothing: it stayed "waiting" for an answer that could
@@ -6,6 +6,10 @@ no longer come, for ever, and nobody was told. These tests stop the engine the w
 task dies and nothing is written), start it again, and read the run.
 
 The model here is a stand-in that never answers, so the turn is in flight when the stop comes. Every name is invented.
+
+The second half is the same for a person's own stop. Stopping a conversation while the assistant is working has
+always ended the run that was waiting for it. Stopping it while the assistant waits for an approval, or deleting the
+conversation, did not: there was no task left to tell the run, or no row left for the task to read.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ AGENT = {"id": "look", "name": "Look", "type": "agent", "prompt": "Say what is o
 TELL = {"id": "tell", "name": "Tell me", "type": "notify", "recipients": "me", "message": "Result: {{steps.look.output}}"}
 
 
-class CutShort(unittest.TestCase):
+class Case(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Harness(script=[])
         self.ws = self.h.setup_workspace()
@@ -78,7 +82,10 @@ class CutShort(unittest.TestCase):
     def notes(self) -> list[str]:
         return [n["title"] for n in self.h.api("GET", f"/api/w/{self.ws}/notifications")["items"]]
 
-    # -- the tests ---------------------------------------------------------------------------------------------
+
+class CutShort(Case):
+    """The engine stops while the assistant is working on a step, and starts again."""
+
     def test_the_run_ends_and_its_creator_is_told(self) -> None:
         self.a_model_that_never_answers()
         run_id = self.start(self.workflow([AGENT, TELL]))
@@ -139,6 +146,75 @@ class CutShort(unittest.TestCase):
         # what was approved was done once, before the stop, and is not done again
         self.assertEqual(sum(n.startswith("From ") and "Two invoices are overdue." in n for n in self.notes()), 1)
         self.assertIn("Workflow 'Weekly check' failed: Interrupted by a restart.", self.notes())
+
+
+class StoppedByAPerson(Case):
+    """The conversation of a workflow's step is stopped or deleted while the run waits for it."""
+
+    def conversation(self) -> str:
+        return self.db.scalar("SELECT thread_id FROM agent_runs ORDER BY created_at DESC LIMIT 1")
+
+    def asks_to_tell_a_colleague(self) -> str:
+        me = self.h.api("GET", "/api/session")["user"]["email"]
+        self.h.llm.script = [[("message_colleague", {"member": me, "message": "Two invoices are overdue."})]]
+        run_id = self.start(self.workflow([AGENT, TELL]))
+        self.until(lambda: self.status(run_id) == "waiting_approval")
+        return run_id
+
+    def ended(self, run_id: str) -> dict[str, Any]:
+        run = self.h.wait_workflow(run_id, {"failed", "done", "stopped"})
+        self.assertEqual((run["status"], run["error"]), ("failed", "Stopped by the user."))
+        self.assertEqual(self.notes().count("Workflow 'Weekly check' failed: Stopped by the user."), 1)
+        return run
+
+    def test_stopping_a_conversation_that_waits_for_an_approval_ends_the_run(self) -> None:
+        run_id = self.asks_to_tell_a_colleague()
+        approval = self.h.api("GET", f"/api/w/{self.ws}/approvals")[0]
+        self.h.api("POST", f"/api/w/{self.ws}/threads/{self.conversation()}/stop", expect=None)
+        self.ended(run_id)
+        # what was asked for can no longer be approved, and it was never done
+        r = self.h.api("POST", f"/api/w/{self.ws}/approvals/{approval['id']}/decide", json={"approve": True}, expect=409)
+        self.assertEqual(r["error"], "approval_decided")
+        self.assertFalse(any(n.startswith("From ") for n in self.notes()))
+        # stopping it again changes nothing and tells nobody again
+        self.h.api("POST", f"/api/w/{self.ws}/threads/{self.conversation()}/stop", expect=None)
+        self.ended(run_id)
+
+    def test_stopping_a_conversation_while_the_assistant_works_ends_the_run_once(self) -> None:
+        self.a_model_that_never_answers()
+        run_id = self.start(self.workflow([AGENT, TELL]))
+        self.until(lambda: self.turns() == ["running"] and self.status(run_id) == "waiting")
+        self.h.api("POST", f"/api/w/{self.ws}/threads/{self.conversation()}/stop", expect=None)
+        run = self.ended(run_id)
+        self.until(lambda: not [t for t in self.h.engine.agent.tasks.values() if not t.done()])
+        self.assertEqual(len([e for e in self.h.api("GET", f"/api/w/{self.ws}/workflow-runs/{run_id}")["log"]
+                              if e["status"] == "error"]), 1)
+        self.assertEqual(run["timeline"][1]["status"], "not run")
+        self.ended(run_id)
+
+    def test_deleting_the_conversation_ends_the_run_whether_the_assistant_works_or_waits(self) -> None:
+        waits = self.asks_to_tell_a_colleague()
+        self.h.api("DELETE", f"/api/w/{self.ws}/threads/{self.conversation()}", expect=None)
+        self.assertEqual(self.h.wait_workflow(waits, {"failed", "done", "stopped"})["error"], "Stopped by the user.")
+        self.assertEqual(self.db.scalar("SELECT COUNT(*) FROM threads"), 0)
+        self.assertFalse(any(n.startswith("From ") for n in self.notes()))
+        self.a_model_that_never_answers()
+        works = self.start(self.workflow([AGENT, TELL]))
+        self.until(lambda: self.turns() == ["running"] and self.status(works) == "waiting")
+        self.h.api("DELETE", f"/api/w/{self.ws}/threads/{self.conversation()}", expect=None)
+        self.assertEqual(self.h.wait_workflow(works, {"failed", "done", "stopped"})["error"], "Stopped by the user.")
+        self.until(lambda: not [t for t in self.h.engine.agent.tasks.values() if not t.done()])
+        self.assertEqual(self.notes().count("Workflow 'Weekly check' failed: Stopped by the user."), 2)      # one for each run
+
+    def test_a_conversation_nothing_waits_for_is_stopped_as_before(self) -> None:
+        self.a_model_that_never_answers()
+        t = self.h.api("POST", f"/api/w/{self.ws}/threads", json={})
+        self.h.api("POST", f"/api/w/{self.ws}/threads/{t['id']}/messages", json={"text": "What is overdue?"})
+        self.until(lambda: self.turns() == ["running"])
+        self.h.api("POST", f"/api/w/{self.ws}/threads/{t['id']}/stop", expect=None)
+        self.until(lambda: not [x for x in self.h.engine.agent.tasks.values() if not x.done()])
+        self.assertEqual(self.db.one("SELECT status, error FROM agent_runs"), {"status": "error", "error": "Stopped by the user."})
+        self.assertEqual((self.notes(), self.db.scalar("SELECT COUNT(*) FROM workflow_runs")), ([], 0))
 
 
 if __name__ == "__main__":
