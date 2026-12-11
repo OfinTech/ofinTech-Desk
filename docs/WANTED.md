@@ -21,7 +21,8 @@ rather not open a pull request, the issue form
 asks for the top of the file with invented figures and what the file says.
 
 Six shapes are in the corpus: three examples, `sa`, `np`, and a `gb` workbook whose statement is the second tab.
-Everything below has never been read:
+Everything below has never been read — the `gb` row is still open because the shape there is the date, not the
+workbook:
 
 | Wanted | Why it is awkward |
 |---|---|
@@ -32,7 +33,7 @@ Everything below has never been read:
 | **`in`**, **`pk`** | lakh/crore grouping (`1,23,456.00`) |
 | **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines |
 | **`tr`**, **`id`**, **`br`** | the same reversed separators, with the year first in some exports |
-| Any country — **a workbook of several sheets** | the statement on one tab, a summary or a pivot on the others |
+| Any country — **a workbook of several sheets** | one arrangement is in the corpus (`gb`: an account summary on the first tab, the statement on the second); a pivot beside the statement, or a tab for each account, is not |
 | Any country — **a transaction over two lines** | the description wrapping onto a second row with no date and no figure |
 | Any country — **a row with a balance and no readable amount** | the amount column empty or unparseable while the running balance moves |
 | Any country — **a Hijri or dual-calendar date column** | `1447/05/03`, or both calendars in adjacent columns. Not read today: a fixture is how it starts being read |
