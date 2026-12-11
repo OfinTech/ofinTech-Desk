@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
+from ..conversations import OPEN_SQL, may_open
 from ..db import dumps, loads, new_id, now
 from ..errors import Forbidden, Invalid, NotFound
 from ..web import Ctx, Router
@@ -20,7 +21,7 @@ KEEP_ALIVE_SECONDS = 15  # how often an idle event stream sends a comment, and r
 
 def thread_for(ctx: Ctx, thread_id: str) -> dict[str, Any]:
     t = ctx.engine.db.one("SELECT * FROM threads WHERE id = ? AND workspace_id = ?", (thread_id, ctx.ws_id))
-    if t is None or (t["visibility"] == "private" and t["created_by"] != ctx.user_id):
+    if t is None or not may_open(t, ctx.user_id):
         raise NotFound("Conversation not found.")
     return t
 
@@ -33,7 +34,7 @@ def _thread_out(t: dict[str, Any]) -> dict[str, Any]:
 async def list_threads(ctx: Ctx) -> list[dict[str, Any]]:
     q = ctx.request.query_params.get("q", "").strip()
     sql = ("SELECT t.*, u.name AS created_by_name FROM threads t LEFT JOIN users u ON u.id = t.created_by "
-           "WHERE t.workspace_id = ? AND (t.visibility = 'workspace' OR t.created_by = ?)")
+           f"WHERE t.workspace_id = ? AND {OPEN_SQL}")
     params: list[Any] = [ctx.ws_id, ctx.user_id]
     if q:
         sql += " AND t.title LIKE ?"

@@ -85,6 +85,16 @@ gives a run's error text to the owner and to admins only.
 An agent's run is not served as a workflow's run: `GET workflow-runs/{id}` answers 404 for it, for everybody. This
 was found while writing S4 and corrected there; until then that route gave any member the whole run.
 
+The conversation in which the agent did the work holds everything it read, so it is a private conversation of the
+agent's owner (`workflows/engine.py`, `conversations.py`). Nobody else lists it, opens it, finds it by searching,
+comments on it, writes in it or stops it, and that includes the workspace's admin, who reads the run and not the
+conversation. An approval the agent asked for shows the action to those who may decide it and links to the
+conversation only for its owner. A workflow's conversation is the workspace's, as before. This was found while
+building S6 and corrected in a commit of its own: until then the conversation was a workspace conversation, so
+any member could read in the assistant's pages what the run's own route held back. Nothing had been released.
+The rule for opening a conversation is now written in one place and falls closed: a conversation whose kind the
+code does not know is nobody's (`tests/test_conversations.py`).
+
 ## Deleting an agent that has run
 
 A run hangs on its row of `workflows` and is deleted with it, so deleting an agent does not delete that row when

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from ..agent.tools import ToolContext
+from ..conversations import PRIVATE, WORKSPACE
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Invalid, NotFound
 from .cron import Cron
@@ -476,7 +477,10 @@ class Workflows:
                 ts = now()
                 engine.db.insert("threads", {"id": thread_id, "workspace_id": workspace["id"],
                                              "title": f"{wf['name']} · {step.name}"[:120], "created_by": owner,
-                                             "visibility": "workspace", "provider_id": step.provider_id,
+                                             # a workflow's conversation is the workspace's; an agent's holds what
+                                             # was read with its owner's rights and is that person's alone
+                                             "visibility": PRIVATE if run.get("agent_id") else WORKSPACE,
+                                             "provider_id": step.provider_id,
                                              "model": step.model, "skills": dumps(step.skills),
                                              "channel": dumps({"type": "workflow", "run_id": run_id}),
                                              "created_at": ts, "updated_at": ts})

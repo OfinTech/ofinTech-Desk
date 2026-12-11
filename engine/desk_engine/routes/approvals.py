@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from ..conversations import may_open
 from ..db import loads
 from ..web import Ctx, Router
 
@@ -26,8 +27,10 @@ async def list_approvals(ctx: Ctx) -> list[dict[str, Any]]:
         r["arguments"] = loads(r["arguments"], {})
         r["result"] = loads(r["result"], None)
         if r["source"] == "agent":
-            run = ctx.engine.db.one("SELECT thread_id FROM agent_runs WHERE id = ?", (r["source_id"],))
-            r["thread_id"] = run["thread_id"] if run else None
+            # the link to the conversation is for a reader who may open it; the action itself is on the card
+            t = ctx.engine.db.one("SELECT t.id, t.visibility, t.created_by FROM agent_runs r JOIN threads t ON "
+                                  "t.id = r.thread_id WHERE r.id = ?", (r["source_id"],))
+            r["thread_id"] = t["id"] if t and may_open(t, ctx.user_id) else None
         else:
             run = ctx.engine.db.one("SELECT workflow_id, agent_id FROM workflow_runs WHERE id = ?", (r["source_id"],))
             r["workflow_id"] = run["workflow_id"] if run else None

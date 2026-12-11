@@ -50,7 +50,8 @@ migrations are applied automatically on start-up and are never rewritten once re
     inside the organization and whose model is outside it, the sentence is sent nowhere and plain rules fill in the
     form.
   - *Who reads a run.* Every member sees that an agent ran and how it went. What it produced is shown to its owner,
-    to admins and to the people the result was delivered to, once it has been delivered.
+    to admins and to the people the result was delivered to, once it has been delivered. The conversation the
+    agent worked in is a private conversation of its owner.
   - *Templates.* A new agent can start from one of five: accounts receivable follow-up, duplicate payment check,
     cash flow watch, expense review and month-end close assistant, each written in English, Arabic, Spanish and
     French (`GET /api/w/{ws}/agent-templates`). Choosing one fills in the builder and saves nothing. A template

@@ -301,6 +301,8 @@ class Runs(unittest.TestCase):
         run = self.wait(self.start(aid), {"waiting_approval"})
         approval = self.pending()[0]
         self.assertEqual((approval["tool"], approval["agent_id"] if "agent_id" in approval else None), ("message_colleague", None))
+        self.assertEqual(approval["thread_id"], run["context"].get("steps", {}).get("work", {}).get("thread_id")
+                         or self.h.engine.db.one("SELECT thread_id FROM agent_runs WHERE id = ?", (approval["source_id"],))["thread_id"])
         self.assertEqual(self.notices(), [n for n in self.notices() if "Approval needed" in n])   # nothing was sent yet
         self.decide(approval["id"])
         run = self.wait(run["id"], {"done"})
@@ -673,6 +675,30 @@ class WhoMayRun(unittest.TestCase):
         # an agent's run is not a workflow's run for anybody, its owner included
         for who in ("editor", "owner", "second", "viewer"):
             self.call(who, "GET", f"/workflow-runs/{rid}", 404)
+        # The conversation the work was done in holds everything the agent read, so it is its owner's alone. Nobody
+        # else lists it, opens it, reads how its steps went, finds it by searching, comments on it, renames it,
+        # writes in it, stops it or deletes it: not the workspace's admin either, who reads the run and not this
+        thread = self.h.engine.db.one("SELECT thread_id FROM agent_runs WHERE workspace_id = ?", (self.ws,))["thread_id"]
+        self.assertEqual(self.h.engine.db.one("SELECT visibility, created_by FROM threads WHERE id = ?", (thread,)),
+                         {"visibility": "private", "created_by": self.clients["editor"].get("/api/session").json()["user"]["id"]})
+        for who in ("editor", "owner", "second", "viewer"):
+            mine = who == "editor"
+            self.assertEqual(thread in [t["id"] for t in self.call(who, "GET", "/threads", 200)], mine, who)
+            found = self.call(who, "POST", "/search", 200, json={"query": "Northwind", "sources": ["conversations"]})
+            self.assertEqual([c["id"] for c in found["results"]["conversations"]], [thread] if mine else [], who)
+            got = self.clients[who].get(f"/api/w/{self.ws}/threads/{thread}", headers=ORIGIN)
+            self.assertEqual((got.status_code, figure in got.text), (200, True) if mine else (404, False), who)
+            if mine:
+                continue
+            for method, path, body in (
+                    ("GET", f"/threads/{thread}/trace", None), ("GET", f"/threads/{thread}/events", None),
+                    ("GET", f"/comments?target_type=thread&target_id={thread}", None),
+                    ("POST", "/comments", {"target_type": "thread", "target_id": thread, "body": "Seen."}),
+                    ("PATCH", f"/threads/{thread}", {"visibility": "workspace"}),
+                    ("POST", f"/threads/{thread}/messages", {"text": "And the rest?"}),
+                    ("POST", f"/threads/{thread}/stop", None), ("DELETE", f"/threads/{thread}", None)):
+                self.call(who, method, path, 404, **({"json": body} if body else {}))
+        self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM messages WHERE thread_id = ?", (thread,)), 2)
 
         # for everyone, after somebody read it: nobody but the owner and the admin before it is delivered, everybody after
         shared = made("everyone")
@@ -702,6 +728,25 @@ class WhoMayRun(unittest.TestCase):
         self.call("owner", "POST", f"/approvals/{waiting[0]['id']}/decide", 200, json={"approve": False})
         self.finished(for_editors, rid, {"rejected"})
         self.assertEqual({who: reads(who, for_editors, rid) for who in ("second", "viewer")}, {"second": False, "viewer": False})
+
+    def test_an_approval_points_into_the_conversation_only_for_the_person_who_may_open_it(self) -> None:
+        public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        for target in ("desk_engine.security.socket.getaddrinfo", "desk_engine.egress.socket.getaddrinfo"):
+            patcher = mock.patch(target, return_value=public)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.call("owner", "POST", "/providers", 200, json={"kind": "openai_compatible", "label": "Fake",
+                                                            "base_url": "https://llm.test/v1", "api_key": "sk-test"})
+        aid = self.call("editor", "POST", "/agents", 200, json={"config": cfg(abilities=["message_colleague"])})["id"]
+        self.call("editor", "POST", f"/agents/{aid}/activate", 200)
+        self.h.llm.script = [[("message_colleague", {"member": "second@alpha.test", "message": "Northwind owes 48,211.07."})]]
+        rid = self.call("editor", "POST", f"/agents/{aid}/run", 200)["run_id"]
+        self.finished(aid, rid, {"waiting_approval"})
+        thread = self.h.engine.db.one("SELECT thread_id FROM agent_runs WHERE workspace_id = ?", (self.ws,))["thread_id"]
+        for who in ("editor", "owner", "second", "viewer"):
+            card = [a for a in self.call(who, "GET", "/approvals", 200) if a["tool"] == "message_colleague"]
+            self.assertEqual([a["thread_id"] for a in card], [thread if who == "editor" else None], who)
+            self.assertEqual(card[0]["arguments"]["message"], "Northwind owes 48,211.07.")     # the action is on the card itself
 
 
 if __name__ == "__main__":

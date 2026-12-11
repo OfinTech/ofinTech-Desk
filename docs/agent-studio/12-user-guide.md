@@ -139,7 +139,8 @@ with a button to start again from what is saved. Nothing of an agent's words is 
 - **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. Opening
   one shows its steps and what the agent produced. A run that is under way is read again by itself. Everybody in
   the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
-  admins, and to the people the result was delivered to.
+  admins, and to the people the result was delivered to. The conversation in which the agent did the work is a
+  private conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
 
 What you can do there:

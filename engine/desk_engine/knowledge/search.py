@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from ..conversations import OPEN_SQL
 from ..db import loads
 from .base import fts_query
 
@@ -52,7 +53,7 @@ async def search_all(engine: Engine, workspace: dict[str, Any], user_id: str, qu
         rows = engine.db.all(
             "SELECT m.id, m.thread_id, m.role, m.created_at, t.title, snippet(messages_fts, 0, '«', '»', ' … ', 24) AS snip "
             "FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid JOIN threads t ON t.id = m.thread_id "
-            "WHERE messages_fts MATCH ? AND t.workspace_id = ? AND (t.visibility = 'workspace' OR t.created_by = ?) "
+            f"WHERE messages_fts MATCH ? AND t.workspace_id = ? AND {OPEN_SQL} "
             "ORDER BY bm25(messages_fts) LIMIT ?", (fq, ws_id, user_id, limit * 3))
         seen: set[str] = set()
         conv = []

@@ -213,6 +213,10 @@ Decided while building S4 (`07-agent-configuration-schema.md`, `08-workflow-engi
 - Without a model, or where the workspace may not reach its model, plain rules fill in the form and the page says so.
 - What a run produced is read by its owner, by admins, and by the people it was delivered to once it has been
   delivered. Everybody else sees that it ran and how it went.
+- The conversation the work was done in is its owner's private conversation. S4 left it a workspace conversation,
+  which let any member read in the assistant's pages what the run's route held back; this was found while building
+  S6 and corrected in a commit of its own, before anything was released. An admin reads the run, not the
+  conversation.
 
 Decided while building S3 (each is in `12-user-guide.md`):
 
