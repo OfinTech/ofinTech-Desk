@@ -299,6 +299,14 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A schedule is never given a next run that has already passed, on the night the clocks go back.** The next
+  time of a timetable was found by walking the times a clock shows. On the night an hour is shown twice, a schedule
+  for a time in that hour that was saved or switched on during its second showing came back with the first showing,
+  an hour in the past, so the workflow started at once and again at every tick of the scheduler until the hour was
+  over. The next time is now checked on the moment itself: a time the clock shows twice is met the first time
+  only, and a time the clock never shows (the night it goes forward) is met when the clock jumps over it and is
+  given as the clock really shows it then. A daily schedule runs once on each of the 365 days of 2026 in every
+  zone tested, 22 to 26 hours apart. `desk_engine/workflows/cron.py`, `tests/test_cron_clock_changes.py`.
 - **A posting and its reversal are no longer reported as "posted twice".** The Anomalies page paired two lines of
   one account, party and amount without looking at their side, so a bill entered to the wrong account and reversed
   the next day came up as a possible duplicate. A line on the other side now takes away the nearest line before it,
