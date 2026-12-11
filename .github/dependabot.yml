@@ -32,6 +32,14 @@ updates:
     # the public website moved from landing/ to site/; the old path made Dependabot skip its nginx base image
     directories: [/server, /site]
     schedule: { interval: weekly, day: monday }
+    ignore:
+      # The interpreter is moved by hand, in one pull request that changes this image and the python-version of
+      # build.yml and session-evidence.yml together. A pull request that moves the image alone runs the Team
+      # Server on an interpreter the test suite never ran on and the desktop installers are not built with. It
+      # was proposed and closed three times (pull requests 1, 10 and 88: 3.12-slim to 3.15-slim). When the
+      # interpreter moves, raise this bound in the same pull request.
+      - dependency-name: python
+        versions: [">= 3.13"]
     groups:
       docker-images:
         patterns: ["*"]
