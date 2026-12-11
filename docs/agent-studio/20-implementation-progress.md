@@ -7,8 +7,11 @@ all that is claimed.
 
 ## Where the work stands
 
-Step S0 is done: the repository was read, the tests of the starting commit were recorded, and three documents were
-written. **No product code exists.** Nothing below S0 has started.
+Steps S0 and S1 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
+and compiling a version to a workflow definition. **Nothing starts a run yet and there is no screen.** An agent that
+is switched on is recorded as switched on; the engine is connected in S2, together with the list of abilities it
+enforces. Nothing below S1 has started.
 
 ## The steps
 
@@ -19,8 +22,8 @@ Each step is one pull request. It carries its tests, its documents and this file
 | Step | Delivers | Status | Files | Tests | Threats it closes | Result, risks and limits |
 |---|---|---|---|---|---|---|
 | S0 | The assessment, the threat model's first version, this file | Implemented | `docs/agent-studio/01-architecture-assessment.md`, `04-security-threat-model.md`, `20-implementation-progress.md` | None added. Baseline on `57eaa2b`: CI green; engine suite 922 passed (11 December 2026, the run described in the assessment) | None | Documents only. The assessment's table of proposed tables is a proposal until S1 |
-| S1 | The agent record: tables, typed and versioned configuration, states, create, edit as a new version, duplicate, restore, switch on, pause, resume, archive, delete; compiling to a workflow | Not started | | A payload cannot set a server field; another workspace reads nothing; a viewer creates nothing; restore gives back the earlier version | 1, 2, 5, 26, 30, 31 | Adds a migration |
-| S2 | Abilities: the catalog over the tool registry in four languages, and an allowlist for each agent kept in the run's stored state | Not started | | An agent cannot call outside its allowlist; an allowlist cannot add what its owner may not use; a configuration cannot enable a forbidden ability; one agent does not inherit another's | 12, 14 | Changes the scope the embedded gateway uses: its tests must stay green |
+| S1 | The agent record: tables, typed and versioned configuration, states, create, edit as a new version, duplicate, restore, switch on, pause, resume, archive, take out of the archive, delete; compiling to a workflow definition | Implemented | `engine/desk_engine/studio/` (`config.py`, `compile.py`, `service.py`), `engine/desk_engine/routes/studio.py`, migration 27 in `engine/desk_engine/db.py`, `07-agent-configuration-schema.md`, `09-api-reference.md` | `engine/tests/test_agent_studio_record.py`, 37 tests. The four the step was asked for: `test_a_payload_cannot_set_a_server_field`, `test_a_member_of_another_workspace_reads_nothing`, `test_a_viewer_creates_nothing`, `test_restore_gives_back_exactly_the_earlier_version`. The new routes are declared in `tests/test_tenant_isolation.py`, which now has 106 routes refuse another workspace's id | 1, 2, 5, 26, 30, 31 for the record; the part of 22 and 24 that is about what a definition may hold | Engine suite 959 passed in 174 s, local run of 11 December 2026 (see "The runs" below); CI has not run on this commit. Adds migration 27. **Nothing runs.** Not in schema 1, because nothing enforces them yet: a scope of data narrower than the abilities, and limits. Limits of the step are listed at the end of `07` |
+| S2 | Abilities: the catalog over the tool registry in four languages, and an allowlist for each agent kept in the run's stored state. **Also connects an agent that is switched on to the engine**, so that the first run of an agent and the enforcement of its abilities arrive together | Not started | | An agent cannot call outside its allowlist; an allowlist cannot add what its owner may not use; a configuration cannot enable a forbidden ability; one agent does not inherit another's | 12, 14 | Changes the scope the embedded gateway uses: its tests must stay green. Adds a migration (the agent's id, version and mode on a run). See "Notes for S2" below |
 | S3 | The section: the rail entry, My agents, an agent's page, first-visit and empty states, the guided builder | Not started | | Browser journeys: create in English, create in Arabic, edit, pause | 4, 25 | First performance numbers are taken here |
 | S4 | An agent from a sentence, and the interview | Not started | | A sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored | 7 | The summary a person reads is written by code from the saved configuration |
 | S5 | Five templates that run (receivables, duplicate payments, cash flow, expense review, month-end), and a synthetic data set with results written independently | Not started | | Each template's scenarios against the expected results; hostile text in descriptions changes nothing | 8, 10, 11, 18 | The duplicate-payments template reads the ledger (assessment, finding 8) |
@@ -52,9 +55,48 @@ Each step is one pull request. It carries its tests, its documents and this file
 | E5 | Studio agents over the embedded gateway: reading and test runs first | Not started | | A caller cannot go from reading to running | 13 | |
 | E6 | The final review, the reports, the README section | Not started | | | | A review by the authors, not an audit |
 
+## The runs
+
+Numbers in this file come from these runs and from no other.
+
+- **S0, baseline on `57eaa2b`:** described in `01-architecture-assessment.md`.
+- **S1, local run of 11 December 2026** on the S1 commit, Python 3.13.18 with library versions older than the pins
+  (CI, on Python 3.12 with the pinned versions, is the authority and has not run on this commit yet):
+  `python -m unittest discover -s tests -t .` in `engine/`: 959 tests passed in 174 s (922 before, 37 new).
+  `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine` and `ruff check --select F . ../e2e`: clean.
+  `node scripts/i18n.mjs`: 2,071 of 2,071 strings in Arabic, Spanish and French, as before; no string was added to
+  the interface. `npm test` in `ui/`: 14 passed. `python fixtures/validate.py`: 6 of 6. Not run here: the type
+  check and the build of the interface, and the browser checks; S1 changes no file they read, and CI runs them.
+- **S1, each control removed in turn** (same day, same machine): 24 single changes that each break one rule of the
+  record (accept an unknown field, read an agent without its workspace, let a viewer create, restore the wrong
+  version, let another editor or an admin change an agent, keep a hidden character, a secret or a placeholder, skip
+  the checks at switching on, and so on) were applied to a working copy one at a time; at least one test failed for
+  each of the 24. The script that does this is not in the repository, so this is a statement about that run and
+  not something CI repeats.
+
+## Notes for S2
+
+Found while reading for S1; they decide how an agent is connected to the engine.
+
+- A run needs a row in `workflows` (`workflow_runs.workflow_id` is required and deleting the workflow deletes its
+  runs). So an agent's compiled definition has to be a workflow row that belongs to the agent, and that row must
+  not be reachable as a workflow. The places that list, read, change or start a workflow today:
+  `routes/workflows.py` (list, read, save, delete, run, the webhook secret), `agent/collab_tools.py`
+  (`list_workflows`, `run_workflow`), `routes/webhooks.py` (the list offered to an incoming webhook) and
+  `webhooks.py` (its check and its start), `routes/public.py` (the public hook), `Workflows.match_channel_command`
+  and `Workflows.poll_email`, `analysis/operations.py` (failed runs) and `routes/approvals.py` (the link of an
+  approval). `Workflows._finish` and `Workflows._notify` write a link to `/workflows/{id}`.
+- Deleting an agent must keep its runs, so it cannot simply delete that row.
+- A run reads the workflow's definition again at every step, so a definition changed while a run is waiting changes
+  that run. An agent's run should keep the version it started with.
+- The assistant offers tools by group and loads more through `more_tools`; a run limited to a list should be
+  offered that list.
+- A schedule with a time zone that does not exist is accepted when a workflow is saved and fails later. An agent's
+  configuration checks the time zone when it is saved.
+
 ## How to pick the work up
 
-- One branch for each step, from `main`.
+- One branch for each step, from `main` (S1 was built on top of S0's branch, which was not merged yet).
 - The checks CI runs, in the same order: in `engine/`, `python -m unittest discover -s tests -t .`,
   `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine` and `ruff check --select F . ../e2e`; in
   `ui/`, `npm run typecheck`, `npm run i18n:check`, `npm test` and the build; then the browser checks in `e2e/`.
@@ -74,9 +116,26 @@ Each step is one pull request. It carries its tests, its documents and this file
 - Not part of this work: moving agents between workspaces in one action, governance across several workspaces,
   accepting a proposal without a person, and anything that moves money.
 
+Decided while building S1 (each is in `07-agent-configuration-schema.md` with its test):
+
+- Every save is a new version and no version is changed afterwards. What is switched on moves only when the owner
+  switches a version on; saving and restoring never move it.
+- Only the owner changes an agent or switches it on. An admin may pause, archive or delete it. Anyone with the
+  editor role may copy it, and the copy is theirs.
+- *Ready* is worked out when an agent is read and is not stored.
+- An agent may be taken out of the archive; it comes back as a draft that is not switched on.
+- A configuration holds no address, no credential, no identifier of a workspace or a person, and no way to remove
+  an approval. What cannot be seen in a person's words is removed before they are kept.
+- No agent runs before its list of abilities is enforced, which is why S1 connects nothing to the engine.
+
 ## Open
 
 - Who may switch an agent on: an editor, as with workflows today, or only after an admin approved the version.
 - What a schedule does when it was due while the engine was off: run once on return, as workflows do today, or skip.
 - Whether outside catalogs are offered at all in the first release of E2.
 - Who runs the usability study with accountants, and when. Until then no time to a first agent is stated.
+- Whether a viewer should read an agent's instructions. Today every member reads them, as every member reads a
+  workflow's steps.
+- Whether an agent can be handed to another owner. Today it cannot; another member copies it.
+- Whether the detector for secrets should be loosened for an agent's words. Today it is the one Memory uses, and it
+  refuses a harmless sentence such as "anything described as a password manager".

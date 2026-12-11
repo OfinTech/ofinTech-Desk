@@ -30,6 +30,8 @@
    connectors/   OAuth 2.0 (+PKCE), QuickBooks, Zoho Books, Xero, Google; Odoo (API key); the Open Accounting
                  Connector (pull adapter / push ingest, OpenAPI); sync to datasets
    workflows/    definitions (pydantic), runner with retries and timings, cron, webhooks, templates
+   studio/       Agent Studio, the agent record: a typed and versioned configuration, its states, who may
+                 do what, and its compiling to a workflow definition; it starts no run (docs/agent-studio/)
    mcp_client.py MCP servers (stdio / Streamable HTTP) as agent tools, per-tool policy
    mcp_server.py the workspace as an MCP server (read-only tools, access keys)
    channels/     Telegram and WhatsApp linking, routing to the agent, notifications

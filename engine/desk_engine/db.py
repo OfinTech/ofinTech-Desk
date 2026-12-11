@@ -895,6 +895,42 @@ MIGRATIONS: list[str] = [
     CREATE UNIQUE INDEX ix_customer_contacts_party ON customer_contacts(workspace_id, party);
     """,
     "ALTER TABLE workspaces ADD COLUMN cloud_vision INTEGER NOT NULL DEFAULT 0;",
+    # 27 — Agent Studio, the agent record (docs/agent-studio/07-agent-configuration-schema.md). An agent is a row
+    #      that says who owns it and what state it is in; what it is set up to do lives in agent_versions, one row
+    #      for every save, never changed afterwards. current_version is the newest save and active_version the one
+    #      its owner switched on (NULL until then), so saving never changes what was switched on. owner_id and
+    #      created_by are deliberately not foreign keys, like workflows.created_by: removing a person must not
+    #      remove an agent's history, and an agent whose owner has gone is refused at the checks, not deleted.
+    """
+    CREATE TABLE agents (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'draft',
+        current_version INTEGER NOT NULL DEFAULT 1,
+        active_version INTEGER,
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX ix_agents_ws ON agents(workspace_id, name);
+    CREATE TABLE agent_versions (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        config TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        restored_from INTEGER,
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        activated_at REAL,
+        activated_by TEXT,
+        UNIQUE (agent_id, version)
+    );
+    """,
 ]
 
 

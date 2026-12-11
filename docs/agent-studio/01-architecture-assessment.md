@@ -104,6 +104,12 @@ calculates every figure, and a person approves anything that leaves the workspac
 
 ## Proposed tables
 
+*As built:* S1 created `agents` and `agent_versions` with migration 27, with three differences from the proposal
+below. `agents` has `active_version` (the version its owner switched on) and no `workflow_id`; `agent_versions` has
+`restored_from`, `activated_at` and `activated_by`; and the columns on `workflows` and `workflow_runs` are left to
+S2, which connects an agent to the engine. `07-agent-configuration-schema.md` describes the tables as they are.
+What follows is the proposal as it was written in S0.
+
 One migration, appended at the end of `MIGRATIONS`.
 
 | Table | Columns | Notes |

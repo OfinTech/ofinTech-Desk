@@ -1,0 +1,102 @@
+# Agent Studio: API reference
+
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S1. Each later step adds
+its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
+are in `07-agent-configuration-schema.md`.
+
+All routes are under `/api/w/{ws}/`, behind the engine's own sign-in, its check of the request's origin for a
+signed-in browser, and the membership of the caller in `{ws}`. An agent of another workspace is `404` under every
+one of them, and each is part of `tests/test_tenant_isolation.py`. Answers are JSON. An error is
+`{"error": code, "message": text, "details": [...]}`; the message is English and the code is what an interface
+translates from.
+
+**Nothing in this step starts a run.** `activate` records that the owner switched a version on.
+
+## Routes
+
+| Method and path | Least role | Also needed | Body | Answer |
+|---|---|---|---|---|
+| `GET agents` | viewer | | | A list of summaries, by name |
+| `POST agents` | editor | | `{"config": {...}, "note": "…"}` | The agent. The caller is its owner |
+| `GET agents/{id}` | viewer | | | The agent |
+| `PUT agents/{id}` | editor | owner | `{"config": {...}, "note": "…"}` | The agent. A new version, unless nothing changed |
+| `DELETE agents/{id}` | editor | owner or admin | | `204` |
+| `GET agents/{id}/versions` | viewer | | | `{"versions", "total", "next_before"}`: the history, newest first, without the configurations |
+| `GET agents/{id}/versions/{n}` | viewer | | | One version with its configuration |
+| `POST agents/{id}/versions/{n}/restore` | editor | owner | | The agent. A new version equal to version `n` |
+| `POST agents/{id}/duplicate` | editor | | `{"name": "…"}` or `{}` | A new agent owned by the caller, a draft at version 1 |
+| `POST agents/{id}/activate` | editor | owner | | The agent, switched on with its newest version |
+| `POST agents/{id}/pause` | editor | owner or admin | | The agent |
+| `POST agents/{id}/resume` | editor | owner | | The agent |
+| `POST agents/{id}/archive` | editor | owner or admin | | The agent |
+| `POST agents/{id}/unarchive` | editor | owner | | The agent, a draft again |
+| `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
+
+`note` is optional. A body may hold nothing but the fields shown; anything else is refused with `422`.
+
+The history is read a page at a time: `?limit=` (1 to 100, 50 when left out) and `?before=`, the version number the
+previous page ended on, which the answer gives as `next_before` while there is more. `total` is the number of
+versions.
+
+A copy made without a `name` is called after its source with ` (copy)` added. An interface passes the name in the
+person's own language.
+
+## An agent
+
+```json
+{
+  "id": "ag_5f0c2a9d41b84e7c9a10",
+  "name": "Overdue invoices",
+  "description": "Reviews what customers owe.",
+  "state": "active",
+  "owner": {"id": "u_3b1d…", "name": "Editor"},
+  "current_version": 3,
+  "active_version": 2,
+  "pending_changes": true,
+  "schedule": {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh"},
+  "created_at": 1797011421.48,
+  "updated_at": 1797015000.02,
+  "config": {"schema_version": 1, "name": "Overdue invoices", "…": "…"},
+  "problems": [],
+  "can": {"edit": true, "activate": true, "pause": true, "resume": false, "archive": true, "unarchive": false,
+          "delete": true, "duplicate": true}
+}
+```
+
+The example is invented. A summary in the list has the fields down to `updated_at`. `state` is `draft`, `ready`,
+`active`, `paused` or `archived`. `pending_changes` is true when the agent is on or paused and a newer version than
+the one switched on has been saved. `config` is the newest version. `problems` is what stands between that version
+and being switched on. `can` says what this caller may do now, so an interface need not repeat the rules; the server
+decides again on every request.
+
+## A version
+
+```json
+{"version": 2, "note": "raised the limit to 45 days", "restored_from": null,
+ "created_by": {"id": "u_3b1d…", "name": "Editor"}, "created_at": 1797012000.5,
+ "activated_at": 1797012100.1, "activated_by": "u_3b1d…", "current": false, "active": true,
+ "config": {"schema_version": 1, "…": "…"}}
+```
+
+`current` marks the newest version. `active` marks the one that is switched on or paused. `activated_at` is the
+first time the version was switched on and is empty for a version that never was.
+
+## Errors
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `unauthorized` | Not signed in |
+| 403 | `forbidden` | The caller's role is below the route's |
+| 403 | `not_agent_owner` | The agent belongs to somebody else, and the caller is not an admin where an admin would do |
+| 403 | `bad_origin` | A signed-in browser's write did not come from the Desk's own address |
+| 404 | `not_found` | The workspace, the agent or the version is not there for this caller |
+| 409 | `agent_archived` | The agent is in the archive and was asked to change, be switched on or be archived again |
+| 409 | `agent_not_active`, `agent_not_paused`, `agent_not_archived` | The move does not start from the state the agent is in |
+| 409 | `agent_changed` | The agent was saved or moved while this request was switching it on |
+| 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
+| 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
+| 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems |
+| 422 | `agent_unreadable` | The stored version cannot be read by this version of the Desk |
+| 422 | `agent_not_compilable` | The workflow engine's validator refused what the version compiles to |
+
+Every `403` is written to the audit log as `access.denied` by the router.

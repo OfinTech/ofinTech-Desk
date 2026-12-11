@@ -7,6 +7,21 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Agent Studio, first step: the agent record. No screen yet, and nothing runs.** An agent is a record a person
+  sets up without code: a name, what it is responsible for, instructions, the abilities it may use (tools of the
+  registry, by name), the Skills it pins, a timetable, who is told the result and whether somebody reads it first.
+  New routes under `/api/w/{ws}/agents` create, read, save, copy, restore, switch on, pause, resume, archive and
+  delete one (`docs/agent-studio/09-api-reference.md`). Every save is a new version and no version is changed
+  afterwards; what is switched on moves only when the agent's owner switches a version on. Only the owner changes
+  an agent or switches it on, an admin may stop or delete it, and a member of another workspace reads nothing. A
+  request cannot set an id, a workspace, an owner, a state or a version: a body that names one is refused. A
+  configuration holds no address, no credential and no way to remove an approval; characters a reader cannot see
+  are removed from a person's words before they are kept. A version compiles to a workflow definition that the
+  workflow engine's own validator accepts. **Switching an agent on only records it**: the engine is connected in
+  the next step, together with the enforcement of the abilities, so that no agent runs before that list is
+  enforced. Adds migration 27 (tables `agents` and `agent_versions`). What is built and what is not is in
+  `docs/agent-studio/`.
+
 - **Bank reconciliation matches one movement against several, for batch receipts and payment runs.** After the
   one-to-one passes, `reconcile` searches bounded subsets in both directions (`one_bank_to_many_book` and
   `one_book_to_many_bank`) inside the date window, and reports each group with its lines, its party and its

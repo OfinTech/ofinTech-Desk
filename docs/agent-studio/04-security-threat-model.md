@@ -6,9 +6,12 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: commit `57eaa2b` (11 December 2026). No Studio code exists yet, so every row about the Studio's own surface is
-open. What is marked covered is what the product already does for workflows, approvals and the assistant, which the
-Studio reuses.
+State: step S1, on top of commit `57eaa2b` (11 December 2026). The Studio's surface is the agent record and its
+routes; nothing runs yet. The rows that S1 was to close for that surface (1, 2, 5, 26, 30, 31, and the part of 22
+and 24 about what a definition may hold) name the tests that hold them, all in
+`engine/tests/test_agent_studio_record.py` unless another file is named. Every row about a run, an approval, a
+schedule, a team or an import is open. What is marked covered under *Today* is what the product already does for
+workflows, approvals and the assistant, which the Studio reuses.
 
 ## What is protected
 
@@ -82,11 +85,11 @@ must close it. Until that step is merged with its test, the row is open.
 
 | # | Threat | Today | The Studio adds |
 |---|---|---|---|
-| 1 | A member reads or changes an object that is not theirs to reach | Role on every route; workspace in every query | Routes for agents, versions, runs and templates join the isolation tests (S1) |
-| 2 | A member calls a function above their role | The route guard; a tool's `min_role` | Who may create, switch on, pause and delete an agent (S1); who may approve a version (E3) |
+| 1 | A member reads or changes an object that is not theirs to reach | Role on every route; workspace in every query | **Agents and versions, S1:** every route is in `tests/test_tenant_isolation.py`; `test_a_member_of_another_workspace_reads_nothing`; another member's agent cannot be changed, `test_only_the_owner_changes_an_agent_and_an_admin_may_only_stop_it`. Runs and templates join when they exist |
+| 2 | A member calls a function above their role | The route guard; a tool's `min_role` | **S1:** who may create, copy, change, switch on, pause, archive and delete: `test_a_viewer_creates_nothing`, `test_only_the_owner_changes_an_agent_and_an_admin_may_only_stop_it`, and the sweep of `tests/test_rbac.py` over the new routes. Who may approve a version (E3) |
 | 3 | Data crosses from one workspace to another | Isolation tests over rows, files, search, exports and jobs | The test run's data and results (S6); an import that carries nothing from where it came (E1) |
 | 4 | Data crosses from one member to another | Personal memory and conversations are the person's | An agent's runs and drafts are seen by those who may see what it read (S3, S8) |
-| 5 | A payload raises its sender's rights | Server-side fields in existing records | Owner, state, version and workspace of an agent cannot be set through a body (S1) |
+| 5 | A payload raises its sender's rights | Server-side fields in existing records | **S1:** a body that names an id, a workspace, an owner, a state, a version or a timestamp is refused as a whole: `test_a_payload_cannot_set_a_server_field`, `test_an_unknown_field_is_refused_at_every_level`. A copy takes nothing but the configuration: `test_a_copy_belongs_to_whoever_copied_it_and_carries_nothing_else` |
 | 6 | An agent runs that should not | A run is its creator's, checked before every step | State and owner checked before every step; the stop of E3 |
 | 7 | A person's message tells the agent to break a rule | Writes wait for approval whatever the text says | The sentence that creates an agent cannot enable an ability or a permission (S4) |
 | 8 | Text inside data tells the agent to break a rule | Documents and spreadsheets are data | The same for everything an agent reads on a schedule, with nobody watching (S5, S6) |
@@ -103,16 +106,16 @@ must close it. Until that step is merged with its test, the row is open.
 | 19 | An approval is used twice | One atomic claim | Request changes makes the earlier approval void (S8) |
 | 20 | What was approved is not what is executed | The digest of the exact arguments is checked at the claim | The configuration version and the freshness of the source data are bound too (S8) |
 | 21 | A schedule runs for someone who may no longer act | Checked before every step | One key for each slot, so a slot runs once (S7) |
-| 22 | Data is carried out | Sealing; the private-network guard; bank identifiers masked before a model sees them | A test run sends nothing (S6); a definition holds no address to send to (S1) |
+| 22 | Data is carried out | Sealing; the private-network guard; bank identifiers masked before a model sees them | **S1:** a definition has no field for an address, and its result goes to members only: `test_the_result_goes_to_members_only`; an ability that sends out cannot be switched on in a sealed workspace: `test_switching_on_is_checked_against_the_workspace_as_it_is_now`. A test run sends nothing (S6) |
 | 23 | The server is made to call an internal address | The private-network guard, also after a redirect | No new outbound path. An outside catalog, if offered, goes through the guard and is off when sealed (E2) |
-| 24 | SQL is injected | Queries are parameterised; a model is never given SQL | No ability takes SQL; a condition is a declared comparison (S1, T2) |
+| 24 | SQL is injected | Queries are parameterised; a model is never given SQL | **S1:** an ability is a name of a registry tool and nothing else: `test_the_limits`, `test_a_configuration_may_only_name_what_exists`; the Studio's own queries are parameterised. A condition is a declared comparison (T2) |
 | 25 | A script runs in the browser | The app renders typed blocks and never HTML a model produced | An agent's name, description and results are rendered as text (S3) |
-| 26 | Another site writes with the person's session | `SameSite=Strict`; the origin of a write is checked | The Studio's routes are under the same guard (S1) |
+| 26 | Another site writes with the person's session | `SameSite=Strict`; the origin of a write is checked | **S1:** the Studio's routes are under the same guard: `test_a_write_from_another_site_is_refused` |
 | 27 | A command is injected | No tool runs a command | Nothing new |
 | 28 | A path escapes its place | Storage accepts keys of the workspace's own place only | An import reads one file and writes none outside the definition (E1) |
 | 29 | A file is unsafe to read | Type and size limits; expanding archives refused | The same limits for an imported definition and a policy document (E1, T4) |
-| 30 | An object is rebuilt from untrusted bytes | JSON validated by typed models | A definition is validated against its versioned schema; unknown fields are refused (S1, E1) |
-| 31 | A secret is exposed | Secrets are encrypted under the master key, and the API says only whether a key is set | A definition that holds a credential is refused (S1, E1) |
+| 30 | An object is rebuilt from untrusted bytes | JSON validated by typed models | **S1:** a definition is validated against schema 1, unknown fields are refused (the tests of `ConfigRules`), and a stored version that cannot be read is said so and cannot be switched on: `test_a_stored_version_this_desk_cannot_read_is_said_so_and_cannot_be_switched_on`. The same for an imported file (E1) |
+| 31 | A secret is exposed | Secrets are encrypted under the master key, and the API says only whether a key is set | **S1:** a definition or a note that looks like it holds a secret, a card number or a bank identifier is refused, and the refusal does not repeat it: `test_a_secret_or_a_bank_identifier_is_refused_and_not_repeated`, `test_a_refusal_does_not_repeat_the_secret_it_refused`. The audit log holds none of an agent's words: `test_every_change_is_on_the_audit_log_with_who_did_it_and_none_of_the_words`. The same for an imported file (E1) |
 | 32 | A log holds what it should not | Audit details are sanitised; refusals never carry arguments | The activity timeline shows no prompt, no reasoning and no credential (S8) |
 | 33 | The service is made unavailable | Limits on steps, loops, sizes and rates | Limits on agents in a workspace and on runs at once (S7, T1) |
 | 34 | Agents call each other without end | Nothing: there are no teams | Depth, a count of agents in a run, and cycle detection before a team is switched on (T1) |
@@ -122,6 +125,15 @@ must close it. Until that step is merged with its test, the row is open.
 | 38 | Two things happen at once that must not | An approval is claimed atomically | A slot's key; one run of an agent at a time (S7) |
 | 39 | A financial action is done twice | An approval is consumed once | A retry never repeats an approved side effect (S7) |
 | 40 | Access outlives a revoked role | The next request; the next step of a run | An agent whose owner lost the role stops, and says why (S7) |
+
+Two threats that the list above did not name were met while building S1 and are closed there:
+
+- **Words a reader cannot see.** A sentence written in tag characters, or hidden behind a direction override, is
+  invisible on a screen and readable to a model, and one member may copy another's agent. What cannot be seen is
+  removed before an agent's words are kept: `test_what_cannot_be_seen_is_removed`.
+- **A placeholder in a person's words.** The workflow engine fills `{{ … }}` from the run. A person's words are
+  taken as written, so `{{` is refused: `test_a_placeholder_in_a_persons_words_is_refused`,
+  `test_the_task_is_the_persons_words_and_the_only_placeholders_are_the_codes_own`.
 
 ## What every step must do
 

@@ -125,6 +125,8 @@ class Engine:
         self.close = Close(self)
         from .embedded.gateway import Embedded
         self.embedded = Embedded(self)
+        from .studio import Studio
+        self.studio = Studio(self)
         self.mcp_server_lifespan: Any = None
         self._background: list[asyncio.Task[None]] = []
         # When the scheduler last came round, on the monotonic clock. The loop swallows every exception to stay
