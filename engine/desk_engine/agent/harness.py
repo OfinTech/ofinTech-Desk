@@ -84,7 +84,7 @@ def retry_delay(attempt: int, retry_after: float | None) -> float:
 
 # How a run ended; stored in the run's state as ``outcome`` (the status column keeps its existing values)
 OUTCOME_FOR_CODE = {"llm_timeout": "timed_out", "too_many_steps": "failed", "answer_incomplete": "incomplete",
-                    "answer_empty": "failed", "repeated_calls": "failed"}
+                    "answer_empty": "failed", "repeated_calls": "failed", "agent_stopped": "stopped"}
 
 
 # --- figure check -----------------------------------------------------------------------------
@@ -416,6 +416,15 @@ class Agent:
             # scope is part of the persisted run state, so it holds across approval pauses and restarts too
             from ..embedded.scope import ToolScope
             tools = ToolScope.from_state(state["tool_scope"]).apply(tools)
+        agent_scope = None
+        if "agent_scope" in state:
+            # a turn of a Studio agent may call only the abilities of its version (desk_engine.studio.scope). The
+            # list is part of the persisted run state, like the scope above; what was switched off since it was
+            # stored is taken out, and a list that cannot be read allows nothing
+            from ..studio.scope import AgentScope
+            agent_scope = engine.studio.narrowed(workspace["id"], AgentScope.from_state(state["agent_scope"]))
+            self._agent_may_go_on(workspace["id"], agent_scope)       # before an approved call is carried out
+            tools = agent_scope.apply(tools)
         usage = Usage(**loads(run["usage"], {})) if run["usage"] and run["usage"] != "{}" else Usage()
 
         # 1. finish pending tool calls decided by approvers
@@ -439,6 +448,11 @@ class Agent:
             step += 1
             past = await engine.read(history, engine, thread["id"])
             groups = select_groups(past, tools, has_datasets=bool(datasets), extra=state.get("extra_instructions") or "")
+            if agent_scope is not None:
+                # an agent's list is short and it is the whole of what it may call: it is offered in full at every
+                # step, and the agent is asked about again before each one
+                self._agent_may_go_on(workspace["id"], agent_scope)
+                groups = {t.category for t in tools.values()}
             chosen = choose_tools(tools, groups)
             answer_now = reused >= REPEAT_STOP
             specs = [] if answer_now else [t.spec() for t in chosen]
@@ -652,12 +666,21 @@ class Agent:
             return result, {"ttfb_ms": round(((first or end) - started) * 1000, 1),
                             "total_ms": round((end - started) * 1000, 1), "attempts": attempts}
 
+    def _agent_may_go_on(self, ws_id: str, scope: Any) -> None:
+        """A Studio agent that was paused, archived or deleted stops what it has under way, including a call a
+        person approved before that happened."""
+        why = self.engine.studio.stop_reason(ws_id, scope.agent_id, scope.mode)
+        if why:
+            raise AppError(why, code="agent_stopped")
+
     def _prompt_context(self, run: dict[str, Any], thread: dict[str, Any], workspace: dict[str, Any],
                         state: dict[str, Any]) -> tuple[str, str, Any, list[dict[str, Any]], list[dict[str, Any]]]:
         """The run's instructions and workspace context. Read-only apart from auditing refused pins; it runs in a
         worker thread (with that thread's own SQLite connection), so it must not touch the event loop or publish."""
         engine = self.engine
-        skills = enabled_index(engine, workspace["id"])
+        # a Studio agent cannot load a skill (that tool is not an ability), so it is not told of the ones it does
+        # not pin; its pinned skills are loaded below like anybody's
+        skills = [] if "agent_scope" in state else enabled_index(engine, workspace["id"])
         pinned = []
         for name in loads(thread["skills"], []):
             # deny by default: only a skill that is enabled in this workspace right now reaches the instructions; a

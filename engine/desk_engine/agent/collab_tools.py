@@ -9,15 +9,15 @@ from .tools import ToolContext, ToolOutput, registry, schema
 
 
 def _has_workflows(ctx: ToolContext) -> bool:
-    return ctx.engine.db.one("SELECT 1 FROM workflows WHERE workspace_id = ? AND enabled = 1 LIMIT 1",
-                             (ctx.ws_id,)) is not None
+    return ctx.engine.db.one("SELECT 1 FROM workflows WHERE workspace_id = ? AND enabled = 1 AND agent_id IS NULL "
+                             "LIMIT 1", (ctx.ws_id,)) is not None
 
 
 @registry.tool("list_workflows", "List the workspace's workflows (id, name, trigger).", schema({}),
                category="workflows", available=_has_workflows, offload=True)
 async def _list(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     rows = ctx.engine.db.all("SELECT id, name, description, definition FROM workflows WHERE workspace_id = ? AND "
-                             "enabled = 1 ORDER BY name", (ctx.ws_id,))
+                             "enabled = 1 AND agent_id IS NULL ORDER BY name", (ctx.ws_id,))
     lines = [f"- {r['name']} (id {r['id']}, trigger {loads(r['definition'], {}).get('trigger', {}).get('type')}): "
              f"{r['description']}" for r in rows]
     return ToolOutput("\n".join(lines) or "No workflows.", [], rows)

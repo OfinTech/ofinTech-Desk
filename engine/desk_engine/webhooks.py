@@ -112,8 +112,8 @@ class Webhooks:
         return [self.public(r) for r in rows]
 
     def _check_workflow(self, ws_id: str, workflow_id: str | None) -> None:
-        if workflow_id and not self.engine.db.one("SELECT 1 FROM workflows WHERE id = ? AND workspace_id = ?",
-                                                  (workflow_id, ws_id)):
+        if workflow_id and not self.engine.db.one("SELECT 1 FROM workflows WHERE id = ? AND workspace_id = ? AND "
+                                                  "agent_id IS NULL", (workflow_id, ws_id)):
             raise NotFound("Workflow not found.")
 
     def _check_url(self, url: str) -> str:
@@ -240,7 +240,7 @@ class Webhooks:
         did, ts = new_id("wd_"), now()
         status, run_id, response = "received", None, None
         if row["workflow_id"]:
-            wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ?",
+            wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ? AND agent_id IS NULL",
                                     (row["workflow_id"], row["workspace_id"]))
             if wf is None or not wf["enabled"]:
                 status, response = "received", "The linked workflow is missing or switched off."

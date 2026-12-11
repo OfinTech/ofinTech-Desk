@@ -14,8 +14,11 @@ Who may do what is decided here, on the server, from the membership as it is at 
   because the agent is to act as that person and nobody else may decide what is done in their name;
 - the owner or an admin may pause, archive or delete it.
 
-This step keeps the record only. Nothing here starts a run: the engine is connected in the step that also enforces
-an agent's abilities at run time, so that an agent never runs before that list is enforced.
+An agent that is switched on has one row in ``workflows`` that belongs to it: that is what the workflow engine
+schedules and runs, and it is the only thing the engine needs to know about agents. The row is never listed, read,
+changed or started as a workflow. A run acts as the agent's owner, starts from the version that is switched on,
+keeps that version until it ends, and may call nothing but the abilities of that version (``scope_for``). Before
+every step the engine asks ``stop_reason``: an agent that was paused, archived or deleted meanwhile goes no further.
 """
 
 from __future__ import annotations
@@ -25,14 +28,17 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from ..agent.tools import Tool, ToolContext
+from ..agent.tools import ToolContext
 from ..db import dumps, loads, new_id, now
 from ..egress import tool_sends_out, workspace_sealed
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
+from ..workflows.engine import WorkflowDef
+from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import compile_agent
 from .config import NAME_CHARS, AgentConfig
+from .scope import REAL, TEST, AgentScope
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -42,19 +48,17 @@ if TYPE_CHECKING:
 DRAFT, ACTIVE, PAUSED, ARCHIVED = "draft", "active", "paused", "archived"
 READY = "ready"
 
-# Tools that are never offered as an ability. They are the assistant's own plumbing (loading tool groups, reading
-# a skill), or they reach past the agent's own task (starting other automation, the people's memory). The catalog
-# of abilities is where this list is widened or narrowed; until it exists the cut is the conservative one.
-NOT_ABILITY_CATEGORIES = frozenset({"meta", "skills", "memory", "workflows"})
-
 OWNER, OWNER_OR_ADMIN = "owner", "owner_or_admin"
 VERSIONS_PAGE, VERSIONS_PAGE_MAX = 50, 100
+RUNS_PAGE, RUNS_PAGE_MAX = 30, 100
 COPY_SUFFIX = " (copy)"
 
+# What is left of an agent's row in ``workflows`` once the agent is deleted and its runs are kept: nothing of the
+# agent's words. The runs carry their own copy of what they ran.
+DELETED_DEFINITION = {"trigger": {"type": "manual"},
+                      "steps": [{"id": "work", "type": "agent", "name": "Deleted agent", "prompt": ""}]}
 
-def ability_tools(engine: Engine) -> dict[str, Tool]:
-    """The tools an agent may be given, by name: built-in tools of the registry, never one from an outside server."""
-    return {t.name: t for t in engine.tools.static_tools() if t.category not in NOT_ABILITY_CATEGORIES}
+__all__ = ["NOT_ABILITY_CATEGORIES", "Live", "Studio", "ability_tools", "problems"]
 
 
 @dataclass(frozen=True)
@@ -89,6 +93,8 @@ def problems(stored: Any, live: Live) -> list[dict[str, str]]:
             add("abilities", why, f"“{name}” is not an ability of this Desk.", name)
         elif why == "role_too_low":
             add("abilities", why, f"“{name}” needs a role the agent's owner does not hold.", name)
+        elif why == "ability_off":
+            add("abilities", why, f"An admin has switched “{name}” off for the agents of this workspace.", name)
         elif why == "sealed":
             add("abilities", why, f"“{name}” sends data out of the workspace, and this workspace is sealed.", name)
         elif why == "not_available":
@@ -112,10 +118,13 @@ class Studio:
                                "AND m.user_id = ? AND u.disabled = 0", (workspace["id"], owner_id))
         role = member["role"] if member else "viewer"
         sealed = workspace_sealed(engine, workspace)
+        off = switched_off(engine, workspace["id"])
         abilities: dict[str, str | None] = {}
         for name, tool in ability_tools(engine).items():
             if not role_at_least(role, tool.min_role):
                 abilities[name] = "role_too_low"
+            elif name in off:
+                abilities[name] = "ability_off"
             elif sealed and tool_sends_out(tool):
                 abilities[name] = "sealed"
             elif tool.available is not None and not tool.available(ctx):
@@ -380,13 +389,40 @@ class Studio:
         return self.get(workspace, self._insert(workspace, user_id, config, "", {"copied_from": agent_id}),
                         user_id, role)
 
-    def _switch_on_checks(self, workspace: dict[str, Any], row: dict[str, Any], version: int | None) -> None:
+    def _switch_on_checks(self, workspace: dict[str, Any], row: dict[str, Any],
+                          version: int | None) -> tuple[AgentConfig, WorkflowDef]:
         config = self._config(workspace["id"], row["id"], version)
         issues = problems(config.stored(), self.live(workspace, row["owner_id"]))
         if issues:
             raise Invalid("Finish the agent before you switch it on: " + " ".join(i["message"] for i in issues[:5]),
                           code="agent_incomplete", details=issues)
-        compile_agent(config)
+        return config, compile_agent(config)
+
+    def _anchor_on(self, c: Any, workspace: dict[str, Any], row: dict[str, Any], config: AgentConfig,
+                   compiled: WorkflowDef, ts: float) -> None:
+        """The agent's own row in ``workflows``, switched on: what the engine schedules and runs. It is written in
+        the same transaction as the agent's state, and its creator is the agent's owner, because the engine runs a
+        workflow as its creator."""
+        ws_id, definition = workspace["id"], compiled.model_dump(mode="json")
+        next_run = self.engine.workflows.next_run(definition, workspace)
+        if row["workflow_id"] and c.execute(
+                "UPDATE workflows SET name = ?, description = ?, definition = ?, enabled = 1, next_run_at = ?, "
+                "created_by = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND agent_id = ?",
+                (config.name, config.description, dumps(definition), next_run, row["owner_id"], ts, row["workflow_id"],
+                 ws_id, row["id"])).rowcount:
+            return
+        wf_id = new_id("wf_")
+        c.execute("INSERT INTO workflows (id, workspace_id, name, description, definition, enabled, next_run_at, "
+                  "created_by, created_at, updated_at, agent_id) VALUES (?,?,?,?,?,1,?,?,?,?,?)",
+                  (wf_id, ws_id, config.name, config.description, dumps(definition), next_run, row["owner_id"], ts, ts,
+                   row["id"]))
+        c.execute("UPDATE agents SET workflow_id = ? WHERE id = ? AND workspace_id = ?", (wf_id, row["id"], ws_id))
+
+    @staticmethod
+    def _anchor_off(c: Any, ws_id: str, agent_id: str, ts: float) -> None:
+        """Nothing schedules or starts the agent any more. Its row stays, because its runs hang on it."""
+        c.execute("UPDATE workflows SET enabled = 0, next_run_at = NULL, updated_at = ? WHERE workspace_id = ? AND "
+                  "agent_id = ?", (ts, ws_id, agent_id))
 
     def activate(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
         """The owner switches on the newest version. It is checked against the workspace as it is now, and it must
@@ -400,7 +436,7 @@ class Studio:
         number = row["current_version"]
         if row["state"] == ACTIVE and row["active_version"] == number:
             return self.get(workspace, agent_id, user_id, role)          # already on, with this version
-        self._switch_on_checks(workspace, row, number)
+        config, compiled = self._switch_on_checks(workspace, row, number)
         ts = now()
         with self.engine.db.tx() as c:
             # the version that was checked is the one switched on: a save that landed in between is not
@@ -410,6 +446,7 @@ class Studio:
             if not done:
                 raise Conflict("The agent was changed while it was being switched on. Read it again and try again.",
                                code="agent_changed")
+            self._anchor_on(c, workspace, row, config, compiled, ts)
             c.execute("UPDATE agent_versions SET activated_at = ?, activated_by = ? WHERE agent_id = ? AND "
                       "workspace_id = ? AND version = ? AND activated_at IS NULL", (ts, user_id, agent_id, ws_id, number))
         self._audit(ws_id, user_id, "agent.activate", agent_id, {"version": number, "from": row["state"]})
@@ -419,9 +456,12 @@ class Studio:
         ws_id = workspace["id"]
         row = self._row(ws_id, agent_id)
         self._must(row, user_id, role, OWNER_OR_ADMIN)
-        if not self.engine.db.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? "
-                                      "AND state = ?", (PAUSED, now(), agent_id, ws_id, ACTIVE)):
-            raise Conflict("Only an agent that is switched on can be paused.", code="agent_not_active")
+        ts = now()
+        with self.engine.db.tx() as c:
+            if not c.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND "
+                             "state = ?", (PAUSED, ts, agent_id, ws_id, ACTIVE)).rowcount:
+                raise Conflict("Only an agent that is switched on can be paused.", code="agent_not_active")
+            self._anchor_off(c, ws_id, agent_id, ts)
         self._audit(ws_id, user_id, "agent.pause", agent_id, {"version": row["active_version"]})
         return self.get(workspace, agent_id, user_id, role)
 
@@ -432,12 +472,15 @@ class Studio:
         self._must(row, user_id, role, OWNER)
         if row["state"] != PAUSED or row["active_version"] is None:
             raise Conflict("Only a paused agent can be resumed.", code="agent_not_paused")
-        self._switch_on_checks(workspace, row, row["active_version"])
-        if not self.engine.db.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? "
-                                      "AND state = ? AND active_version = ?",
-                                      (ACTIVE, now(), agent_id, ws_id, PAUSED, row["active_version"])):
-            raise Conflict("The agent was changed while it was being resumed. Read it again and try again.",
-                           code="agent_changed")
+        config, compiled = self._switch_on_checks(workspace, row, row["active_version"])
+        ts = now()
+        with self.engine.db.tx() as c:
+            if not c.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND "
+                             "state = ? AND active_version = ?",
+                             (ACTIVE, ts, agent_id, ws_id, PAUSED, row["active_version"])).rowcount:
+                raise Conflict("The agent was changed while it was being resumed. Read it again and try again.",
+                               code="agent_changed")
+            self._anchor_on(c, workspace, row, config, compiled, ts)
         self._audit(ws_id, user_id, "agent.resume", agent_id, {"version": row["active_version"]})
         return self.get(workspace, agent_id, user_id, role)
 
@@ -445,9 +488,12 @@ class Studio:
         ws_id = workspace["id"]
         row = self._row(ws_id, agent_id)
         self._must(row, user_id, role, OWNER_OR_ADMIN)
-        if not self.engine.db.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? "
-                                      "AND state != ?", (ARCHIVED, now(), agent_id, ws_id, ARCHIVED)):
-            raise Conflict("This agent is already in the archive.", code="agent_archived")
+        ts = now()
+        with self.engine.db.tx() as c:
+            if not c.execute("UPDATE agents SET state = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND "
+                             "state != ?", (ARCHIVED, ts, agent_id, ws_id, ARCHIVED)).rowcount:
+                raise Conflict("This agent is already in the archive.", code="agent_archived")
+            self._anchor_off(c, ws_id, agent_id, ts)
         self._audit(ws_id, user_id, "agent.archive", agent_id, {"from": row["state"]})
         return self.get(workspace, agent_id, user_id, role)
 
@@ -463,13 +509,102 @@ class Studio:
         return self.get(workspace, agent_id, user_id, role)
 
     def delete(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> None:
-        """Removes the agent and its versions. What was written to the audit log about it stays there."""
+        """Removes the agent and its versions. Its runs stay, and so does what the audit log says about it.
+
+        A run hangs on a row of ``workflows`` and is deleted with it, so an agent that has run keeps that row:
+        switched off, emptied of the agent's words, and still not reachable as a workflow. A run that is under way
+        stops at its next step (``stop_reason``)."""
         ws_id = workspace["id"]
         row = self._row(ws_id, agent_id)
         self._must(row, user_id, role, OWNER_OR_ADMIN)
-        versions = self.engine.db.scalar("SELECT COUNT(*) FROM agent_versions WHERE agent_id = ? AND workspace_id = ?",
-                                         (agent_id, ws_id))
-        if not self.engine.db.execute("DELETE FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id)):
-            raise NotFound("Agent not found.")
+        ts = now()
+        with self.engine.db.tx() as c:
+            versions = c.execute("SELECT COUNT(*) FROM agent_versions WHERE agent_id = ? AND workspace_id = ?",
+                                 (agent_id, ws_id)).fetchone()[0]
+            runs = c.execute("SELECT COUNT(*) FROM workflow_runs WHERE agent_id = ? AND workspace_id = ?",
+                             (agent_id, ws_id)).fetchone()[0]
+            if not c.execute("DELETE FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id)).rowcount:
+                raise NotFound("Agent not found.")
+            if runs:
+                c.execute("UPDATE workflows SET enabled = 0, next_run_at = NULL, description = '', definition = ?, "
+                          "updated_at = ? WHERE workspace_id = ? AND agent_id = ?",
+                          (dumps(DELETED_DEFINITION), ts, ws_id, agent_id))
+            else:
+                c.execute("DELETE FROM workflows WHERE workspace_id = ? AND agent_id = ?", (ws_id, agent_id))
         self._audit(ws_id, user_id, "agent.delete", agent_id, {"name": row["name"], "state": row["state"],
-                                                               "versions": versions})
+                                                               "versions": versions, "runs_kept": runs})
+
+    # -- running ------------------------------------------------------------------------------------------
+    def run_header(self, workspace: dict[str, Any], agent_id: str | None, mode: str = REAL) -> dict[str, Any]:
+        """What a run of this agent starts with: the agent, the version, and the definition compiled from that
+        version as it is kept. The agent's row in ``workflows`` is where the engine finds the agent; it is not
+        where a run takes its steps from."""
+        ws_id = workspace["id"]
+        row = self.engine.db.one("SELECT * FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
+        if row is None:
+            raise Conflict("This agent was deleted.", code="agent_deleted")
+        if row["state"] != ACTIVE or row["active_version"] is None:
+            raise Conflict("This agent is not switched on.", code="agent_not_active")
+        config = self._config(ws_id, row["id"], row["active_version"])
+        return {"agent_id": row["id"], "agent_version": row["active_version"], "mode": mode,
+                "definition": compile_agent(config).model_dump(mode="json")}
+
+    def scope_for(self, run: dict[str, Any]) -> AgentScope:
+        """What this run may call: the abilities of the version it started with, as long as each is still an
+        ability of this Desk and the workspace's admin has not switched it off. A version that cannot be read
+        allows nothing."""
+        ws_id = run["workspace_id"]
+        try:
+            config = self._config(ws_id, run["agent_id"], run["agent_version"])
+        except Invalid:
+            return AgentScope.nothing()
+        known, off = ability_tools(self.engine), switched_off(self.engine, ws_id)
+        return AgentScope(run["agent_id"], run["agent_version"],
+                          frozenset(n for n in config.abilities if n in known and n not in off),
+                          TEST if run.get("mode") == TEST else REAL)
+
+    def narrowed(self, ws_id: str, scope: AgentScope) -> AgentScope:
+        """A scope taken from a run's stored state, less what has been switched off since it was stored."""
+        known, off = ability_tools(self.engine), switched_off(self.engine, ws_id)
+        return AgentScope(scope.agent_id, scope.agent_version,
+                          frozenset(n for n in scope.allow if n in known and n not in off), scope.mode)
+
+    def stop_reason(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> str | None:
+        """Why a run of this agent may go no further, or None. Asked before every step and before the assistant
+        does anything in a turn, so pausing an agent stops what it has under way and not only what it would start."""
+        row = self.engine.db.one("SELECT state FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
+        if row is None:
+            return "This agent was deleted, so its run stopped."
+        if mode == REAL and row["state"] != ACTIVE:
+            what = {PAUSED: "paused", ARCHIVED: "put in the archive"}.get(row["state"], "switched off")
+            return f"This agent was {what}, so its run stopped."
+        return None
+
+    def run_now(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
+        """The owner starts a run by hand. The agent must be switched on: what runs is what was switched on."""
+        ws_id = workspace["id"]
+        row = self._row(ws_id, agent_id)
+        self._must(row, user_id, role, OWNER)
+        if row["state"] != ACTIVE or not row["workflow_id"]:
+            raise Conflict("Switch the agent on before you run it.", code="agent_not_active")
+        wf = self.engine.workflows.get(ws_id, row["workflow_id"], agents=True)
+        return {"run_id": self.engine.workflows.start(workspace, wf, {"type": "manual"}, user_id)}
+
+    def runs(self, ws_id: str, agent_id: str, *, before: float | None = None, limit: int = RUNS_PAGE) -> dict[str, Any]:
+        self._row(ws_id, agent_id)
+        limit = max(1, min(limit, RUNS_PAGE_MAX))
+        rows = self.engine.db.all(
+            "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at FROM "
+            "workflow_runs WHERE agent_id = ? AND workspace_id = ? AND started_at < ? ORDER BY started_at DESC LIMIT ?",
+            (agent_id, ws_id, before if before is not None else now() + 1, limit + 1))
+        for r in rows:
+            r["trigger"] = (loads(r["trigger"], {}) or {}).get("type")
+        more = len(rows) > limit
+        return {"runs": rows[:limit], "next_before": rows[limit - 1]["started_at"] if more else None}
+
+    def run(self, ws_id: str, agent_id: str, run_id: str) -> dict[str, Any]:
+        self._row(ws_id, agent_id)
+        out = self.engine.workflows.run_out(ws_id, run_id)
+        if out.get("agent_id") != agent_id:
+            raise NotFound("Run not found.")
+        return out

@@ -7,11 +7,11 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 and S1 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S2 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
-and compiling a version to a workflow definition. **Nothing starts a run yet and there is no screen.** An agent that
-is switched on is recorded as switched on; the engine is connected in S2, together with the list of abilities it
-enforces. Nothing below S1 has started.
+and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
+engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
+abilities of its version. **There is no screen yet.**
 
 ## The steps
 
@@ -23,7 +23,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 |---|---|---|---|---|---|---|
 | S0 | The assessment, the threat model's first version, this file | Implemented | `docs/agent-studio/01-architecture-assessment.md`, `04-security-threat-model.md`, `20-implementation-progress.md` | None added. Baseline on `57eaa2b`: CI green; engine suite 922 passed (11 December 2026, the run described in the assessment) | None | Documents only. The assessment's table of proposed tables is a proposal until S1 |
 | S1 | The agent record: tables, typed and versioned configuration, states, create, edit as a new version, duplicate, restore, switch on, pause, resume, archive, take out of the archive, delete; compiling to a workflow definition | Implemented | `engine/desk_engine/studio/` (`config.py`, `compile.py`, `service.py`), `engine/desk_engine/routes/studio.py`, migration 27 in `engine/desk_engine/db.py`, `07-agent-configuration-schema.md`, `09-api-reference.md` | `engine/tests/test_agent_studio_record.py`, 37 tests. The four the step was asked for: `test_a_payload_cannot_set_a_server_field`, `test_a_member_of_another_workspace_reads_nothing`, `test_a_viewer_creates_nothing`, `test_restore_gives_back_exactly_the_earlier_version`. The new routes are declared in `tests/test_tenant_isolation.py`, which now has 106 routes refuse another workspace's id | 1, 2, 5, 26, 30, 31 for the record; the part of 22 and 24 that is about what a definition may hold | Engine suite 959 passed in 174 s, local run of 11 December 2026 (see "The runs" below); CI has not run on this commit. Adds migration 27. **Nothing runs.** Not in schema 1, because nothing enforces them yet: a scope of data narrower than the abilities, and limits. Limits of the step are listed at the end of `07` |
-| S2 | Abilities: the catalog over the tool registry in four languages, and an allowlist for each agent kept in the run's stored state. **Also connects an agent that is switched on to the engine**, so that the first run of an agent and the enforcement of its abilities arrive together | Not started | | An agent cannot call outside its allowlist; an allowlist cannot add what its owner may not use; a configuration cannot enable a forbidden ability; one agent does not inherit another's | 12, 14 | Changes the scope the embedded gateway uses: its tests must stay green. Adds a migration (the agent's id, version and mode on a run). See "Notes for S2" below |
+| S2 | Abilities: the catalog over the tool registry in four languages, and a list for each agent kept in the run's stored state. Connects an agent that is switched on to the engine, so that the first run of an agent and the enforcement of its abilities arrive together | Implemented | `engine/desk_engine/studio/abilities.py`, `scope.py`, `service.py`; `workflows/engine.py`, `agent/harness.py`, and the places that list or start a workflow (`routes/workflows.py`, `agent/collab_tools.py`, `routes/webhooks.py`, `webhooks.py`, `routes/public.py`); migration 28; `05-permissions-and-governance.md`, `08-workflow-engine.md` | `engine/tests/test_agent_studio_abilities.py`, 21 tests. The four the step was asked for: `test_an_agent_cannot_call_outside_its_list`, `test_a_list_cannot_add_what_its_owners_role_lacks`, `test_a_configuration_cannot_enable_a_forbidden_ability`, `test_one_agent_does_not_inherit_anothers_abilities` | 6, 12, and the part of 13 and 14 that does not need teams or limits | Engine suite 980 passed in 171 s (local run, see "The runs"). Adds migration 28. The embedded gateway's own scope was not changed; an agent's list is a second, separate one. A slot is not keyed yet and a run cannot be cancelled except by pausing its agent (S7) |
 | S3 | The section: the rail entry, My agents, an agent's page, first-visit and empty states, the guided builder | Not started | | Browser journeys: create in English, create in Arabic, edit, pause | 4, 25 | First performance numbers are taken here |
 | S4 | An agent from a sentence, and the interview | Not started | | A sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored | 7 | The summary a person reads is written by code from the saved configuration |
 | S5 | Five templates that run (receivables, duplicate payments, cash flow, expense review, month-end), and a synthetic data set with results written independently | Not started | | Each template's scenarios against the expected results; hostile text in descriptions changes nothing | 8, 10, 11, 18 | The duplicate-payments template reads the ledger (assessment, finding 8) |
@@ -74,9 +74,16 @@ Numbers in this file come from these runs and from no other.
   each of the 24. The script that does this is not in the repository, so this is a statement about that run and
   not something CI repeats.
 
-## Notes for S2
+- **S2, local run of 11 December 2026**, same machine: 980 tests passed in 171 s (959 before, 21 new); ruff S and F
+  clean. Each of 26 single changes that break one rule of S2 (the turn not narrowed to the list, a paused agent's
+  run going on, the agent's row readable as a workflow, deleting an agent deleting its runs, and so on) was applied
+  in turn to a working copy and at least one test failed for each; two were not noticed at first and tests were
+  added for them.
 
-Found while reading for S1; they decide how an agent is connected to the engine.
+## Notes from S1 that S2 acted on
+
+Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
+(`08-workflow-engine.md`).
 
 - A run needs a row in `workflows` (`workflow_runs.workflow_id` is required and deleting the workflow deletes its
   runs). So an agent's compiled definition has to be a workflow row that belongs to the agent, and that row must

@@ -37,6 +37,7 @@ NOT_A_RESOURCE = {"fmt", "kind", "measure", "name", "provider", "entry", "versio
 # family (first segment after /api/w/{ws}/) and parameter -> the table the handler reads it from
 RESOURCE_TABLES: dict[tuple[str, str], tuple[str, str]] = {
     ("agents", "aid"): ("agents", "id"),
+    ("agents", "rid"): ("workflow_runs", "id"),
     ("analysis", "kid"): ("kpi_settings", "kpi_id"),
     ("approvals", "aid"): ("approvals", "id"),
     ("close", "rid"): ("close_runs", "id"),

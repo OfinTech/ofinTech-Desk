@@ -29,8 +29,9 @@ async def list_approvals(ctx: Ctx) -> list[dict[str, Any]]:
             run = ctx.engine.db.one("SELECT thread_id FROM agent_runs WHERE id = ?", (r["source_id"],))
             r["thread_id"] = run["thread_id"] if run else None
         else:
-            run = ctx.engine.db.one("SELECT workflow_id FROM workflow_runs WHERE id = ?", (r["source_id"],))
+            run = ctx.engine.db.one("SELECT workflow_id, agent_id FROM workflow_runs WHERE id = ?", (r["source_id"],))
             r["workflow_id"] = run["workflow_id"] if run else None
+            r["agent_id"] = run["agent_id"] if run else None        # a Studio agent's run: its page is the agent's
     return rows
 
 

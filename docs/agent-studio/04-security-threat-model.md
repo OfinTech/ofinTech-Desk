@@ -6,12 +6,12 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step S1, on top of commit `57eaa2b` (11 December 2026). The Studio's surface is the agent record and its
-routes; nothing runs yet. The rows that S1 was to close for that surface (1, 2, 5, 26, 30, 31, and the part of 22
-and 24 about what a definition may hold) name the tests that hold them, all in
-`engine/tests/test_agent_studio_record.py` unless another file is named. Every row about a run, an approval, a
-schedule, a team or an import is open. What is marked covered under *Today* is what the product already does for
-workflows, approvals and the assistant, which the Studio reuses.
+State: step S2, on top of commit `57eaa2b` (11 December 2026). The Studio's surface is the agent record, its routes,
+and an agent's runs through the workflow engine. A row names the step that closed it and the tests that hold it:
+those of S1 are in `engine/tests/test_agent_studio_record.py` and those of S2 in
+`engine/tests/test_agent_studio_abilities.py`, unless another file is named. Rows about the test run, the
+timetable's keys, approvals, teams and imports are open. What is marked covered under *Today* is what the product
+already does for workflows, approvals and the assistant, which the Studio reuses.
 
 ## What is protected
 
@@ -90,15 +90,15 @@ must close it. Until that step is merged with its test, the row is open.
 | 3 | Data crosses from one workspace to another | Isolation tests over rows, files, search, exports and jobs | The test run's data and results (S6); an import that carries nothing from where it came (E1) |
 | 4 | Data crosses from one member to another | Personal memory and conversations are the person's | An agent's runs and drafts are seen by those who may see what it read (S3, S8) |
 | 5 | A payload raises its sender's rights | Server-side fields in existing records | **S1:** a body that names an id, a workspace, an owner, a state, a version or a timestamp is refused as a whole: `test_a_payload_cannot_set_a_server_field`, `test_an_unknown_field_is_refused_at_every_level`. A copy takes nothing but the configuration: `test_a_copy_belongs_to_whoever_copied_it_and_carries_nothing_else` |
-| 6 | An agent runs that should not | A run is its creator's, checked before every step | State and owner checked before every step; the stop of E3 |
+| 6 | An agent runs that should not | A run is its creator's, checked before every step | **S2:** an agent that is not switched on does not start; one that is paused, archived or deleted while a run is under way stops at its next step, and a call a person approved before that is not carried out: `test_pausing_an_agent_stops_what_it_has_under_way`, `test_a_timetable_that_is_due_starts_a_run_and_a_paused_agent_has_none`. The stop of a whole workspace (E3) |
 | 7 | A person's message tells the agent to break a rule | Writes wait for approval whatever the text says | The sentence that creates an agent cannot enable an ability or a permission (S4) |
 | 8 | Text inside data tells the agent to break a rule | Documents and spreadsheets are data | The same for everything an agent reads on a schedule, with nobody watching (S5, S6) |
 | 9 | A hostile financial document | As 8; office files that expand are refused | A policy turned into rules grants nothing by itself (T4) |
 | 10 | A hostile invoice description | As 8 | The synthetic set holds such text and the tests read it (S5) |
 | 11 | A hostile transaction description | As 8 | As 10 |
-| 12 | An agent uses a tool for what it was not given it for | Role, sealing and the payment refusal at every call | The allowlist of abilities, in the run's stored state (S2) |
-| 13 | An agent is made to act with somebody else's rights | A run acts as one person; an approval is bound to its requester | A team never adds rights together (T1); the gateway's caller cannot run what it may only read (E5) |
-| 14 | An agent does more than the task needs | Every write waits; 16 steps a turn | Limits for an agent and for a team: steps, tool calls, time, budget (S2, T1) |
+| 12 | An agent uses a tool for what it was not given it for | Role, sealing and the payment refusal at every call | **S2:** a run may call only the abilities of its version, kept in the turn's stored state: `test_an_agent_cannot_call_outside_its_list`, `test_a_list_cannot_add_what_its_owners_role_lacks`, `test_a_configuration_cannot_enable_a_forbidden_ability`, `test_one_agent_does_not_inherit_anothers_abilities`, `test_the_list_holds_across_an_approval`, `test_a_step_that_calls_a_tool_directly_is_held_to_the_list_too`; an admin can take an ability away from every agent: `test_an_admin_can_switch_an_ability_off_for_every_agent` |
+| 13 | An agent is made to act with somebody else's rights | A run acts as one person; an approval is bound to its requester | **S2:** nobody but its owner starts an agent by hand or changes what it runs, and the row it runs through cannot be reached as a workflow: `test_only_the_owner_starts_a_run_and_only_an_admin_sets_what_agents_may_be_given`, `test_the_row_an_agent_runs_through_is_not_a_workflow`. A team never adds rights together (T1); the gateway's caller cannot run what it may only read (E5) |
+| 14 | An agent does more than the task needs | Every write waits; 16 steps a turn | **S2:** what it can call is bounded by its list, and asking for more tools loads none. Limits on calls, time and cost for an agent and for a team (S7, T1) |
 | 15 | One agent raises another's rights | Nothing: there are no teams | Each step under its own agent's abilities and its own owner (T1) |
 | 16 | Something false or hostile is saved as memory | A memory is proposed and a person approves it; secrets are refused | A test run writes no memory (S6); an agent can run without memory (T5) |
 | 17 | An imported template carries code or rights | A skill archive's scripts are ignored | A definition is data only, arrives as a draft, and asks for its permissions to be mapped (E1) |

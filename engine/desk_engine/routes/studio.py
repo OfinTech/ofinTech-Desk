@@ -1,4 +1,4 @@
-"""Agent Studio: agents and their versions. The record only; nothing here starts a run.
+"""Agent Studio: agents, their versions, their runs, and the abilities an agent may be given.
 
 Reading needs membership, as it does for workflows. Every route that changes something needs the editor role, and
 the service then asks whose agent it is: see ``desk_engine.studio.service`` for who may do what.
@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ..studio import abilities
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..web import Ctx, Router
 
@@ -39,8 +40,41 @@ class DuplicateIn(_Strict):
     name: str | None = Field(default=None, max_length=NAME_CHARS * 4)   # checked as a name by the configuration
 
 
+class EnabledIn(_Strict):
+    enabled: bool
+
+
 def _aid(ctx: Ctx) -> str:
     return ctx.request.path_params["aid"]
+
+
+def _whole(ctx: Ctx, name: str) -> int | None:
+    """A whole number from the query string, or nothing when it is absent or is not one."""
+    text = ctx.request.query_params.get(name) or ""
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 9 else None
+
+
+def _lang(ctx: Ctx) -> str | None:
+    return ctx.request.query_params.get("lang") or (ctx.user or {}).get("language")
+
+
+# -- abilities ------------------------------------------------------------------------------------------------
+@router.get("/api/w/{ws}/agent-abilities", role="viewer")
+async def list_abilities(ctx: Ctx) -> list[dict[str, Any]]:
+    """What an agent may be given, with a title in the person's language, and for each one whether this person
+    could switch an agent on with it right now."""
+    def read() -> list[dict[str, Any]]:
+        usable = ctx.engine.studio.live(ctx.workspace, ctx.user_id).abilities
+        return abilities.catalog(ctx.engine, ctx.ws_id, _lang(ctx), usable)
+    return await ctx.engine.read(read)
+
+
+@router.put("/api/w/{ws}/agent-abilities/{name}", role="admin", body=EnabledIn)
+async def set_ability(ctx: Ctx) -> dict[str, Any]:
+    """An admin switches an ability off, or back on, for every agent of the workspace."""
+    name = ctx.request.path_params["name"]
+    abilities.set_enabled(ctx.engine, ctx.ws_id, ctx.user_id, name, ctx.body.enabled)
+    return {"id": name, "enabled": ctx.body.enabled}
 
 
 @router.get("/api/w/{ws}/agents", role="viewer")
@@ -73,12 +107,6 @@ async def delete(ctx: Ctx) -> None:
 @router.get("/api/w/{ws}/agents/{aid}/compiled", role="viewer")
 async def compiled(ctx: Ctx) -> dict[str, Any]:
     return await ctx.engine.read(ctx.engine.studio.compiled, ctx.workspace, _aid(ctx))
-
-
-def _whole(ctx: Ctx, name: str) -> int | None:
-    """A whole number from the query string, or nothing when it is absent or is not one."""
-    text = ctx.request.query_params.get(name) or ""
-    return int(text) if text.isascii() and text.isdigit() and len(text) <= 9 else None
 
 
 @router.get("/api/w/{ws}/agents/{aid}/versions", role="viewer")
@@ -127,3 +155,25 @@ async def archive(ctx: Ctx) -> dict[str, Any]:
 @router.post("/api/w/{ws}/agents/{aid}/unarchive", role="editor")
 async def unarchive(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.unarchive(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx))
+
+
+# -- runs --------------------------------------------------------------------------------------------------
+@router.post("/api/w/{ws}/agents/{aid}/run", role="editor")
+async def run_now(ctx: Ctx) -> dict[str, Any]:
+    return ctx.engine.studio.run_now(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx))
+
+
+@router.get("/api/w/{ws}/agents/{aid}/runs", role="viewer")
+async def runs(ctx: Ctx) -> dict[str, Any]:
+    raw = ctx.request.query_params.get("before") or ""
+    try:
+        before = float(raw) if raw else None
+    except ValueError:
+        before = None
+    limit = _whole(ctx, "limit")
+    return ctx.engine.studio.runs(ctx.ws_id, _aid(ctx), before=before, **({"limit": limit} if limit is not None else {}))
+
+
+@router.get("/api/w/{ws}/agents/{aid}/runs/{rid}", role="viewer")
+async def run(ctx: Ctx) -> dict[str, Any]:
+    return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"])

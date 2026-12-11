@@ -1,5 +1,5 @@
 """Agent Studio, the agent record: what a configuration may hold, who may do what to an agent, what a version is,
-and what switching on means while nothing is connected to the engine yet.
+and what switching on records. What a run of an agent may do is in ``test_agent_studio_abilities.py``.
 
 The four statements the step was asked to prove are the first four tests of ``Record``: a payload cannot set a
 field the server controls, a member of another workspace reads nothing, a viewer creates nothing, and restoring
@@ -745,7 +745,10 @@ class Record(unittest.TestCase):
         self.assertNotIn(aid, [a["id"] for a in self.call("editor", "GET", "")])
         log = self.audited(aid)
         self.assertEqual([e["action"] for e in log], ["agent.create", "agent.update", "agent.activate", "agent.delete"])
-        self.assertEqual(json.loads(log[-1]["detail"]), {"name": "Short lived", "state": "active", "versions": 2})
+        self.assertEqual(json.loads(log[-1]["detail"]), {"name": "Short lived", "state": "active", "versions": 2,
+                                                         "runs_kept": 0})
+        # it never ran, so nothing of it is left for the engine either
+        self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM workflows WHERE agent_id = ?", (aid,)), 0)
 
     # -- what is written down, and what is not ---------------------------------------------------------------
     def test_every_change_is_on_the_audit_log_with_who_did_it_and_none_of_the_words(self) -> None:
@@ -803,21 +806,23 @@ class Record(unittest.TestCase):
                 self.assertEqual((r.status_code, r.json()["error"]), (403, "bad_origin"), (headers, method, path))
         self.assertEqual((self.count(), self.row(made["id"])), before)
 
-    # -- what this step does not do ---------------------------------------------------------------------------
-    def test_switching_on_starts_nothing(self) -> None:
-        """The record is not connected to the engine in this step: an agent that is on, on a timetable that is due
-        every minute, makes no workflow, no run, no conversation and no notification."""
-        tables = ("workflows", "workflow_runs", "threads", "agent_runs", "approvals", "notifications")
+    # -- what switching on does by itself ------------------------------------------------------------------
+    def test_switching_on_by_itself_starts_no_run(self) -> None:
+        """An agent that runs when a person starts it: switching it on makes the one row the engine will run it
+        through, and nothing else. No run, no conversation, no request for approval, no notification."""
+        tables = ("workflow_runs", "threads", "agent_runs", "approvals", "notifications")
         before = {t: self.h.engine.db.scalar(f"SELECT COUNT(*) FROM {t}") for t in tables}
-        made = self.new(schedule={"type": "schedule", "cron": "* * * * *"}, output={"recipients": "everyone"})
+        made = self.new(output={"recipients": "everyone"})
         on = self.call("editor", "POST", f"/{made['id']}/activate")
         self.assertEqual(on["state"], "active")
         self.h.client.portal.call(self.h.engine.workflows.tick)
         self.assertEqual({t: self.h.engine.db.scalar(f"SELECT COUNT(*) FROM {t}") for t in tables}, before)
+        rows = self.h.engine.db.all("SELECT enabled, next_run_at, created_by FROM workflows WHERE agent_id = ?", (made["id"],))
+        self.assertEqual(rows, [{"enabled": 1, "next_run_at": None, "created_by": self.ids["editor"]}])
         compiled = self.call("viewer", "GET", f"/{made['id']}/compiled")
         self.assertEqual((compiled["version"], compiled["problems"]), (1, []))
         self.assertEqual([s["type"] for s in compiled["definition"]["steps"]], ["agent", "approval", "notify"])
-        self.assertEqual(compiled["definition"]["trigger"], {"type": "schedule", "cron": "* * * * *", "timezone": None})
+        self.assertEqual(compiled["definition"]["trigger"], {"type": "manual"})
         WorkflowDef.model_validate(compiled["definition"])
 
 

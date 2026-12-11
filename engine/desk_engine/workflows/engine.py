@@ -272,9 +272,11 @@ class Workflows:
         self.engine = engine
         self.tasks: dict[str, asyncio.Task[None]] = {}
 
-    def get(self, ws_id: str, wf_id: str) -> dict[str, Any]:
+    def get(self, ws_id: str, wf_id: str, *, agents: bool = False) -> dict[str, Any]:
+        """A workflow of this workspace. The row a Studio agent runs through (``agent_id``) is not a workflow
+        anybody lists, reads, changes or starts: only the Studio asks for it, with ``agents``."""
         row = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ?", (wf_id, ws_id))
-        if row is None:
+        if row is None or (row.get("agent_id") and not agents):
             raise NotFound("Workflow not found.")
         row["definition"] = loads(row["definition"], {})
         row["webhook"] = bool(row.pop("webhook_hash", None))
@@ -296,6 +298,9 @@ class Workflows:
         nxt = self.next_run(d, workspace) if enabled else None
         ts = now()
         if wf_id:
+            if self.engine.db.one("SELECT 1 FROM workflows WHERE id = ? AND workspace_id = ? AND agent_id IS NOT NULL",
+                                  (wf_id, workspace["id"])):
+                raise NotFound("Workflow not found.")     # an agent's own row is changed by the Studio and nothing else
             n = self.engine.db.update("workflows", wf_id, {"name": name, "description": description, "definition": dumps(d),
                                                            "enabled": int(enabled), "next_run_at": nxt, "updated_at": ts},
                                       workspace_id=workspace["id"])
@@ -316,22 +321,48 @@ class Workflows:
                 raise Invalid(f"Step '{s.name}': unknown tool '{s.tool}'.")
 
     # -- runs ------------------------------------------------------------------------------------
-    def start(self, workspace: dict[str, Any], wf: dict[str, Any], trigger: dict[str, Any], started_by: str) -> str:
-        definition = wf.get("definition")
+    def start(self, workspace: dict[str, Any], wf: dict[str, Any], trigger: dict[str, Any], started_by: str, *,
+              mode: str = "real") -> str:
+        # a run of a Studio agent starts from the version that is switched on and keeps its own copy of the steps;
+        # the Studio refuses here when the agent is not switched on (see desk_engine.studio)
+        agent = self.engine.studio.run_header(workspace, wf["agent_id"], mode) if wf.get("agent_id") else None
+        definition = agent["definition"] if agent else wf.get("definition")
         if isinstance(definition, dict):
             require_complete(WorkflowDef.model_validate(definition), "run")
         run_id = new_id("wr_")
         context = {"trigger": trigger, "steps": {}, "workspace": {"name": workspace["name"],
                                                                   "currency": workspace.get("base_currency")},
                    "today": datetime.now(UTC).date().isoformat(), "workflow": {"name": wf["name"]}}
-        self.engine.db.insert("workflow_runs", {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"],
-                                                "trigger": dumps(trigger), "status": "running", "step_index": 0,
-                                                "context": dumps(context), "log": "[]", "started_by": started_by,
-                                                "started_at": now()})
-        self.engine.audit(workspace["id"], started_by, "workflow.run", wf["id"], {"run_id": run_id,
-                                                                                  "trigger": trigger.get("type")})
+        values = {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"], "trigger": dumps(trigger),
+                  "status": "running", "step_index": 0, "context": dumps(context), "log": "[]",
+                  "started_by": started_by, "started_at": now()}
+        if agent:
+            values |= {"agent_id": agent["agent_id"], "agent_version": agent["agent_version"], "mode": agent["mode"],
+                       "definition": dumps(agent["definition"])}
+            self.engine.db.insert("workflow_runs", values)
+            self.engine.audit(workspace["id"], started_by, "agent.run", agent["agent_id"], {
+                "run_id": run_id, "trigger": trigger.get("type"), "version": agent["agent_version"],
+                "mode": agent["mode"]}, resource_type="agent")
+        else:
+            self.engine.db.insert("workflow_runs", values)
+            self.engine.audit(workspace["id"], started_by, "workflow.run", wf["id"], {"run_id": run_id,
+                                                                                      "trigger": trigger.get("type")})
         self._spawn(run_id)
         return run_id
+
+    @staticmethod
+    def _definition(run: dict[str, Any], wf: dict[str, Any] | None) -> WorkflowDef:
+        """The steps of a run: its own copy when it has one (a run of an agent keeps the version it started
+        with), otherwise the workflow's as they are now."""
+        return WorkflowDef.model_validate(loads(run.get("definition") or (wf["definition"] if wf else None), {}))
+
+    async def _tools(self, run: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        """The tools a step of this run may call: what its person may use, and for a run of an agent only the
+        abilities of its version."""
+        tools = await self.engine.tools.for_context(ctx)
+        if run.get("agent_id"):
+            tools = self.engine.studio.scope_for(run).apply(tools)
+        return tools
 
     def _may_act(self, ws_id: str, user_id: str) -> bool:
         """The creator is still an active member with at least the editor role (the role workflows need to be
@@ -350,7 +381,8 @@ class Workflows:
         for k in ("trigger", "context", "log"):
             r[k] = loads(r[k], {} if k != "log" else [])
         wf = self.engine.db.one("SELECT definition FROM workflows WHERE id = ?", (r["workflow_id"],))
-        r["timeline"] = timeline(loads(wf["definition"], {}) if wf else {}, r)
+        r["definition"] = loads(r.get("definition"), None)
+        r["timeline"] = timeline(r["definition"] or (loads(wf["definition"], {}) if wf else {}), r)
         return r
 
     def _log(self, run: dict[str, Any], step: str, message: str, status: str = "info", ms: float | None = None,
@@ -367,11 +399,21 @@ class Workflows:
         self.engine.db.execute("UPDATE workflow_runs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
                                (status, error, now(), run["id"]))
         wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
-        self.engine.audit(run["workspace_id"], run.get("started_by"), f"workflow.run.{status}", run["workflow_id"],
-                          {"run_id": run["id"], "name": wf["name"] if wf else None, "error": error})
+        agent_id = run.get("agent_id")
+        if agent_id:
+            self.engine.audit(run["workspace_id"], run.get("started_by"), f"agent.run.{status}", agent_id,
+                              {"run_id": run["id"], "version": run.get("agent_version"), "mode": run.get("mode"),
+                               "error": error}, resource_type="agent")
+        else:
+            self.engine.audit(run["workspace_id"], run.get("started_by"), f"workflow.run.{status}", run["workflow_id"],
+                              {"run_id": run["id"], "name": wf["name"] if wf else None, "error": error})
         if wf and status in {"failed"}:
-            self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
-                               f"Workflow '{wf['name']}' failed: {error}", f"/workflows/{wf['id']}?run={run['id']}")
+            if agent_id:
+                self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
+                                   f"Agent '{wf['name']}' failed: {error}", f"/agents/{agent_id}?run={run['id']}")
+            else:
+                self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
+                                   f"Workflow '{wf['name']}' failed: {error}", f"/workflows/{wf['id']}?run={run['id']}")
         if status in {"done", "failed", "stopped", "rejected"}:
             asyncio.get_running_loop().create_task(self.engine.channels.on_workflow_finished(run["id"]))
 
@@ -400,7 +442,7 @@ class Workflows:
         workspace = engine.db.one("SELECT * FROM workspaces WHERE id = ?", (run["workspace_id"],))
         if wf is None or workspace is None:
             return
-        definition = WorkflowDef.model_validate(loads(wf["definition"], {}))
+        definition = self._definition(run, wf)
         context = loads(run["context"], {})
         owner = wf["created_by"]
         # the run acts as the workflow's creator; a creator who left the workspace or whose account was disabled
@@ -418,6 +460,15 @@ class Workflows:
                 continue
             if index >= len(definition.steps):
                 break
+            if run.get("agent_id"):
+                # an agent that was paused, archived or deleted while this run was under way goes no further
+                why = engine.studio.stop_reason(workspace["id"], run["agent_id"], run.get("mode") or "real")
+                if why:
+                    engine.db.execute("UPDATE workflow_runs SET step_index = ?, context = ? WHERE id = ?",
+                                      (index, dumps(context), run_id))
+                    self._log(run, "-", why, "error")
+                    self._finish(run, "stopped", why)
+                    return
             step = definition.steps[index]
             jump: int | None = None
             if step.type == "agent":
@@ -432,8 +483,12 @@ class Workflows:
                 engine.db.execute("UPDATE workflow_runs SET status = 'waiting', step_index = ? WHERE id = ?",
                                   (index, run_id))
                 self._log(run, step.id, f"Agent started in conversation {thread_id}.")
+                # a run of a Studio agent may call only the abilities of its version: the list goes into the turn's
+                # stored state, where it holds across an approval's pause and across a restart
+                scope = {"agent_scope": engine.studio.scope_for(run).to_state()} if run.get("agent_id") else None
                 engine.agent.start_turn(workspace, owner, thread_id, str(render(step.prompt, context)),
-                                        parent={"type": "workflow_run", "id": run_id, "step": index}, source="workflow")
+                                        parent={"type": "workflow_run", "id": run_id, "step": index}, source="workflow",
+                                        state_extra=scope)
                 return
             if step.type == "approval":
                 approval_id = engine.approvals.request(workspace_id=workspace["id"], source="workflow", source_id=run_id,
@@ -448,7 +503,7 @@ class Workflows:
                 return
             if step.type == "tool":
                 ctx = ToolContext(engine, workspace, owner, None, run_id, "workflow")
-                tools = await engine.tools.for_context(ctx)
+                tools = await self._tools(run, ctx)
                 tool = tools.get(step.tool)
                 if tool is None:
                     raise Invalid(f"Tool '{step.tool}' is not available (is the connection still set up?).")
@@ -516,7 +571,7 @@ class Workflows:
             elif step.type == "parallel":
                 body = definition.steps[index + 1: index + step.body + 1]
                 ctx = ToolContext(engine, workspace, owner, None, run_id, "workflow")
-                tools = await engine.tools.for_context(ctx)
+                tools = await self._tools(run, ctx)
                 self._log(run, step.id, f"Running {len(body)} steps at the same time.")
                 started = time.monotonic()
 
@@ -668,7 +723,8 @@ class Workflows:
         title = f"{wf['name']}: {message[:180]}"
         for u in members:
             if "in_app" in step.channels:
-                engine.notify(workspace["id"], u["id"], "workflow", title, f"/workflows/{wf['id']}")
+                engine.notify(workspace["id"], u["id"], "workflow", title,
+                              f"/agents/{wf['agent_id']}" if wf.get("agent_id") else f"/workflows/{wf['id']}")
                 sent.append(f"app:{u['email']}")
             if "email" in step.channels and not u["is_local"]:
                 try:
@@ -694,7 +750,7 @@ class Workflows:
         if run is None:
             return
         wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
-        definition = WorkflowDef.model_validate(loads(wf["definition"], {})) if wf else None
+        definition = self._definition(run, wf) if wf else None
         if definition is None:
             return
         step = definition.steps[parent["step"]]
@@ -704,6 +760,10 @@ class Workflows:
             return
         if agent_run["status"] == "error":
             self._log(run, step.id, agent_run.get("error") or "Agent failed.", "error")
+            if loads(agent_run["state"], {}).get("error_code") == "agent_stopped":
+                # its agent was paused, archived or deleted: stopped by a person, which is not a failure
+                self._finish(run, "stopped", agent_run.get("error"))
+                return
             if step.on_error == "continue":
                 context = loads(run["context"], {})
                 context["steps"][step.id] = {"output": "", "error": agent_run.get("error")}
@@ -730,7 +790,7 @@ class Workflows:
         index = int(loads(approval["arguments"], {}).get("step", run["step_index"])) \
             if approval["tool"] == "workflow.approval" else run["step_index"]
         wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
-        definition = WorkflowDef.model_validate(loads(wf["definition"], {}))
+        definition = self._definition(run, wf)
         step = definition.steps[index]
         if not approved:
             self._log(run, step.id, "Rejected.", "error")
@@ -743,7 +803,7 @@ class Workflows:
                 self._finish(run, "failed", "The workflow's creator is no longer an active member of this workspace.")
                 return
             ctx = ToolContext(self.engine, workspace, wf["created_by"], None, run["id"], "workflow")
-            tools = await self.engine.tools.for_context(ctx)
+            tools = await self._tools(run, ctx)
             tool = tools.get(approval["tool"])
             if tool is None:
                 self._finish(run, "failed", f"Tool {approval['tool']} is no longer available.")
@@ -794,7 +854,11 @@ class Workflows:
             definition = loads(wf["definition"], {})
             self.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ?",
                                    (self.next_run(definition, workspace), wf["id"]))
-            self.start(workspace, {**wf, "definition": definition}, {"type": "schedule", "at": ts}, wf["created_by"])
+            try:
+                self.start(workspace, {**wf, "definition": definition}, {"type": "schedule", "at": ts}, wf["created_by"])
+            except AppError as exc:
+                # one workflow or agent that cannot start must not keep the others that are due from starting
+                log.warning("scheduled start of %s refused: %s", wf["id"], exc.message)
 
     async def poll_email(self) -> None:
         from ..connectors.google import GoogleClient
@@ -836,7 +900,8 @@ class Workflows:
         word = re.split(r"\s+", text.strip(), maxsplit=1)[0].lstrip("/").lower() if text.strip() else ""
         if not word:
             return None
-        for wf in self.engine.db.all("SELECT * FROM workflows WHERE workspace_id = ? AND enabled = 1", (ws_id,)):
+        for wf in self.engine.db.all("SELECT * FROM workflows WHERE workspace_id = ? AND enabled = 1 AND agent_id IS NULL",
+                                     (ws_id,)):
             trig = loads(wf["definition"], {}).get("trigger", {})
             if trig.get("type") == "channel_command" and trig["keyword"].lstrip("/").lower() == word:
                 return wf

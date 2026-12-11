@@ -1,13 +1,12 @@
 # Agent Studio: the agent record and its configuration
 
 **What this file is.** What an agent is in the database, what its configuration may hold, what happens to a version,
-and who may do what to an agent. It describes the code as it stands after step S1 (`engine/desk_engine/studio/`,
-`engine/desk_engine/routes/studio.py`, migration 27). The routes are listed in `09-api-reference.md`.
+and who may do what to an agent. It describes the code as it stands (`engine/desk_engine/studio/`,
+`engine/desk_engine/routes/studio.py`, migrations 27 and 28). The routes are listed in `09-api-reference.md`, how an
+agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
-**What exists and what does not.** S1 keeps the record. There is no screen, and **nothing starts a run**: an agent
-that is switched on is recorded as switched on and that is all. The engine is connected in S2, in the same pull
-request that enforces an agent's abilities while it runs, so that no agent ever runs before that list is enforced.
-`test_switching_on_starts_nothing` holds this statement.
+**What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
+on runs on its timetable or when its owner starts it, under the abilities of its version. There is no screen yet.
 
 ## The record
 
@@ -22,6 +21,7 @@ Two tables, added by migration 27 at the end of `MIGRATIONS`.
 | | `state` | server | `draft`, `active`, `paused` or `archived` |
 | | `current_version` | server | The newest version saved |
 | | `active_version` | server | The version its owner switched on; empty until then |
+| | `workflow_id` | server | The agent's own row in `workflows`, made the first time it is switched on (migration 28) |
 | | `created_by`, `created_at`, `updated_at` | server | |
 | `agent_versions` | `agent_id`, `workspace_id`, `version` | server | `(agent_id, version)` is unique. Numbers start at 1 |
 | | `config` | the request, after validation | The configuration below, as JSON |
@@ -102,8 +102,8 @@ The tools an agent may be given are the built-in tools of the registry outside f
 left out are `list_capabilities`, `more_tools`, `load_skill`, `read_skill_file`, `propose_memory`, `search_memory`,
 `list_workflows`, `run_workflow` and `webhook_events`; `test_a_configuration_may_only_name_what_exists` holds that
 list and refuses each of them. That leaves 58 of the registry's 67 tools, counted from the registry in a local run
-on 11 December 2026. A tool of an outside server is never one of them. This cut is the conservative one; the
-catalog of abilities (S2) is where each is named in plain words and the cut is widened or narrowed.
+on 11 December 2026. A tool of an outside server is never one of them. The catalog that names each ability in plain
+words is described in `05-permissions-and-governance.md`.
 
 ## Versions
 
@@ -129,12 +129,12 @@ The plan's sixth state, *disabled* (an admin's stop), arrives with governance in
 
 | Move | From | Who | What it does |
 |---|---|---|---|
-| `activate` | draft, paused, or active with a newer version saved | owner | Checks the newest version (below), then sets `active_version` to it. On an agent that is already on with that version it changes nothing |
-| `pause` | active | owner or admin | |
+| `activate` | draft, paused, or active with a newer version saved | owner | Checks the newest version (below), then sets `active_version` to it and writes the agent's own row for the engine. On an agent that is already on with that version it changes nothing |
+| `pause` | active | owner or admin | Nothing is scheduled or started, and a run that is under way stops at its next step |
 | `resume` | paused | owner | Checks `active_version` again, then switches it back on |
-| `archive` | anything but archived | owner or admin | |
+| `archive` | anything but archived | owner or admin | As pause, and it cannot be changed |
 | `unarchive` | archived | owner | Back to draft with `active_version` empty: it is not on until its owner says so again |
-| delete | any | owner or admin | Removes the agent and its versions. What the audit log says about it stays |
+| delete | any | owner or admin | Removes the agent and its versions. Its runs and what the audit log says about it stay |
 
 A move from any other state is refused with `409` (`test_the_states_and_the_moves_between_them`).
 
@@ -170,6 +170,7 @@ in English and, where it is about one name, that `name`.
 | `no_abilities` | No ability chosen |
 | `unknown_ability` | The name is not a tool an agent may be given (any longer) |
 | `role_too_low` | The tool needs a role the owner does not hold |
+| `ability_off` | An admin has switched the ability off for the agents of this workspace |
 | `sealed` | The tool sends data out, and the workspace is sealed |
 | `not_available` | The tool has nothing to work with here: a connection or the data it reads is missing |
 | `skill_off` | The skill is not switched on in this workspace |
@@ -204,21 +205,19 @@ to the templates and the test run (S5, S6).
 ## What is written to the audit log
 
 `agent.create`, `agent.update`, `agent.restore`, `agent.activate`, `agent.pause`, `agent.resume`, `agent.archive`,
-`agent.unarchive` and `agent.delete`, each with the person, the agent's id and the version number concerned. A copy
+`agent.unarchive` and `agent.delete`, each with the person, the agent's id and the version number concerned; and
+since S2 `agent.run`, `agent.run.done`, `.failed`, `.stopped` and `.rejected` for its runs, and `agent.ability.off`
+and `.on` when an admin switches an ability. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a
 note; the entry for a deletion keeps the agent's name, its state and how many versions it had. A refusal for lack of
 role or ownership is an `access.denied` entry, written by the router as for every other route
 (`test_every_change_is_on_the_audit_log_with_who_did_it_and_none_of_the_words`).
 
-## Limits of this step
+## Limits
 
-- Nothing runs, and there is no "run now".
 - No screen. Messages are in English; each carries a code for the interface to translate from. The names and the
   messages of the steps a version compiles to are English too.
 - No scope of data narrower than the abilities, and no limits, as said above.
-- The words of the `work` step have not been tried against a model.
+- The words of the `work` step have not been tried against a real model: the tests drive it with a scripted one.
 - An agent cannot be given to another owner.
-- No runs exist yet, so "delete keeps the runs" has nothing to keep. When runs exist (S2) deleting an agent must
-  keep them; today a workflow's runs are deleted with the workflow, which is why that is not solved by reusing the
-  workflow's own delete.
 - The detector for secrets refuses some harmless sentences (above).

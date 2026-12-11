@@ -931,6 +931,30 @@ MIGRATIONS: list[str] = [
         UNIQUE (agent_id, version)
     );
     """,
+    # 28 — Agent Studio, an agent's runs (docs/agent-studio/08-workflow-engine.md). An agent that is switched on has
+    #      one row in workflows that belongs to it (agent_id), which is what the engine schedules and runs; that row
+    #      is never listed, read, changed or started as a workflow. A run of an agent carries the agent, the version
+    #      it started with, whether it is a real run or a test, and its own copy of the definition, so a version
+    #      switched on later never changes a run that is under way. agent_ability_settings is where a workspace's
+    #      admin switches an ability off for every agent of the workspace; no row means on.
+    """
+    ALTER TABLE agents ADD COLUMN workflow_id TEXT;
+    ALTER TABLE workflows ADD COLUMN agent_id TEXT;
+    CREATE INDEX ix_workflows_agent ON workflows(agent_id);
+    ALTER TABLE workflow_runs ADD COLUMN agent_id TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN agent_version INTEGER;
+    ALTER TABLE workflow_runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'real';
+    ALTER TABLE workflow_runs ADD COLUMN definition TEXT;
+    CREATE INDEX ix_runs_agent ON workflow_runs(agent_id, started_at DESC);
+    CREATE TABLE agent_ability_settings (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (workspace_id, name)
+    );
+    """,
 ]
 
 

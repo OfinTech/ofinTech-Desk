@@ -249,7 +249,7 @@ class Operations:
                            "u.id = a.requested_by WHERE a.workspace_id = ? AND a.status = 'pending' ORDER BY a.created_at ASC LIMIT 20", (ws_id,))
         forecasts = db.all("SELECT id, name, scenario, version, updated_at FROM forecasts WHERE workspace_id = ? AND status = 'submitted' "
                            "ORDER BY updated_at DESC LIMIT 10", (ws_id,))
-        failed_runs = db.all("SELECT r.id, r.workflow_id, w.name, r.status, r.started_at FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id "
+        failed_runs = db.all("SELECT r.id, r.workflow_id, r.agent_id, w.name, r.status, r.started_at FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id "
                              "WHERE w.workspace_id = ? AND r.status IN ('failed', 'waiting_approval') ORDER BY r.started_at DESC LIMIT 10", (ws_id,))
         # exceptions: validation of the last month and anomalies
         exceptions: dict[str, Any] = {"validation": None, "anomalies": None}
@@ -290,7 +290,8 @@ class Operations:
             "reconciliation": progress, "unmatched": unmatched,
             "approvals": [{"id": a["id"], "summary": a["summary"], "tool": a["tool"], "at": a["created_at"], "by": a["requested_by"]} for a in approvals],
             "forecasts": [{"id": f["id"], "name": f["name"], "scenario": f["scenario"], "version": f["version"], "at": f["updated_at"]} for f in forecasts],
-            "workflow_runs": [{"id": r["id"], "workflow": r["name"], "status": r["status"], "at": r["started_at"]} for r in failed_runs],
+            "workflow_runs": [{"id": r["id"], "workflow": r["name"], "status": r["status"], "at": r["started_at"],
+                               "workflow_id": r["workflow_id"], "agent_id": r["agent_id"]} for r in failed_runs],
             "open_close_items": [{"kind": r["kind"], "status": r["status"], "count": r["n"]} for r in open_items],
             "exceptions": exceptions,
             "team": sorted(people.values(), key=lambda p: -p["actions"]), "recent": [{"action": r["action"], "target": r["target"],

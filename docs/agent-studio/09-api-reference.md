@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S1. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S2. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -9,8 +9,6 @@ signed-in browser, and the membership of the caller in `{ws}`. An agent of anoth
 one of them, and each is part of `tests/test_tenant_isolation.py`. Answers are JSON. An error is
 `{"error": code, "message": text, "details": [...]}`; the message is English and the code is what an interface
 translates from.
-
-**Nothing in this step starts a run.** `activate` records that the owner switched a version on.
 
 ## Routes
 
@@ -31,6 +29,11 @@ translates from.
 | `POST agents/{id}/archive` | editor | owner or admin | | The agent |
 | `POST agents/{id}/unarchive` | editor | owner | | The agent, a draft again |
 | `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
+| `POST agents/{id}/run` | editor | owner; the agent is switched on | | `{"run_id"}` |
+| `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=` |
+| `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its steps one by one with what each produced, and its own definition |
+| `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language |
+| `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 
 `note` is optional. A body may hold nothing but the fields shown; anything else is refused with `422`.
 
@@ -69,6 +72,19 @@ the one switched on has been saved. `config` is the newest version. `problems` i
 and being switched on. `can` says what this caller may do now, so an interface need not repeat the rules; the server
 decides again on every request.
 
+## An ability
+
+```json
+{"id": "ageing_report", "title": "Read what customers owe and what is owed to suppliers, by age",
+ "group": "finance", "group_title": "Ledger and calculations", "description": "…the tool's own description…",
+ "kind": "read", "needs_approval": false, "sends_out": false, "min_role": "viewer", "timeout_seconds": 300,
+ "parameters": {"type": "object", "…": "…"}, "enabled": true, "state": "not_available"}
+```
+
+`kind` is `calculate`, `read`, `read_outside`, `create` or `write` (`05-permissions-and-governance.md`). `enabled`
+is the admin's switch for the workspace. `state` is empty when the caller could switch an agent on with the ability
+right now, and otherwise why not: `role_too_low`, `ability_off`, `sealed` or `not_available`.
+
 ## A version
 
 ```json
@@ -93,6 +109,8 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_archived` | The agent is in the archive and was asked to change, be switched on or be archived again |
 | 409 | `agent_not_active`, `agent_not_paused`, `agent_not_archived` | The move does not start from the state the agent is in |
 | 409 | `agent_changed` | The agent was saved or moved while this request was switching it on |
+| 409 | `agent_not_active` | Also: a run was asked of an agent that is not switched on |
+| 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
 | 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
 | 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
 | 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems |

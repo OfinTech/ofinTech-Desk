@@ -15,8 +15,8 @@ router = Router()
 @router.get("/api/w/{ws}/webhooks", role="viewer")
 async def list_webhooks(ctx: Ctx) -> dict[str, Any]:
     return {"webhooks": ctx.engine.webhooks.list(ctx.ws_id), "event_groups": EVENT_GROUPS,
-            "workflows": ctx.engine.db.all("SELECT id, name, enabled FROM workflows WHERE workspace_id = ? ORDER BY name",
-                                           (ctx.ws_id,))}
+            "workflows": ctx.engine.db.all("SELECT id, name, enabled FROM workflows WHERE workspace_id = ? AND "
+                                           "agent_id IS NULL ORDER BY name", (ctx.ws_id,))}
 
 
 class WebhookIn(BaseModel):
