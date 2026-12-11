@@ -120,7 +120,7 @@ export function OversightPage(): ReactNode {
           {o.approvals.length === 0 ? <p className="muted small">{tr("Nothing waits for approval.")}</p> : (
             <ul className="exec-list">{o.approvals.map((a: any) => <li key={a.id}><a href="#/inbox">{a.summary}<div className="xs muted">{a.by || "—"} · {fmtRelative(a.at)}</div></a></li>)}</ul>)}
           {o.forecasts.length > 0 && <ul className="exec-list" style={{ marginTop: 8 }}>{o.forecasts.map((f: any) => <li key={f.id}><a href={`#/analysis/forecasts/${f.id}`}><span className="tag amber">{tr("forecast")}</span> {f.name} · {f.scenario} v{f.version}</a></li>)}</ul>}
-          {o.workflow_runs.length > 0 && <ul className="exec-list" style={{ marginTop: 8 }}>{o.workflow_runs.map((r: any) => <li key={r.id}><a href="#/workflows"><span className="tag red">{r.status}</span> {r.workflow} · {fmtRelative(r.at)}</a></li>)}</ul>}
+          {o.workflow_runs.length > 0 && <ul className="exec-list" style={{ marginTop: 8 }}>{o.workflow_runs.map((r: any) => <li key={r.id}><a href={r.agent_id ? `#/agents/${r.agent_id}?run=${r.id}` : "#/workflows"}><span className="tag red">{r.status}</span> {r.workflow} · {fmtRelative(r.at)}</a></li>)}</ul>}
         </section>
 
         {/* exceptions */}

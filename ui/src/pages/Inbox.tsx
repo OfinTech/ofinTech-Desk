@@ -34,7 +34,8 @@ export function InboxPage(): ReactNode {
         <div key={a.id}>
           <Approval approval={a} onDecided={() => { approvals.reload(); refreshCounts(); }} />
           {a.thread_id && <a className="small" href={`#/chat/${a.thread_id}`}>{tr("Open the conversation")}</a>}
-          {a.workflow_id && <a className="small" href={`#/workflows/${a.workflow_id}?run=${a.source_id}`}>{tr("Open the workflow run")}</a>}
+          {a.agent_id ? <a className="small" href={`#/agents/${a.agent_id}?run=${a.source_id}`}>{tr("Open the agent's run")}</a>
+            : a.workflow_id && <a className="small" href={`#/workflows/${a.workflow_id}?run=${a.source_id}`}>{tr("Open the workflow run")}</a>}
         </div>
       ))}
       <div className="section">

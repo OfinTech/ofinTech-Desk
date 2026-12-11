@@ -7,11 +7,12 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S2 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S3 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
-abilities of its version. **There is no screen yet.**
+abilities of its version. S3 added the section itself: the rail entry, the list, an agent's page and a builder in
+five steps, in English, Arabic, Spanish and French. An agent is still made by hand; the next steps add other ways.
 
 ## The steps
 
@@ -24,7 +25,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | S0 | The assessment, the threat model's first version, this file | Implemented | `docs/agent-studio/01-architecture-assessment.md`, `04-security-threat-model.md`, `20-implementation-progress.md` | None added. Baseline on `57eaa2b`: CI green; engine suite 922 passed (11 December 2026, the run described in the assessment) | None | Documents only. The assessment's table of proposed tables is a proposal until S1 |
 | S1 | The agent record: tables, typed and versioned configuration, states, create, edit as a new version, duplicate, restore, switch on, pause, resume, archive, take out of the archive, delete; compiling to a workflow definition | Implemented | `engine/desk_engine/studio/` (`config.py`, `compile.py`, `service.py`), `engine/desk_engine/routes/studio.py`, migration 27 in `engine/desk_engine/db.py`, `07-agent-configuration-schema.md`, `09-api-reference.md` | `engine/tests/test_agent_studio_record.py`, 37 tests. The four the step was asked for: `test_a_payload_cannot_set_a_server_field`, `test_a_member_of_another_workspace_reads_nothing`, `test_a_viewer_creates_nothing`, `test_restore_gives_back_exactly_the_earlier_version`. The new routes are declared in `tests/test_tenant_isolation.py`, which now has 106 routes refuse another workspace's id | 1, 2, 5, 26, 30, 31 for the record; the part of 22 and 24 that is about what a definition may hold | Engine suite 959 passed in 174 s, local run of 11 December 2026 (see "The runs" below); CI has not run on this commit. Adds migration 27. **Nothing runs.** Not in schema 1, because nothing enforces them yet: a scope of data narrower than the abilities, and limits. Limits of the step are listed at the end of `07` |
 | S2 | Abilities: the catalog over the tool registry in four languages, and a list for each agent kept in the run's stored state. Connects an agent that is switched on to the engine, so that the first run of an agent and the enforcement of its abilities arrive together | Implemented | `engine/desk_engine/studio/abilities.py`, `scope.py`, `service.py`; `workflows/engine.py`, `agent/harness.py`, and the places that list or start a workflow (`routes/workflows.py`, `agent/collab_tools.py`, `routes/webhooks.py`, `webhooks.py`, `routes/public.py`); migration 28; `05-permissions-and-governance.md`, `08-workflow-engine.md` | `engine/tests/test_agent_studio_abilities.py`, 21 tests. The four the step was asked for: `test_an_agent_cannot_call_outside_its_list`, `test_a_list_cannot_add_what_its_owners_role_lacks`, `test_a_configuration_cannot_enable_a_forbidden_ability`, `test_one_agent_does_not_inherit_anothers_abilities` | 6, 12, and the part of 13 and 14 that does not need teams or limits | Engine suite 980 passed in 171 s (local run, see "The runs"). Adds migration 28. The embedded gateway's own scope was not changed; an agent's list is a second, separate one. A slot is not keyed yet and a run cannot be cancelled except by pausing its agent (S7) |
-| S3 | The section: the rail entry, My agents, an agent's page, first-visit and empty states, the guided builder | Not started | | Browser journeys: create in English, create in Arabic, edit, pause | 4, 25 | First performance numbers are taken here |
+| S3 | The section: the rail entry, My agents, an agent's page (what it does in plain words, its state, switching on, pausing, its runs, its versions), first-visit and empty states, the builder in five steps. In four languages, right to left in Arabic, and on a phone | Implemented | `ui/src/lib/studio.ts`, `ui/src/pages/Studio.tsx`, `ui/src/pages/studio/` (`List.tsx`, `Agent.tsx`, `Builder.tsx`, `parts.tsx`), `ui/src/main.tsx`, `ui/src/components/ui.tsx`, `ui/src/styles.css`, `ui/src/i18n/`, `ui/src/pages/Inbox.tsx`, `ui/src/pages/Oversight.tsx`, `ui/test/studio.test.mjs`, `e2e/agent_studio.py`, `e2e/ui_smoke.py`, `.github/workflows/build.yml`, `engine/desk_engine/studio/service.py`, `engine/tests/test_agent_studio_interface.py`, `12-user-guide.md`, `13-user-guide.ar.md`, `09-api-reference.md` | `e2e/agent_studio.py` (create in English, run, edit, switch a new version on, pause, resume, read and restore a version, copy, archive, delete; create in Arabic and pause; a phone; every control named; nothing wider than the window), `ui/test/studio.test.mjs` (14 tests), `tests/test_agent_studio_interface.py` (6 tests) | 4, 25 | See the S3 runs below. The interface repeats the engine's limits, codes and lists so that a page can show them; a test holds the two together. The engine's own refusals of a field are in English in every language. A page is checked on one phone width (390 px). The bundle grew by 128,450 bytes |
 | S4 | An agent from a sentence, and the interview | Not started | | A sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored | 7 | The summary a person reads is written by code from the saved configuration |
 | S5 | Five templates that run (receivables, duplicate payments, cash flow, expense review, month-end), and a synthetic data set with results written independently | Not started | | Each template's scenarios against the expected results; hostile text in descriptions changes nothing | 8, 10, 11, 18 | The duplicate-payments template reads the ledger (assessment, finding 8) |
 | S6 | The test run: a read-only policy on the server, sample and past data, what it found, what would wait for approval, how firm the result is | Not started | | A test run cannot send, cannot change live data, cannot change memory; data dated later is not read | 3, 16, 22 | "How firm" starts with the one choice the engine already marks as assumed: a statement's date order |
@@ -80,6 +81,22 @@ Numbers in this file come from these runs and from no other.
   in turn to a working copy and at least one test failed for each; two were not noticed at first and tests were
   added for them.
 
+- **S3, local run of 11 December 2026**, same machine. Engine suite: 986 tests passed in 171 s (980 before, 6 new);
+  ruff S and F clean. Interface: `node scripts/i18n.mjs`, 2,275 of 2,275 strings in Arabic, Spanish and French
+  (2,071 before, 204 new, none missing and none unused); `npm test`, 28 passed (14 before, 14 new);
+  `node build.mjs` builds. `python e2e/agent_studio.py` passed in 13 s of wall time (headless Chromium, Playwright
+  for Python), and `python e2e/ui_smoke.py` passed in 34 s with the rail's new entry.
+  The type check here was `tsc` with a stand-in for React's type definitions, which are not on this machine
+  (implicit `any` is an error in it, as in CI): no error in the new files. **CI's `npx tsc --noEmit`, with React's
+  own definitions, has not run on this commit and is the authority.**
+- **S3, what that browser run measured** (one run, one machine, an empty workspace; a timing from a script is not a
+  study with people): opening the section for the first time, to its first words, 72 ms; saving an agent and
+  switching it on, to its page, 136 ms; opening the list with one agent, 89 ms. Creating an agent by hand takes the
+  five steps and three things that must be given: a name, one responsibility or rule, and one ability.
+- **S3, the size of the interface**, `node build.mjs` on `57eaa2b` and on the S3 commit with esbuild 0.28.2:
+  `app.js` 1,347,266 bytes (353,345 gzipped) before and 1,475,716 (384,990) after; `app.css` 48,292 (9,728) before
+  and 51,567 (10,314) after. Most of the growth is the 204 new strings, each kept in three dictionaries.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -110,6 +127,10 @@ Found while reading for S1; they decided how an agent is connected to the engine
 - A new table or column is a new migration at the end of `MIGRATIONS` in `engine/desk_engine/db.py`.
 - A new string exists in English, Arabic, Spanish and French, or `npm run i18n:check` fails.
 - A new route is added to `tests/test_tenant_isolation.py`, or that test fails.
+- A limit, a problem code, a refusal code, a kind of ability, an audience or a channel that changes in the engine
+  changes in `ui/src/lib/studio.ts` too, or `tests/test_agent_studio_interface.py` fails.
+- The browser journey is `python e2e/agent_studio.py [out-dir]` after `node build.mjs` in `ui/`. It starts its own
+  engine and fake model.
 
 ## Decided
 
@@ -122,6 +143,18 @@ Found while reading for S1; they decided how an agent is connected to the engine
 - The catalog of E2 is a folder in this repository, contributed to by pull request.
 - Not part of this work: moving agents between workspaces in one action, governance across several workspaces,
   accepting a proposal without a person, and anything that moves money.
+
+Decided while building S3 (each is in `12-user-guide.md`):
+
+- The rail shows the section in the Accounting view, beside Workflows, and in the Finance view, which is the view an
+  owner or an admin starts in. The Executive view does not show it.
+- The working week is never guessed: the builder offers "Monday to Friday" and "Sunday to Thursday" by name, and a
+  timetable starts as once a week.
+- A timetable's next run is shown on the timetable's own clock, with the time zone named, and not on the reader's.
+- While a newer version waits to be switched on, an agent's page describes the version that is at work.
+- An ability that only has nothing to work with yet can be chosen, and the agent stays a draft until it has. One
+  the person cannot use at all (their role, an admin's switch, a workspace that keeps its data inside) cannot.
+- What a person typed and did not save is kept in the tab's memory and nowhere else.
 
 Decided while building S1 (each is in `07-agent-configuration-schema.md` with its test):
 
@@ -141,6 +174,10 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 - What a schedule does when it was due while the engine was off: run once on return, as workflows do today, or skip.
 - Whether outside catalogs are offered at all in the first release of E2.
 - Who runs the usability study with accountants, and when. Until then no time to a first agent is stated.
+- The section's name in Arabic, Spanish and French ("استوديو الوكلاء", "Estudio de agentes", "Studio d’agents"),
+  and the word for an ability ("قدرة", "capacidad", "capacité"). They are the first translations written and have
+  not been read by the owner.
+- Whether the Executive view should show the section, for a reader who only reads what agents produce.
 - Whether a viewer should read an agent's instructions. Today every member reads them, as every member reads a
   workflow's steps.
 - Whether an agent can be handed to another owner. Today it cannot; another member copies it.

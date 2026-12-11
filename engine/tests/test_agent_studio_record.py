@@ -478,10 +478,11 @@ class Record(unittest.TestCase):
         # what each person is told they may do matches what the server just did
         self.assertEqual(self.call("second", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": False, "resume": False, "archive": False, "unarchive": False,
-            "delete": False, "duplicate": True})
+            "delete": False, "duplicate": True, "run": False})
         self.assertEqual(self.call("admin", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": True, "resume": False, "archive": True, "unarchive": False,
-            "delete": True, "duplicate": True})
+            "delete": True, "duplicate": True, "run": False})
+        self.assertTrue(self.call("editor", "GET", f"/{aid}")["can"]["run"])       # switched on, and its owner's
         # an admin stops it; only its owner starts it again
         self.assertEqual(self.call("admin", "POST", f"/{aid}/pause")["state"], "paused")
         self.call("admin", "POST", f"/{aid}/resume", expect=403)
@@ -560,16 +561,19 @@ class Record(unittest.TestCase):
         self.assertEqual(draft["state"], "draft")
         self.assertEqual([(p["field"], p["code"]) for p in draft["problems"]],
                          [("responsibilities", "no_work"), ("abilities", "no_abilities")])
+        self.assertEqual((draft["problems_count"], draft["can"]["run"]), (2, False))
         r = self.call("editor", "POST", f"/{draft['id']}/activate", expect=422)
         self.assertEqual((r["error"], [p["code"] for p in r["details"]]), ("agent_incomplete", ["no_work", "no_abilities"]))
         self.assertEqual((self.row(draft["id"])["state"], self.row(draft["id"])["active_version"]), ("draft", None))
-        self.assertIn("draft", [a["state"] for a in self.call("editor", "GET", "") if a["id"] == draft["id"]])
+        # the list says how much is left to do without sending every agent's whole document
+        self.assertEqual([(a["state"], a["problems_count"]) for a in self.call("editor", "GET", "") if a["id"] == draft["id"]],
+                         [("draft", 2)])
         # instructions alone are work; then only the abilities are missing
         half = self.call("editor", "PUT", f"/{draft['id']}", json={"config": {"name": "Not yet", "instructions": "Check totals."}})
         self.assertEqual([p["code"] for p in half["problems"]], ["no_abilities"])
         done = self.call("editor", "PUT", f"/{draft['id']}", json={"config": {"name": "Now", "instructions": "Check totals.",
                                                                                "abilities": ["calc_arithmetic"]}})
-        self.assertEqual((done["state"], done["problems"]), ("ready", []))
+        self.assertEqual((done["state"], done["problems"], done["problems_count"]), ("ready", [], 0))
         self.assertEqual(self.call("editor", "POST", f"/{draft['id']}/activate")["state"], "active")
 
     def test_a_configuration_may_only_name_what_exists(self) -> None:

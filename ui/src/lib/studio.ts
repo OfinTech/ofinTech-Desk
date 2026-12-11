@@ -1,0 +1,336 @@
+// Agent Studio: what its pages share that is not a page. The shapes the engine returns, the limits it enforces
+// (repeated here so a field can say how much room is left; the engine remains the one that refuses), the choices
+// behind a timetable, and the plain words for a schedule, an audience and a problem.
+//
+// Nothing here imports the app, so it is tested without a browser (ui/test/studio.test.mjs). Where a function
+// needs the interface's language it is handed the translator, which is why the parameter is called `tr`: the
+// translation check finds interface strings by that name.
+
+export type Tr = (text: string, vars?: Record<string, string | number>) => string;
+
+/** Marks a string in a table as translatable; it is translated where it is shown. */
+const N = (text: string): string => text;
+
+// ---- what the engine returns ---------------------------------------------------------------------------------
+export type Manual = { type: "manual" };
+export type Timetable = { type: "schedule"; cron: string; timezone?: string | null };
+export type Schedule = Manual | Timetable;
+export type Recipients = "me" | "admins" | "editors" | "everyone";
+export type Channel = "in_app" | "email" | "telegram" | "whatsapp";
+
+export type AgentConfig = {
+  schema_version: 1;
+  name: string;
+  description: string;
+  responsibilities: string[];
+  instructions: string;
+  abilities: string[];
+  knowledge: string[];
+  schedule: Schedule;
+  output: { recipients: Recipients; channels: Channel[] };
+  review: { before_delivery: boolean | null };   // null: the engine decides (a result for other people is reviewed)
+};
+
+export type Problem = { field: string; code: string; message: string; name?: string };
+export type AgentState = "draft" | "ready" | "active" | "paused" | "archived";
+export type RunBrief = { id: string; status: string; started_at: number; finished_at: number | null };
+export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "run";
+
+export type AgentSummary = {
+  id: string; name: string; description: string; state: AgentState;
+  owner: { id: string; name: string | null };
+  current_version: number; active_version: number | null; pending_changes: boolean;
+  schedule: Schedule | null; next_run_at: number | null; last_run: RunBrief | null; problems_count: number;
+  created_at: number; updated_at: number;
+};
+export type Agent = AgentSummary & { config: unknown; problems: Problem[]; can: Record<Action, boolean> };
+
+export type AbilityKind = "calculate" | "read" | "read_outside" | "create" | "write";
+export type Ability = {
+  id: string; title: string; group: string; group_title: string; description: string; kind: AbilityKind;
+  needs_approval: boolean; sends_out: boolean; min_role: string; enabled: boolean;
+  state?: string | null;   // why the person asking could not switch an agent on with it now; null when they could
+};
+
+// ---- the engine's limits (desk_engine/studio/config.py; engine/tests keeps the two the same) -------------------
+export const LIMITS = {
+  name: 120, description: 600, responsibility: 300, responsibilities: 12, instructions: 3000, abilities: 40,
+  knowledge: 8, note: 300,
+} as const;
+
+export const CHANNELS: Channel[] = ["in_app", "email", "telegram", "whatsapp"];
+export const RECIPIENTS: Recipients[] = ["me", "admins", "editors", "everyone"];
+
+export function emptyConfig(): AgentConfig {
+  return {
+    schema_version: 1, name: "", description: "", responsibilities: [""], instructions: "", abilities: [], knowledge: [],
+    schedule: { type: "manual" }, output: { recipients: "me", channels: ["in_app"] }, review: { before_delivery: null },
+  };
+}
+
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** A stored document as the pages can use it. A version this Desk cannot read still has to be shown, and opened
+ *  for editing, so every field is taken only if it is what it should be; anything else becomes its empty value. */
+export function readConfig(stored: unknown): AgentConfig {
+  const base = emptyConfig();
+  if (!stored || typeof stored !== "object") return { ...base, responsibilities: [] };
+  const s = stored as Record<string, any>;
+  const schedule: Schedule = s.schedule && s.schedule.type === "schedule" && typeof s.schedule.cron === "string"
+    ? { type: "schedule", cron: s.schedule.cron, timezone: typeof s.schedule.timezone === "string" ? s.schedule.timezone : null }
+    : { type: "manual" };
+  const recipients: Recipients = RECIPIENTS.includes(s.output?.recipients) ? s.output.recipients : "me";
+  const channels = CHANNELS.filter((c) => names(s.output?.channels).includes(c));
+  return {
+    schema_version: 1, name: text(s.name), description: text(s.description), responsibilities: names(s.responsibilities),
+    instructions: text(s.instructions), abilities: names(s.abilities), knowledge: names(s.knowledge), schedule,
+    output: { recipients, channels: channels.length ? channels : ["in_app"] },
+    review: { before_delivery: typeof s.review?.before_delivery === "boolean" ? s.review.before_delivery : null },
+  };
+}
+
+/** What is sent when the person saves: their words with the edges trimmed and the empty rows of the form left out.
+ *  The engine cleans and checks them again; this only keeps an untouched row from being sent as a responsibility. */
+export function toSave(draft: AgentConfig): AgentConfig {
+  return {
+    ...draft, name: draft.name.trim(), description: draft.description.trim(),
+    responsibilities: draft.responsibilities.map((r) => r.trim()).filter(Boolean),
+    instructions: draft.instructions.trim(), abilities: [...new Set(draft.abilities)].sort(),
+    knowledge: [...new Set(draft.knowledge)].sort(),
+    schedule: draft.schedule.type === "schedule"
+      ? { type: "schedule", cron: draft.schedule.cron.trim().split(/\s+/).join(" "), timezone: draft.schedule.timezone || null }
+      : { type: "manual" },
+  };
+}
+
+/** Whether two drafts would be saved as the same thing (so an untouched form is not "unsaved changes"). */
+export function sameConfig(a: AgentConfig, b: AgentConfig): boolean {
+  return JSON.stringify(toSave(a)) === JSON.stringify(toSave(b));
+}
+
+/** Whether a person reads the result before it is delivered, as the engine will decide it. */
+export function reviewedFirst(config: AgentConfig): boolean {
+  return config.review.before_delivery ?? config.output.recipients !== "me";
+}
+
+// ---- a timetable, as choices ----------------------------------------------------------------------------------
+// The engine keeps a five-field cron expression (minute hour day month weekday; weekday 0 is Sunday). A person
+// chooses from a few ordinary timetables; what they choose is written as cron, and a cron expression that is one of
+// those shapes is read back as the choice. Anything else is shown as it is, under "Another timetable".
+export type Every = "day" | "mon_fri" | "sun_thu" | "week" | "month" | "custom";
+export type Choice = { every: Every; weekday: number; monthDay: number; hour: number; minute: number; cron: string };
+
+export const EVERY: [Every, string][] = [
+  ["day", N("Every day")], ["mon_fri", N("Monday to Friday")], ["sun_thu", N("Sunday to Thursday")],
+  ["week", N("Once a week")], ["month", N("Once a month")], ["custom", N("Another timetable")],
+];
+export const MINUTES = [0, 15, 30, 45];
+export const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);   // every month has these days
+
+export function cronOf(c: Choice): string {
+  const at = `${c.minute} ${c.hour}`;
+  switch (c.every) {
+    case "day": return `${at} * * *`;
+    case "mon_fri": return `${at} * * 1-5`;
+    case "sun_thu": return `${at} * * 0-4`;
+    case "week": return `${at} * * ${c.weekday}`;
+    case "month": return `${at} ${c.monthDay} * *`;
+    default: return c.cron.trim().split(/\s+/).join(" ");
+  }
+}
+
+const whole = (s: string, lo: number, hi: number): number | null =>
+  (/^\d{1,2}$/.test(s) && Number(s) >= lo && Number(s) <= hi ? Number(s) : null);
+
+export function choiceOf(cron: string): Choice {
+  const custom: Choice = { every: "custom", weekday: 1, monthDay: 1, hour: 8, minute: 0, cron: cron.trim().split(/\s+/).join(" ") };
+  const f = custom.cron.split(" ");
+  if (f.length !== 5) return custom;
+  const minute = whole(f[0], 0, 59), hour = whole(f[1], 0, 23);
+  if (minute === null || hour === null || f[3] !== "*") return custom;
+  const at = { ...custom, hour, minute };
+  if (f[2] === "*") {
+    if (f[4] === "*") return { ...at, every: "day" };
+    if (f[4] === "1-5") return { ...at, every: "mon_fri" };
+    if (f[4] === "0-4") return { ...at, every: "sun_thu" };
+    const weekday = whole(f[4], 0, 7);
+    if (weekday !== null) return { ...at, every: "week", weekday: weekday % 7 };
+    return custom;
+  }
+  // days 29 to 31 are not in every month, so the form does not offer them; a timetable that names one is kept as it is
+  const monthDay = whole(f[2], 1, MONTH_DAYS.length);
+  if (monthDay !== null && f[4] === "*") return { ...at, every: "month", monthDay };
+  return custom;
+}
+
+export function clock(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** A moment as the clock of a time zone shows it, so that a timetable and its next run are read on one clock.
+ *  A zone the browser does not know falls back to the browser's own clock. */
+export function clockIn(ts: number, zone: string, locale: string): string {
+  const shape = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+  try {
+    return new Intl.DateTimeFormat(locale, { ...shape, timeZone: zone }).format(new Date(ts * 1000));
+  } catch {
+    return new Intl.DateTimeFormat(locale, shape).format(new Date(ts * 1000));
+  }
+}
+
+/** The time zone a schedule's times are in: its own, or the workspace's when it names none. */
+export function zoneOf(schedule: Schedule | null | undefined, workspaceZone: string): string {
+  return (schedule && schedule.type === "schedule" && schedule.timezone) || workspaceZone || "UTC";
+}
+
+/** The name of a weekday (0 is Sunday) in the interface's language. 1 January 2023 was a Sunday. */
+export function weekdayName(day: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1 + (day % 7))));
+}
+
+/** When the agent runs, in a sentence. */
+export function scheduleWords(schedule: Schedule | null | undefined, tr: Tr, locale: string): string {
+  if (!schedule || schedule.type !== "schedule") return tr("When its owner starts it");
+  const c = choiceOf(schedule.cron);
+  const time = clock(c.hour, c.minute);
+  const words = c.every === "day" ? tr("Every day at {time}", { time })
+    : c.every === "mon_fri" ? tr("Monday to Friday at {time}", { time })
+      : c.every === "sun_thu" ? tr("Sunday to Thursday at {time}", { time })
+        : c.every === "week" ? tr("Every {day} at {time}", { day: weekdayName(c.weekday, locale), time })
+          : c.every === "month" ? tr("On day {day} of every month at {time}", { day: c.monthDay, time })
+            : tr("On a timetable of its own: {cron}", { cron: c.cron });
+  return schedule.timezone ? `${words} (${schedule.timezone})` : words;
+}
+
+// ---- words ----------------------------------------------------------------------------------------------------
+export const KIND_WORDS: Record<AbilityKind, string> = {
+  calculate: N("Calculates"), read: N("Reads"), read_outside: N("Reads from outside the Desk"), create: N("Creates"),
+  write: N("Changes or sends"),
+};
+/** The order the kinds are listed in: what only reads first, what changes something last. */
+export const KINDS: AbilityKind[] = ["read", "calculate", "read_outside", "create", "write"];
+
+export const STATE_WORDS: Record<AgentState, string> = {
+  draft: N("draft"), ready: N("ready"), active: N("active"), paused: N("paused"), archived: N("in the archive"),
+};
+
+/** Who is told the result. `mine` is whether the reader is the agent's owner ("me" is theirs to say). */
+export function recipientsWords(r: Recipients, mine: boolean, tr: Tr): string {
+  return r === "me" ? (mine ? tr("Only me") : tr("Only its owner")) : r === "admins" ? tr("Admins and owners")
+    : r === "editors" ? tr("Editors and above") : tr("Everyone in the workspace");
+}
+
+export function channelWord(c: Channel, tr: Tr): string {
+  return c === "in_app" ? tr("In the app") : c === "email" ? tr("E-mail") : c === "telegram" ? tr("Telegram") : tr("WhatsApp");
+}
+
+/** A few names as one phrase in the reader's language ("the app, e-mail and Telegram"). */
+export function listed(items: string[], locale: string): string {
+  try {
+    return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(items);
+  } catch {
+    return items.join(", ");
+  }
+}
+
+/** Why an ability cannot be used now, said to the person choosing it. */
+export function reasonWords(state: string, tr: Tr): string {
+  return state === "role_too_low" ? tr("Needs a higher role than yours")
+    : state === "ability_off" ? tr("Switched off for agents by an admin")
+      : state === "sealed" ? tr("Sends data outside, and this workspace keeps its data inside the organization")
+        : state === "not_available" ? tr("Nothing to work with yet: a connection or its data is missing")
+          : tr("Not an ability of this Desk any more");
+}
+
+/** Every code the engine's check can give (desk_engine/studio/service.py), and the two only the form gives. */
+export const PROBLEM_CODES = ["unreadable", "owner_cannot_act", "no_work", "no_abilities", "unknown_ability", "role_too_low",
+  "ability_off", "sealed", "not_available", "skill_off", "no_name", "placeholder"] as const;
+
+/** One thing that stands between an agent and being switched on, in the reader's language. `title` is the name
+ *  the catalog gives the ability the problem is about. A code this page does not know keeps the engine's words. */
+export function problemWords(p: Problem, title: string | undefined, tr: Tr): string {
+  const name = title || p.name || "";
+  switch (p.code) {
+    case "unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
+    case "owner_cannot_act": return tr("The agent's owner can no longer act in this workspace.");
+    case "no_name": return tr("Give the agent a name.");
+    case "no_work": return tr("Say what the agent is responsible for.");
+    case "no_abilities": return tr("Choose at least one thing the agent may read or do.");
+    case "placeholder": return tr("Remove “{{” from the agent's words: they are taken exactly as written.");
+    case "unknown_ability": return tr("“{name}” is not an ability of this Desk any more. Remove it.", { name });
+    case "role_too_low": return tr("“{name}” needs a role the agent's owner does not hold.", { name });
+    case "ability_off": return tr("An admin has switched “{name}” off for the agents of this workspace.", { name });
+    case "sealed": return tr("“{name}” sends data outside, and this workspace keeps its data inside the organization.", { name });
+    case "not_available": return tr("“{name}” has nothing to work with here yet: a connection or the data it reads is missing.", { name });
+    case "skill_off": return tr("The skill “{name}” is not switched on in this workspace.", { name });
+    default: return p.message;
+  }
+}
+
+/** What the form can already see is missing, before anything is sent. The engine's check, made when the agent is
+ *  saved and again when it is switched on, is the one that counts; this only saves the person a round trip. */
+export function draftProblems(draft: AgentConfig, abilities: Ability[]): Problem[] {
+  const out: Problem[] = [];
+  const add = (field: string, code: string, name?: string) => out.push({ field, code, message: "", ...(name ? { name } : {}) });
+  const c = toSave(draft);
+  if (!c.name) add("name", "no_name");
+  if ([c.name, c.description, c.instructions, ...c.responsibilities].some((w) => w.includes("{{"))) add("words", "placeholder");
+  if (!c.responsibilities.length && !c.instructions) add("responsibilities", "no_work");
+  if (!c.abilities.length) add("abilities", "no_abilities");
+  const known = new Map(abilities.map((a) => [a.id, a]));
+  for (const id of c.abilities) {
+    const a = known.get(id);
+    if (!a) { if (abilities.length) add("abilities", "unknown_ability", id); } else if (a.state) add("abilities", a.state, id);
+  }
+  return out;
+}
+
+/** The abilities an agent names, as the catalog describes them and in the catalog's order; a name the catalog
+ *  does not have is kept, so the page can say that it is gone. */
+export function chosen(ids: string[], abilities: Ability[]): { found: Ability[]; gone: string[] } {
+  const want = new Set(ids);
+  const found = abilities.filter((a) => want.has(a.id));
+  const have = new Set(found.map((a) => a.id));
+  return { found, gone: ids.filter((id) => !have.has(id)) };
+}
+
+/** Abilities by group, in the catalog's order, keeping only those that pass `keep`. */
+export function grouped(abilities: Ability[], keep: (a: Ability) => boolean = () => true): { group: string; title: string; items: Ability[] }[] {
+  const out: { group: string; title: string; items: Ability[] }[] = [];
+  for (const a of abilities) {
+    if (!keep(a)) continue;
+    const last = out[out.length - 1];
+    if (last && last.group === a.group) last.items.push(a);
+    else out.push({ group: a.group, title: a.group_title, items: [a] });
+  }
+  return out;
+}
+
+/** Whether an ability matches what the person typed: every word they typed is in its title or its group's. */
+export function matches(a: Ability, typed: string): boolean {
+  const hay = `${a.title} ${a.group_title}`.toLocaleLowerCase();
+  return typed.toLocaleLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+/** The engine's refusals a person can meet in the Studio, by code, in the reader's language. */
+export function refusalWords(code: string, tr: Tr): string | null {
+  switch (code) {
+    case "not_agent_owner": return tr("Only the agent's owner can do this. An admin can pause it, archive it or delete it.");
+    case "agent_incomplete": return tr("The agent is not finished yet. See what is left under “To finish”.");
+    case "agent_archived": return tr("This agent is in the archive. Take it out of the archive first.");
+    case "agent_not_active": return tr("Switch the agent on first.");
+    case "agent_not_paused": return tr("Only a paused agent can be resumed.");
+    case "agent_not_archived": return tr("This agent is not in the archive.");
+    case "agent_changed": return tr("The agent was changed while you were working. Open it again and try once more.");
+    case "agent_unknown_names": return tr("The agent names an ability or a skill that does not exist here any more. Remove it and save again.");
+    case "agent_unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
+    case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
+    default: return null;
+  }
+}
+
+/** The steps of an agent's run, by the id the engine gives each. */
+export const STEP_WORDS: Record<string, string> = {
+  work: N("The agent does the work"), review: N("A person reads the result first"), deliver: N("The result is delivered"),
+};

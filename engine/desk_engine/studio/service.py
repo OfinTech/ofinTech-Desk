@@ -58,7 +58,12 @@ COPY_SUFFIX = " (copy)"
 DELETED_DEFINITION = {"trigger": {"type": "manual"},
                       "steps": [{"id": "work", "type": "agent", "name": "Deleted agent", "prompt": ""}]}
 
-__all__ = ["NOT_ABILITY_CATEGORIES", "Live", "Studio", "ability_tools", "problems"]
+__all__ = ["NOT_ABILITY_CATEGORIES", "PROBLEM_CODES", "Live", "Studio", "ability_tools", "problems"]
+
+# Every code ``problems`` can give. The interface has words for each in the reader's language
+# (ui/src/lib/studio.ts); a code added here without words there is caught by tests/test_agent_studio_interface.py.
+PROBLEM_CODES = ("unreadable", "owner_cannot_act", "no_work", "no_abilities", "unknown_ability", "role_too_low",
+                 "ability_off", "sealed", "not_available", "skill_off")
 
 
 @dataclass(frozen=True)
@@ -137,11 +142,24 @@ class Studio:
 
     # -- reading ----------------------------------------------------------------------------------------
     def _row(self, ws_id: str, agent_id: str) -> dict[str, Any]:
-        row = self.engine.db.one("SELECT a.*, u.name AS owner_name FROM agents a LEFT JOIN users u ON u.id = a.owner_id "
-                                 "WHERE a.id = ? AND a.workspace_id = ?", (agent_id, ws_id))
+        row = self.engine.db.one(
+            "SELECT a.*, u.name AS owner_name, w.next_run_at FROM agents a LEFT JOIN users u ON u.id = a.owner_id "
+            "LEFT JOIN workflows w ON w.id = a.workflow_id AND w.agent_id = a.id AND w.workspace_id = a.workspace_id "
+            "WHERE a.id = ? AND a.workspace_id = ?", (agent_id, ws_id))
         if row is None:
             raise NotFound("Agent not found.")
         return row
+
+    def _last_runs(self, ws_id: str, agent_id: str | None = None) -> dict[str, dict[str, Any]]:
+        """The newest real run of each agent of the workspace (or of one), for the lists that say how it went.
+        One look-up per agent in the index on an agent's runs, however many runs there are."""
+        rows = self.engine.db.all(
+            "SELECT r.agent_id, r.id, r.status, r.started_at, r.finished_at FROM agents a JOIN workflow_runs r ON r.id = "
+            "(SELECT x.id FROM workflow_runs x WHERE x.agent_id = a.id AND x.workspace_id = a.workspace_id AND "
+            "x.mode = ? ORDER BY x.started_at DESC LIMIT 1) WHERE a.workspace_id = ? AND (? IS NULL OR a.id = ?)",
+            (REAL, ws_id, agent_id, agent_id))
+        return {r["agent_id"]: {"id": r["id"], "status": r["status"], "started_at": r["started_at"],
+                                "finished_at": r["finished_at"]} for r in rows}
 
     def _version_row(self, ws_id: str, agent_id: str, version: Any) -> dict[str, Any]:
         text = str(version)
@@ -191,23 +209,30 @@ class Studio:
                 "archive": may_stop and state != ARCHIVED,
                 "unarchive": mine and state == ARCHIVED,
                 "delete": may_stop,
-                "duplicate": editor}
+                "duplicate": editor,
+                "run": mine and state == ACTIVE}
 
     @staticmethod
-    def _summary(row: dict[str, Any], stored: Any, issues: list[dict[str, str]]) -> dict[str, Any]:
+    def _summary(row: dict[str, Any], stored: Any, issues: list[dict[str, str]],
+                 last_run: dict[str, Any] | None = None) -> dict[str, Any]:
         state = READY if row["state"] == DRAFT and not issues else row["state"]
         return {"id": row["id"], "name": row["name"], "description": row["description"], "state": state,
                 "owner": {"id": row["owner_id"], "name": row.get("owner_name")},
                 "current_version": row["current_version"], "active_version": row["active_version"],
                 "pending_changes": row["state"] in (ACTIVE, PAUSED) and row["active_version"] != row["current_version"],
                 "schedule": stored.get("schedule") if isinstance(stored, dict) else None,
+                # when its timetable next starts it; nothing while it is not switched on
+                "next_run_at": row.get("next_run_at") if row["state"] == ACTIVE else None,
+                "last_run": last_run, "problems_count": len(issues),
                 "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
     def agents(self, workspace: dict[str, Any]) -> list[dict[str, Any]]:
         rows = self.engine.db.all(
-            "SELECT a.*, u.name AS owner_name, v.config FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND "
-            "v.version = a.current_version LEFT JOIN users u ON u.id = a.owner_id WHERE a.workspace_id = ? "
-            "ORDER BY a.name COLLATE NOCASE, a.created_at", (workspace["id"],))
+            "SELECT a.*, u.name AS owner_name, v.config, w.next_run_at FROM agents a JOIN agent_versions v ON "
+            "v.agent_id = a.id AND v.version = a.current_version LEFT JOIN users u ON u.id = a.owner_id LEFT JOIN "
+            "workflows w ON w.id = a.workflow_id AND w.agent_id = a.id AND w.workspace_id = a.workspace_id "
+            "WHERE a.workspace_id = ? ORDER BY a.name COLLATE NOCASE, a.created_at", (workspace["id"],))
+        last = self._last_runs(workspace["id"]) if rows else {}
         live: dict[str, Live] = {}
         out = []
         for row in rows:
@@ -217,15 +242,16 @@ class Studio:
                 stored = None
             if row["owner_id"] not in live:
                 live[row["owner_id"]] = self.live(workspace, row["owner_id"])
-            out.append(self._summary(row, stored, problems(stored, live[row["owner_id"]])))
+            out.append(self._summary(row, stored, problems(stored, live[row["owner_id"]]), last.get(row["id"])))
         return out
 
     def get(self, workspace: dict[str, Any], agent_id: str, user_id: str, role: str) -> dict[str, Any]:
         row = self._row(workspace["id"], agent_id)
         stored = self._stored(workspace["id"], agent_id, row["current_version"])
         issues = problems(stored, self.live(workspace, row["owner_id"]))
-        return self._summary(row, stored, issues) | {"config": stored, "problems": issues,
-                                                     "can": self._can(row, user_id, role)}
+        last = self._last_runs(workspace["id"], agent_id).get(agent_id)
+        return self._summary(row, stored, issues, last) | {"config": stored, "problems": issues,
+                                                           "can": self._can(row, user_id, role)}
 
     def versions(self, ws_id: str, agent_id: str, *, before: int | None = None,
                  limit: int = VERSIONS_PAGE) -> dict[str, Any]:

@@ -1,0 +1,428 @@
+"""Agent Studio in a real browser, against a running engine (desktop mode) and a fake model.
+
+A person who has never seen the Studio makes an agent in English, switches it on and runs it, changes it, pauses it,
+brings an earlier version back, copies it, archives it and deletes the copy. Then the same person makes an agent in
+Arabic, right to left. Every word the checks wait for is a word the interface shows; the Arabic ones are read from
+the dictionary the app ships, so a change of wording moves the check with it.
+
+    cd ui && node build.mjs
+    python e2e/agent_studio.py [out-dir]        # starts the fake model and the engine, drives Chromium, saves screenshots
+
+Needs: Python Playwright with Chromium (`pip install playwright && playwright install chromium`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from i18n import dictionary
+from playwright.sync_api import Page, expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+TOKEN = "e2e" + "s" * 40
+PORT = 47826
+NPV = "Calculate net present value and internal rate of return"     # the catalog's title for calc_npv_irr
+
+
+def wait_line(proc: subprocess.Popen, needle: str, timeout: float = 60) -> str:
+    """The engine's own line, because `DESK_READY <port>` names the port it bound. If the engine exits instead,
+    its output is the error."""
+    end = time.time() + timeout
+    while time.time() < end:
+        line = proc.stdout.readline().decode()
+        if needle in line:
+            return line
+        if not line and proc.poll() is not None:
+            rest = proc.stdout.read().decode(errors="replace") if proc.stdout else ""
+            raise RuntimeError(f"the engine exited with code {proc.returncode} before {needle}:\n{rest}")
+    raise RuntimeError(f"timed out waiting for {needle}")
+
+
+def api(base: str, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    """What the journey needs before it starts (a workspace, a model), done the way the app itself does it."""
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        text = r.read().decode()
+    return json.loads(text) if text else None
+
+
+def q(text: str) -> str:
+    """Words as a quoted string inside a selector, in any script (escapes are not read there, so none are written)."""
+    return json.dumps(text, ensure_ascii=False)
+
+
+def field(pg: Page, label: str) -> Any:
+    """The control of a labelled field, found by the label's own words and not by the hint under it."""
+    return pg.locator(f"label:has(> span:text-is({q(label)}))").locator("input, textarea, select")
+
+
+def rail(pg: Page, name: str) -> Any:
+    """An entry of the navigation rail (the trail above a page links to the same places)."""
+    return pg.locator(".nav").get_by_role("link", name=name, exact=True)
+
+
+HIDE_TOASTS = "<style id='hide-toasts'>.toasts{visibility:hidden}</style>"
+
+
+def shot(pg: Page, path: Path, full: bool = True) -> None:
+    """A screenshot without the toasts of the steps before it; they stay on the page for the waits that follow."""
+    pg.evaluate("html => document.head.insertAdjacentHTML('beforeend', html)", HIDE_TOASTS)
+    pg.screenshot(path=str(path), full_page=full)
+    pg.evaluate("document.getElementById('hide-toasts')?.remove()")
+
+
+def no_sideways_scroll(pg: Page, what: str) -> None:
+    """Nothing is wider than the window. The page scrolls inside `.main`, so that is measured as well: a row of
+    buttons pushed off its right edge does not make the document itself any wider."""
+    wider = pg.evaluate("""() => {
+      const main = document.querySelector('.main');
+      return Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                      main ? main.scrollWidth - main.clientWidth : 0);
+    }""")
+    assert wider <= 1, f"{what}: the page is {wider}px wider than the window"
+
+
+UNNAMED = """() => [...document.querySelectorAll('.main input, .main select, .main textarea, .main button')].filter((el) => {
+  const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
+  return !(el.getAttribute('aria-label') || label || el.innerText || el.getAttribute('title') || '').trim();
+}).map((el) => el.outerHTML.slice(0, 140))"""
+
+
+def every_control_is_named(pg: Page, what: str) -> None:
+    """Every field and button says what it is to someone who cannot see it."""
+    unnamed = pg.evaluate(UNNAMED)
+    assert not unnamed, f"{what}: controls with no name: {unnamed}"
+
+
+TIMINGS: dict[str, float] = {}     # what this run measured, in milliseconds; printed at the end, never asserted
+
+
+def main() -> int:
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="desk-studio-"))
+    out.mkdir(parents=True, exist_ok=True)
+    data = Path(tempfile.mkdtemp(prefix="desk-data-"))
+    fake = subprocess.Popen([sys.executable, str(ROOT / "e2e" / "fake_llm.py")])
+    env = {**os.environ, "DESK_DEV": "1", "DESK_DATA_DIR": str(data), "DESK_UI_DIR": str(ROOT / "ui" / "dist"),
+           "DESK_LOCAL_TOKEN": TOKEN, "DESK_PORT": str(PORT)}
+    engine = subprocess.Popen([sys.executable, "-m", "desk_engine"], cwd=ROOT / "engine", env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    errors: list[str] = []
+    try:
+        ready = wait_line(engine, "DESK_READY")
+        port = int(ready.split()[1]) if len(ready.split()) > 1 else PORT
+        base = f"http://localhost:{port}"
+        ws = api(base, "POST", "/api/workspaces", {"name": "Studio E2E Ltd", "base_currency": "SAR"})["id"]
+        api(base, "POST", f"/api/w/{ws}/providers", {"kind": "openai_compatible", "label": "Fake model",
+                                                     "base_url": "http://127.0.0.1:47999/v1"})
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            pg = browser.new_page(viewport={"width": 1360, "height": 900})
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            # a request of the Studio's that the engine refused is an error too: nothing in these journeys should be.
+            # (Other pages have refusals of their own: the Overview answers 422 until there is a ledger.)
+            pg.on("response", lambda r: errors.append(f"{r.status} {r.request.method} {r.url}")
+                  if r.status >= 400 and ("/agent" in r.url or "schedule-preview" in r.url) else None)
+            try:
+                in_english(pg, base, out, ws)
+                in_arabic(pg, base, out, ws)
+            except Exception:
+                pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
+                raise
+            browser.close()
+    finally:
+        engine.terminate()
+        try:
+            log = engine.stdout.read().decode(errors="replace") if engine.stdout else ""
+            (out / "studio-engine.log").write_text(log)
+        except Exception:
+            pass
+        fake.terminate()
+    if errors:
+        print("Page errors:", errors)
+        return 1
+    print(f"Agent Studio journeys passed; screenshots in {out}")
+    for what, ms in TIMINGS.items():
+        print(f"  measured in this run, headless Chromium on this machine: {what}: {ms:.0f} ms")
+    return 0
+
+
+def in_english(pg: Page, base: str, out: Path, ws: str) -> None:
+    pg.goto(f"{base}/#token={TOKEN}")
+    pg.wait_for_selector(".nav")
+    # the rail has the section in the view an owner starts in, and beside Workflows where the rail shows everything
+    assert "Agent Studio" in pg.locator(".nav a").all_inner_texts(), pg.locator(".nav").inner_text()
+    pg.get_by_role("tab", name="Accounting").click()
+    names = pg.locator(".nav a").all_inner_texts()
+    assert names.index("Agent Studio") == names.index("Workflows") + 1, names
+    started = time.perf_counter()
+    rail(pg, "Agent Studio").click()
+
+    # -- the first visit: what an agent is, before being asked for one ---------------------------------------
+    pg.wait_for_selector("h2:text-is('No agents yet')")
+    TIMINGS["opening the section for the first time, to its first words"] = (time.perf_counter() - started) * 1000
+    shot(pg, out / "studio-first-visit.png", full=False)
+    pg.get_by_role("button", name="Create your first agent").click()
+
+    # -- step 1: the job ---------------------------------------------------------------------------------------
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    assert pg.get_by_role("button", name="Save draft").first.is_disabled()         # nothing to save without a name
+    field(pg, "Name").fill("Project appraisal")
+    field(pg, "What it is for, in one sentence").fill("Works out whether a project is worth doing on its cash flows.")
+    pg.get_by_label("Responsibility 1", exact=True).fill("Work out the NPV and the IRR of the project's cash flows at 8%.")
+    pg.get_by_role("button", name="Add a responsibility").click()
+    pg.get_by_label("Responsibility 2", exact=True).fill("Say plainly whether the project clears the hurdle rate.")
+    shot(pg, out / "studio-step-1.png")
+    every_control_is_named(pg, "step 1")
+    pg.get_by_role("button", name="Next", exact=True).click()
+    assert pg.evaluate("document.activeElement.id") == "wizard-heading"            # the new step is where the keyboard is
+
+    # -- step 2: how it works ------------------------------------------------------------------------------------
+    pg.wait_for_selector("text=Step 2 of 5: How it works")
+    field(pg, "Rules it follows").fill("Use the figures as they are given; never estimate.\nKeep the result under one page.")
+    shot(pg, out / "studio-step-2.png")
+    every_control_is_named(pg, "step 2")
+    pg.get_by_role("button", name="Next", exact=True).click()
+
+    # -- step 3: what it may read and do ---------------------------------------------------------------------------
+    pg.wait_for_selector("text=Step 3 of 5: What it may read and do")
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    total = pg.locator(".studio-pick input[type=checkbox]").count()
+    assert total >= 50, f"the catalog shows {total} abilities"
+    assert pg.locator("text=0 chosen, 40 at most").count() == 1
+    pg.get_by_label("Find an ability").fill("net present")
+    assert pg.locator(".studio-pick input[type=checkbox]").count() == 2             # by the words of the title, in any order
+    pg.get_by_label("Find an ability").fill("rate internal")
+    assert pg.locator(".studio-pick input[type=checkbox]").count() == 1
+    pg.get_by_label(NPV).check()
+    pg.wait_for_selector("text=1 chosen, 40 at most")
+    pg.get_by_label("Find an ability").fill("")
+    pg.get_by_role("button", name="Changes or sends", exact=True).click()           # the ones that wait for a person
+    assert pg.locator(".studio-pick li").count() == pg.locator(".studio-pick li .tag.amber").count() > 0
+    pg.get_by_role("button", name="Chosen", exact=True).click()
+    assert pg.locator(".studio-pick input[type=checkbox]").count() == 1
+    pg.get_by_role("button", name="All", exact=True).click()
+    shot(pg, out / "studio-step-3.png", full=False)
+    every_control_is_named(pg, "step 3")
+    pg.get_by_role("button", name="Next", exact=True).click()
+
+    # -- step 4: when it runs and who hears ------------------------------------------------------------------------
+    pg.wait_for_selector("text=Step 4 of 5: When it runs and who hears")
+    pg.get_by_label("On a timetable").check()
+    pg.wait_for_selector("text=Next:")                                              # the engine says when that is
+    pg.get_by_label("How often").select_option("sun_thu")
+    pg.get_by_label("At what time").select_option("07:30")
+    review = pg.get_by_label("A person reads the result before it is delivered")
+    assert not review.is_checked()                                                  # a result for its owner only
+    field(pg, "Who hears the result").select_option("admins")
+    assert review.is_checked()                                                      # for other people: read first
+    review.uncheck()
+    pg.wait_for_selector("text=The result will go to other people without anyone reading it first.")
+    field(pg, "Who hears the result").select_option("me")
+    shot(pg, out / "studio-step-4.png")
+    every_control_is_named(pg, "step 4")
+    pg.get_by_role("button", name="Next", exact=True).click()
+
+    # -- step 5: the agent in plain words, then saved and switched on -------------------------------------------------
+    pg.wait_for_selector("text=Step 5 of 5: Check and save")
+    facts = pg.locator(".facts").inner_text()
+    for said in ("Work out the NPV and the IRR", "never estimate", NPV, "Sunday to Thursday at 07:30", "Only me",
+                 "Nobody reads it first"):
+        assert said in facts, f"the summary does not say {said!r}:\n{facts}"
+    assert pg.locator(".notice.warn:has-text('To finish')").count() == 0
+    shot(pg, out / "studio-step-5.png")
+    no_sideways_scroll(pg, "the builder")
+    started = time.perf_counter()
+    pg.get_by_role("button", name="Save and switch on").click()
+
+    # -- its page ---------------------------------------------------------------------------------------------------
+    pg.wait_for_selector("h1:text-is('Project appraisal')")
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+    TIMINGS["saving an agent and switching it on, to its page"] = (time.perf_counter() - started) * 1000
+    pg.wait_for_selector("text=Switched on. It runs version 1.")
+    pg.wait_for_selector("text=Next run:")
+    assert "07:30, UTC time" in pg.locator(".facts").inner_text(), pg.locator(".facts").inner_text()   # on the timetable's own clock
+    agent_id = pg.url.rsplit("/", 1)[1]
+    pg.get_by_role("button", name="Run now").click()
+    pg.wait_for_selector("section[aria-label='Run'] .tag.green:text-is('done')", timeout=60000)
+    produced = pg.locator(".studio-result").inner_text()
+    assert "2,463.94" in produced and pg.locator(".studio-result table").count() == 1, produced   # the tool ran; a table is drawn
+    steps = pg.locator("section[aria-label='Run'] ol.timeline li strong").all_inner_texts()
+    assert steps == ["The agent does the work", "The result is delivered"], steps
+    pg.wait_for_selector(".studio-run .tag.green:text-is('done')")                   # and the list beside it caught up
+    shot(pg, out / "studio-agent-run.png")
+    no_sideways_scroll(pg, "the agent's page")
+    every_control_is_named(pg, "the agent's page")
+
+    # -- changed: a new version that is not switched on until its owner says so ----------------------------------------
+    pg.get_by_role("button", name="Edit").click()
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    assert field(pg, "Name").input_value() == "Project appraisal"
+    assert pg.get_by_role("button", name="Save", exact=True).first.is_disabled()      # nothing has changed yet
+    pg.get_by_role("button", name="Add a responsibility").click()
+    pg.get_by_label("Responsibility 3", exact=True).fill("List the assumptions the answer depends on.")
+    pg.get_by_role("button", name="Check and save").click()                           # any step can be opened directly
+    field(pg, "What changed (optional)").fill("Asks for the assumptions too")
+    pg.get_by_role("button", name="Save", exact=True).last.click()
+    pg.wait_for_selector("text=Version 2 is saved but not switched on. The agent still works as version 1 says.")
+    pg.wait_for_selector("text=Asks for the assumptions too")
+    # the page goes on describing the version that is at work, and the saved one can be read beside it
+    pg.wait_for_selector("h2:text-is('What this agent does (version 1, switched on)')")
+    pg.wait_for_selector(".studio-cols .facts")
+    assert "List the assumptions" not in pg.locator(".studio-cols .facts").inner_text()
+    pg.get_by_role("button", name="Read version 2").click()
+    pg.wait_for_selector(".modal .facts")
+    assert "List the assumptions" in pg.locator(".modal .facts").inner_text()
+    pg.locator(".modal").get_by_role("button", name="Close").click()
+    shot(pg, out / "studio-agent-pending.png")
+    pg.get_by_role("button", name="Switch on version 2").click()
+    dialog = pg.locator(".modal")
+    assert "Sunday to Thursday at 07:30" in dialog.inner_text()
+    dialog.get_by_role("button", name="Switch on").click()
+    pg.wait_for_selector("text=Switched on. It runs version 2.")
+    pg.wait_for_selector("h2:text-is('What this agent does')")
+    assert "List the assumptions" in pg.locator(".studio-cols .facts").inner_text()
+
+    # -- paused: nothing starts it, and only its owner starts it again ----------------------------------------------------
+    pg.get_by_role("button", name="Pause").click()
+    pg.wait_for_selector(".studio-state .tag.amber:text-is('paused')")
+    assert pg.get_by_role("button", name="Run now").count() == 0
+    assert "Next run" not in pg.locator(".studio-cols .facts").inner_text()
+    shot(pg, out / "studio-agent-paused.png")
+    pg.get_by_role("button", name="Resume").click()
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+
+    # -- an earlier version is read, and brought back as a new one ------------------------------------------------------
+    rows = pg.locator("section:has(> div > h2:text-is('Versions')) ul.list > li")
+    assert rows.count() == 2
+    rows.nth(1).get_by_role("button", name="Read").click()
+    earlier = pg.locator(".modal .facts").inner_text()
+    assert "List the assumptions" not in earlier and "Work out the NPV" in earlier, earlier
+    pg.locator(".modal").get_by_role("button", name="Close").click()
+    rows.nth(1).get_by_role("button", name="Restore").click()
+    pg.locator(".modal").get_by_role("button", name="Restore").click()
+    pg.wait_for_selector("text=Version 3 is saved but not switched on. The agent still works as version 2 says.")
+    pg.wait_for_selector("text=a copy of version 1")
+
+    # -- the list, a copy, the archive --------------------------------------------------------------------------------------
+    started = time.perf_counter()
+    rail(pg, "Agent Studio").click()
+    pg.wait_for_selector("ul.list a.item strong bdi:text-is('Project appraisal')")
+    TIMINGS["opening the list with one agent"] = (time.perf_counter() - started) * 1000
+    row = pg.locator("ul.list a.item").first.inner_text()
+    for said in ("active", "changes not switched on", "Sunday to Thursday at 07:30", "Yours", "Last run"):
+        assert said in row, f"the list does not say {said!r}:\n{row}"
+    shot(pg, out / "studio-list.png", full=False)
+    every_control_is_named(pg, "the list")
+    pg.locator("ul.list a.item").first.click()
+    pg.get_by_role("button", name="Make a copy").click()
+    pg.wait_for_selector("h1:text-is('Project appraisal (copy)')")
+    pg.wait_for_selector(".studio-state .tag.blue:text-is('ready')")                  # a copy is a draft: nothing is switched on
+    pg.get_by_role("button", name="Put in the archive").click()
+    pg.locator(".modal").get_by_role("button", name="Put in the archive").click()
+    pg.wait_for_selector(".studio-state .tag:text-is('in the archive')")
+    assert pg.get_by_role("button", name="Edit").count() == 0
+    rail(pg, "Agent Studio").click()
+    pg.get_by_role("button", name="In the archive").click()
+    pg.wait_for_selector("ul.list a.item strong bdi:text-is('Project appraisal (copy)')")
+    pg.locator("ul.list a.item").first.click()
+    pg.get_by_role("button", name="Delete").click()
+    pg.locator(".modal").get_by_role("button", name="Delete").click()
+    pg.wait_for_selector("ul.list a.item strong bdi:text-is('Project appraisal')")
+    assert pg.locator("ul.list a.item").count() == 1
+
+    # -- what was typed and not saved is still there after leaving the builder -------------------------------------------
+    pg.get_by_role("button", name="New agent").click()
+    field(pg, "Name").fill("Half written")
+    rail(pg, "Overview").click()
+    rail(pg, "Agent Studio").click()
+    pg.get_by_role("button", name="New agent").click()
+    pg.wait_for_selector("text=This is what you had typed and not saved.")
+    assert field(pg, "Name").input_value() == "Half written"
+    pg.get_by_role("button", name="Start again").click()
+    assert field(pg, "Name").input_value() == ""
+    pg.get_by_role("button", name="Cancel").click()
+
+    # -- a phone: the same pages, nothing wider than the screen ------------------------------------------------------------
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.goto(f"{base}/#/agents/{agent_id}")
+    pg.wait_for_selector("h1:text-is('Project appraisal')")
+    no_sideways_scroll(pg, "the agent's page on a phone")
+    shot(pg, out / "studio-agent-phone.png")
+    pg.goto(f"{base}/#/agents/{agent_id}/edit")
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    for name in ("What it may read and do", "When it runs and who hears", "Check and save"):
+        pg.locator(".wizard-steps").get_by_role("button", name=name).click()
+        pg.wait_for_timeout(200)
+        no_sideways_scroll(pg, f"the builder on a phone, {name}")
+    shot(pg, out / "studio-builder-phone.png")
+    pg.get_by_role("button", name="Cancel").click()
+    pg.set_viewport_size({"width": 1360, "height": 900})
+
+
+def in_arabic(pg: Page, base: str, out: Path, ws: str) -> None:
+    table = dictionary("ar")
+
+    def ar(key: str, **filled: Any) -> str:
+        """What the page shows for an English interface string, with its placeholders filled in."""
+        if key not in table:
+            raise SystemExit(f"e2e: ui/src/i18n/ar.ts has no entry for {key!r}; the English string changed, "
+                             "so this check needs its new key")
+        text = table[key]
+        for name, value in filled.items():
+            text = text.replace("{" + name + "}", str(value))
+        return text.strip()
+
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector(f"h1:text-is({q(ar('Agent Studio'))})")
+    pg.get_by_role("button", name=ar("New agent")).click()
+    pg.wait_for_selector(f"text={ar('Step {n} of {total}: {name}', n=1, total=5, name=ar('The job'))}")
+    field(pg, ar("Name")).fill("متابعة الذمم المدينة")
+    field(pg, ar("What it is for, in one sentence")).fill("كل أسبوع، يحسب ما على العملاء ويبيّن المتأخر منه.")
+    pg.get_by_label(ar("Responsibility {n}", n=1), exact=True).fill("احسب إجمالي المبالغ المتأخرة أكثر من 30 يومًا.")
+    pg.locator(".wizard-steps button").nth(2).click()
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    # the abilities are titled in the reader's language by the engine
+    pg.get_by_label("إجراء عمليات حسابية دقيقة").check()
+    shot(pg, out / "studio-ar-step-3.png", full=False)
+    pg.locator(".wizard-steps button").nth(3).click()
+    pg.get_by_label(ar("On a timetable")).check()
+    pg.wait_for_selector(f"text={ar('Next: {times}', times='')}")
+    pg.locator(".wizard-steps button").nth(4).click()
+    facts = pg.locator(".facts").inner_text()
+    for said in ("احسب إجمالي المبالغ المتأخرة", "إجراء عمليات حسابية دقيقة", ar("Only me")):
+        assert said in facts, f"the Arabic summary does not say {said!r}:\n{facts}"
+    assert "Every" not in facts and "Monday" not in facts, f"English left in the Arabic summary:\n{facts}"
+    shot(pg, out / "studio-ar-step-5.png")
+    no_sideways_scroll(pg, "the builder in Arabic")
+    pg.get_by_role("button", name=ar("Save and switch on")).click()
+    pg.wait_for_selector("h1:text-is('متابعة الذمم المدينة')")
+    pg.wait_for_selector(f".studio-state .tag.green:text-is({q(ar('active'))})")
+    expect(pg.locator(".facts")).to_contain_text("إجراء عمليات حسابية دقيقة")
+    shot(pg, out / "studio-ar-agent.png")
+    no_sideways_scroll(pg, "the agent's page in Arabic")
+    every_control_is_named(pg, "the agent's page in Arabic")
+    pg.get_by_role("button", name=ar("Pause"), exact=True).click()
+    pg.wait_for_selector(f".studio-state .tag.amber:text-is({q(ar('paused'))})")
+    pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("ul.list a.item")
+    assert pg.locator("ul.list a.item").count() == 2
+    shot(pg, out / "studio-ar-list.png", full=False)
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,110 @@
+# Agent Studio: user guide
+
+**What this file is.** How to use Agent Studio as it stands after step S3: by hand, through the five steps of the
+builder. It describes what the screens do today. Later steps add to it in the pull request that builds each part
+(an agent from a sentence, templates, the test run, teams). The Arabic guide is `13-user-guide.ar.md`.
+
+## What an agent is
+
+An agent is the Desk's assistant with a job of its own. You write what it is responsible for, you choose what it
+may read and do, and you decide when it runs and who hears the result.
+
+Three things are always true of an agent, whatever is written in it:
+
+- It works as its owner and never does more than its owner may do in the workspace.
+- It can use only the abilities its owner chose for it. An ability left out is not available to it at all.
+- A step that sends or changes something waits for a person's approval in the Inbox, as it does everywhere else in
+  the Desk.
+
+## Where it is
+
+**Agent Studio** is in the rail, next to Workflows in the Accounting view and near the end of the Finance view. The
+Executive view does not show it. Every member of the workspace can open it and read every agent; creating and
+changing agents needs the editor role or higher.
+
+The first time anybody opens it, the page says what an agent is and offers **Create your first agent**. After that
+it lists the agents of the workspace under **My agents**, **All agents** and, once there is something in it, **In
+the archive**. Each row shows the agent's state, when it runs, whose it is and how its last run went.
+
+## Creating an agent
+
+**New agent** opens the builder. It has five steps. You can move between them in any order from the list of steps,
+and **Save draft** is available at every step once the agent has a name. Nothing runs until you switch the agent on.
+
+| Step | What it asks | Needed before the agent can be switched on |
+|---|---|---|
+| 1. The job | A name, one sentence on what the agent is for, and its responsibilities, one on each line | A name, and either a responsibility here or a rule in step 2 |
+| 2. How it works | Rules it follows, in your own words, and the skills it reads each time it runs (at most 8) | Nothing |
+| 3. What it may read and do | The abilities it may use (at most 40), by group. A box finds one by the words of its title, and the list can be narrowed to what reads, calculates, reads from outside the Desk, creates, or changes or sends | At least one ability, and each one usable by you now |
+| 4. When it runs and who hears | **When I start it** or **On a timetable**; who hears the result; through which channels; whether a person reads the result before it is delivered | Nothing |
+| 5. Check and save | The whole agent in plain words, and what is still left to finish | |
+
+Things worth knowing at each step:
+
+- **Words.** What you write is kept as you wrote it, with characters that cannot be seen removed. `{{` is refused,
+  and so is text that looks like a password, a card number or a bank identifier: an agent's definition never holds a
+  secret.
+- **Abilities.** An ability marked *waits for approval* stops for a person each time the agent uses it. An ability
+  shown as *Nothing to work with yet* can be chosen (for example before the ledger is imported), and the agent stays
+  a draft until it has something to work with. An ability you cannot use yourself (your role is too low, an admin
+  switched it off for agents, or the workspace keeps its data inside the organization and the ability sends data
+  out) cannot be chosen.
+- **Timetable.** Every day, Monday to Friday, Sunday to Thursday, once a week, once a month, or another timetable
+  written as a cron expression. The working week is named in full because it is not the same week everywhere. Times
+  are in the workspace's time zone, and the page shows the next three times the timetable would start the agent.
+- **Who hears the result.** Only you, admins and owners, editors and above, or everyone in the workspace. There is
+  no field for an address: a result goes to members of the workspace and to nobody else.
+- **Reading the result first.** When the result goes to anybody but you, a person reads it and approves it before it
+  is delivered, unless you untick the box; the page then says that the result will go out unread. Rejecting a
+  result delivers nothing.
+
+**Save draft** keeps the agent as a draft. **Save and switch on** saves it and puts it to work at once; it is
+offered only when nothing is left to finish.
+
+If you leave the builder without saving, what you typed is still there when you come back to it in the same tab,
+with a button to start again from what is saved. Nothing of an agent's words is written to the browser's storage.
+
+## An agent's page
+
+- **Its state**: a draft (something is left to finish), ready (finished, not switched on), active, paused, or in the
+  archive. Under it the page says whose the agent is.
+- **To finish**: what stands between the agent and being switched on, when there is anything.
+- **What this agent does**: the same plain-words description as the last step of the builder, with the next run of
+  a timetable on the timetable's own clock.
+- **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. Opening
+  one shows its steps and what the agent produced. A run that is under way is read again by itself.
+- **Versions**: every save, newest first, with who saved it, when, and the note they left.
+
+What you can do there:
+
+| Action | Who | What happens |
+|---|---|---|
+| **Switch on** | The owner | The newest version is checked against the workspace as it is now and put to work. The page asks first, saying when it will run and that it works as you |
+| **Run now** | The owner, while the agent is on | A run starts at once, whatever the timetable says |
+| **Pause** | The owner or an admin | Nothing starts the agent any more, and a run that is under way stops at its next step |
+| **Resume** | The owner | The version that was on is checked again and goes back to work |
+| **Edit** | The owner | Opens the builder. Saving makes a new version |
+| **Read** / **Restore** a version | Everybody reads; the owner restores | Restoring saves the earlier version again as the newest one. Nothing is lost |
+| **Make a copy** | Anybody with the editor role | A new draft that is yours, with none of the original's history and nothing switched on |
+| **Put in the archive** / **Take out of the archive** | The owner or an admin; the owner takes it out | In the archive an agent cannot run or be changed. It comes out as a draft |
+| **Delete** | The owner or an admin | The agent and its versions are removed. Its runs and what the audit log says about it are kept |
+
+## Changing an agent that is switched on
+
+Saving a change never switches anything on by itself. While a newer version is saved and not switched on, the page
+says so, goes on describing the version that is at work, and offers **Read version N** and **Switch on version N**.
+A run that started before you switched a new version on finishes with the version it started with.
+
+## What an agent cannot do
+
+It cannot use an ability that is not in its list, act for anybody but its owner, send a result to an address,
+remove an approval a tool needs, or run while it is paused, in the archive or deleted. These are enforced by the
+engine on every step and not by the screens; `05-permissions-and-governance.md` says where.
+
+## Limits today
+
+- An agent is made by hand. Making one from a sentence, from a template or from something the Desk already repeats
+  comes with later steps, and so do the test run and teams of agents.
+- The engine's own messages (for example why a field was refused) are in English in every language of the
+  interface. What the Studio's own pages say is in English, Arabic, Spanish and French.
+- A run can be read by every member of the workspace, with what the agent produced.

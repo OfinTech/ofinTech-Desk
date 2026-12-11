@@ -1,0 +1,309 @@
+// Agent Studio: one agent. What it does in plain words, its state, the acts its reader may take, its runs and its
+// versions. What a person may do here is what the engine says they may (`can`); the engine decides again on each act.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { del, get, post } from "../../lib/api";
+import { useApp, wsPath } from "../../lib/app";
+import { fmtDateTime, fmtRelative, formatLocale } from "../../lib/format";
+import { Markdown } from "../../lib/markdown";
+import { tr } from "../../lib/i18n";
+import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, StatusTag, go, query, useAction, useLoad } from "../../components/ui";
+import { STEP_WORDS, readConfig, scheduleWords, type Ability, type Agent, type AgentConfig } from "../../lib/studio";
+import { Facts, Problems, StateTag, filled, translated, useCatalog } from "./parts";
+
+type RunRow = { id: string; status: string; mode: string; agent_version: number; trigger: string | null; error: string | null;
+  started_at: number; finished_at: number | null };
+type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
+  created_at: number; activated_at: number | null; current: boolean; active: boolean };
+type Ask = "on" | "archive" | "delete" | null;
+
+export function AgentPage({ id }: { id: string }): ReactNode {
+  const { ws, session } = useApp();
+  const agent = useLoad(() => get<Agent>(wsPath(ws, `/agents/${id}`)), [ws.id, id]);
+  const catalog = useCatalog();
+  const [runList, setRunList] = useState<{ rows: RunRow[]; older: number | null }>({ rows: [], older: null });
+  const [versions, setVersions] = useState<VersionRow[]>([]);
+  const [olderVersions, setOlderVersions] = useState<number | null>(null);
+  const [runId, setRunId] = useState<string | null>(query().get("run"));
+  const [ask, setAsk] = useState<Ask>(null);
+  const [seen, setSeen] = useState<number | null>(null);          // an earlier version being read
+  const [restore, setRestore] = useState<number | null>(null);    // an earlier version about to be restored
+  const { busy, run } = useAction();
+  const base = wsPath(ws, `/agents/${id}`);
+
+  /** The newest page of runs, or with `before` the page after the ones shown. Reading the newest page again (a run
+   *  is under way) keeps the earlier pages the person has already opened. */
+  async function loadRuns(before?: number) {
+    const page = await get<{ runs: RunRow[]; next_before: number | null }>(`${base}/runs${before ? `?before=${before}` : ""}`);
+    setRunList((old) => {
+      if (before) return { rows: [...old.rows, ...page.runs], older: page.next_before };
+      const fresh = new Set(page.runs.map((r) => r.id));
+      const last = page.runs[page.runs.length - 1];
+      const kept = last ? old.rows.filter((r) => !fresh.has(r.id) && r.started_at < last.started_at) : [];
+      return { rows: [...page.runs, ...kept], older: kept.length ? old.older : page.next_before };
+    });
+  }
+  async function loadVersions(before?: number) {
+    const page = await get<{ versions: VersionRow[]; next_before: number | null }>(`${base}/versions${before ? `?before=${before}` : ""}`);
+    setVersions((old) => (before ? [...old, ...page.versions] : page.versions));
+    setOlderVersions(page.next_before);
+  }
+  function reload() {
+    agent.reload();
+    loadRuns().catch(() => undefined);
+    loadVersions().catch(() => undefined);
+  }
+  useEffect(() => {
+    setRunList({ rows: [], older: null }); setVersions([]);
+    loadRuns().catch(() => undefined);
+    loadVersions().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ws.id, id]);
+  // while a run is under way its row is read again; when the last one settles, so is the agent (its last run, its next)
+  const working = runList.rows.some((r) => WORKING.includes(r.status));
+  const settled = useRef(true);
+  useEffect(() => {
+    if (!working) {
+      if (!settled.current) { settled.current = true; agent.reload(); }
+      return undefined;
+    }
+    settled.current = false;
+    const t = setInterval(() => { loadRuns().catch(() => undefined); }, 2500);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working, ws.id, id]);
+
+  if (agent.error) return <div className="page"><Crumbs /><ErrorBox error={agent.error} /></div>;
+  if (!agent.data) return <div className="page"><Loading /></div>;
+  const a = agent.data;
+  const config = readConfig(a.config);
+  const abilities = catalog.data || [];
+  const mine = a.owner.id === session.user?.id;
+
+  async function act(verb: string, ok: string): Promise<boolean> {
+    const done = await run(() => translated(post(`${base}/${verb}`)), ok);
+    reload();
+    return done !== undefined;
+  }
+  async function runNow() {
+    const started = await run(() => translated(post<{ run_id: string }>(`${base}/run`)));
+    if (started) { setRunId(started.run_id); reload(); }
+  }
+  async function copy() {
+    const made = await run(() => translated(post<Agent>(`${base}/duplicate`, {})), tr("Copied. The copy is yours, as a draft."));
+    if (made) go(`agents/${made.id}`);
+  }
+
+  const stateLine = a.state === "active" ? tr("Switched on. It runs version {n}.", { n: a.active_version ?? a.current_version })
+    : a.state === "paused" ? tr("Paused. Nothing starts it until its owner resumes it.")
+      : a.state === "archived" ? tr("In the archive. It cannot run or be changed until its owner takes it out.")
+        : a.state === "ready" ? tr("Ready. Nothing runs until its owner switches it on.")
+          : tr("A draft. It cannot be switched on until it is finished.");
+
+  return (
+    <div className="page studio">
+      <Crumbs name={a.name} />
+      <PageHead title={a.name} sub={a.description ? <bdi>{a.description}</bdi> : undefined} actions={<>
+        {a.can.run && <button className="btn" disabled={busy} onClick={runNow}><Icon name="play" />{tr("Run now")}</button>}
+        {a.can.pause && <button className="btn" disabled={busy} onClick={() => act("pause", tr("Paused"))}>{tr("Pause")}</button>}
+        {a.can.resume && <button className="btn primary" disabled={busy} onClick={() => act("resume", tr("Switched on again"))}>{tr("Resume")}</button>}
+        {a.can.activate && a.state !== "paused" && a.state !== "active" && (
+          <button className="btn primary" disabled={busy || a.problems.length > 0} onClick={() => setAsk("on")}>{tr("Switch on")}</button>)}
+        {a.can.edit && <button className="btn" onClick={() => go(`agents/${a.id}/edit`)}><Icon name="edit" />{tr("Edit")}</button>}
+      </>} />
+
+      <p className="row wrap studio-state"><StateTag state={a.state} /><span>{stateLine}</span>
+        <span className="muted">{mine ? tr("It is yours and works as you.") : filled(tr("It belongs to {name} and works as them."), { name: a.owner.name || "—" })}</span></p>
+
+      {a.pending_changes && (
+        <div className="notice warn spread studio-notice" style={{ marginBottom: 12 }}>
+          <span>{tr("Version {new} is saved but not switched on. The agent still works as version {old} says.",
+            { new: a.current_version, old: a.active_version ?? "—" })}</span>
+          <span className="row">
+            <button className="btn small" onClick={() => setSeen(a.current_version)}>{tr("Read version {n}", { n: a.current_version })}</button>
+            {a.can.activate && <button className="btn small" disabled={busy || a.problems.length > 0} onClick={() => setAsk("on")}>
+              {tr("Switch on version {n}", { n: a.current_version })}</button>}
+          </span>
+        </div>
+      )}
+      <Problems items={a.problems} abilities={abilities} />
+
+      <div className="studio-cols">
+        <div className="stack">
+          <Described agent={a} newest={config} abilities={abilities} mine={mine} />
+          <section className="panel">
+            <div className="panel-pad spread"><h2 className="h3" style={{ margin: 0 }}>{tr("Versions")}</h2>
+              <span className="xs muted">{tr("Every save is kept. An earlier one can be read and brought back.")}</span></div>
+            <ul className="list">
+              {versions.map((v) => (
+                <li key={v.version}>
+                  <div className="spread">
+                    <span><strong>{tr("Version {n}", { n: v.version })}</strong>{" "}
+                      {v.active && <span className="tag green">{tr("switched on")}</span>}{" "}
+                      {v.current && !v.active && <span className="tag">{tr("newest")}</span>}</span>
+                    <span className="row">
+                      <button className="btn ghost small" onClick={() => setSeen(v.version)}>{tr("Read")}</button>
+                      {a.can.edit && !v.current && <button className="btn ghost small" disabled={busy} onClick={() => setRestore(v.version)}>{tr("Restore")}</button>}
+                    </span>
+                  </div>
+                  <div className="xs muted">{filled(tr("Saved by {name}, {when}"), { name: v.created_by.name || "—", when: fmtDateTime(v.created_at) })}
+                    {v.restored_from ? tr(", a copy of version {n}", { n: v.restored_from }) : ""}</div>
+                  {v.note && <div className="small"><bdi>{v.note}</bdi></div>}
+                </li>
+              ))}
+            </ul>
+            {olderVersions !== null && <div className="panel-pad"><button className="btn small" onClick={() => loadVersions(olderVersions).catch(() => undefined)}>{tr("Show earlier versions")}</button></div>}
+          </section>
+        </div>
+
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-pad"><h2 className="h3" style={{ margin: 0 }}>{tr("Runs")}</h2></div>
+            {runList.rows.length === 0 ? <p className="panel-pad small muted" style={{ paddingTop: 0 }}>{a.state === "active" ? tr("No runs yet.")
+              : tr("No runs yet. An agent runs only while it is switched on.")}</p> : (
+              <ul className="list">
+                {runList.rows.map((r) => (
+                  <li key={r.id}>
+                    <button className="btn ghost studio-run" aria-pressed={runId === r.id} onClick={() => setRunId(r.id)}>
+                      <span className="small">{filled(r.trigger === "schedule" ? tr("{when}, on its timetable") : tr("{when}, started by hand"),
+                        { when: fmtRelative(r.started_at) })}
+                        <span className="muted">{" "}{tr("(version {n})", { n: r.agent_version })}</span></span>
+                      <StatusTag status={r.status} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {runList.older !== null && <div className="panel-pad"><button className="btn small" onClick={() => loadRuns(runList.older ?? undefined).catch(() => undefined)}>{tr("Show earlier runs")}</button></div>}
+          </section>
+          {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} onClose={() => setRunId(null)} />}
+        </div>
+      </div>
+
+      {(a.can.duplicate || a.can.archive || a.can.unarchive || a.can.delete) && (
+        <div className="section row wrap">
+          {a.can.duplicate && <button className="btn small" disabled={busy} onClick={copy}>{tr("Make a copy")}</button>}
+          {a.can.unarchive && <button className="btn small" disabled={busy} onClick={() => act("unarchive", tr("Out of the archive, as a draft"))}>{tr("Take out of the archive")}</button>}
+          {a.can.archive && <button className="btn small" disabled={busy} onClick={() => setAsk("archive")}>{tr("Put in the archive")}</button>}
+          {a.can.delete && <button className="btn small danger" disabled={busy} onClick={() => setAsk("delete")}><Icon name="trash" />{tr("Delete")}</button>}
+        </div>
+      )}
+
+      {ask === "on" && <SwitchOn agent={a} config={config} count={config.abilities.length} onClose={() => setAsk(null)}
+        onYes={async () => { setAsk(null); await act("activate", tr("Switched on")); }} />}
+      {ask === "archive" && <Confirm yes="Put in the archive" onClose={() => setAsk(null)}
+        text={tr("Put this agent in the archive? It stops running, and a run that is under way stops at its next step. Its owner can take it out again.")}
+        onYes={() => { void act("archive", tr("In the archive")); }} />}
+      {ask === "delete" && <Confirm onClose={() => setAsk(null)}
+        text={tr("Delete this agent and all its versions? This cannot be undone. Its runs and what the audit log says about it are kept.")}
+        onYes={async () => { const gone = await run(() => translated(del(base)), tr("Deleted")); if (gone !== undefined) go("agents"); }} />}
+      {restore !== null && <Confirm yes="Restore" onClose={() => setRestore(null)}
+        text={tr("Bring back version {n}? It is saved as a new version, so nothing is lost. An agent that is switched on keeps working as before until you switch the new version on.", { n: restore })}
+        onYes={() => { void act(`versions/${restore}/restore`, tr("Brought back as a new version")); }} />}
+      {seen !== null && <VersionModal agentId={a.id} version={seen} mine={mine} onClose={() => setSeen(null)} />}
+    </div>
+  );
+}
+
+/** What the agent does, in plain words. While a newer version waits to be switched on, this is the version that is
+ *  at work, not the one that was saved last: the page must not describe something the agent is not yet doing. */
+function Described({ agent: a, newest, abilities, mine }: { agent: Agent; newest: AgentConfig; abilities: Ability[]; mine: boolean }): ReactNode {
+  const { ws } = useApp();
+  const atWork = a.pending_changes && a.active_version ? a.active_version : null;
+  const earlier = useLoad<{ config: unknown } | null>(
+    () => (atWork ? get<{ config: unknown }>(wsPath(ws, `/agents/${a.id}/versions/${atWork}`)) : Promise.resolve(null)), [a.id, atWork]);
+  return (
+    <section className="panel panel-pad">
+      <h2 className="h3">{atWork ? tr("What this agent does (version {n}, switched on)", { n: atWork }) : tr("What this agent does")}</h2>
+      <ErrorBox error={earlier.error} />
+      {atWork && !earlier.data ? (earlier.error ? null : <Loading />)
+        : <Facts config={atWork && earlier.data ? readConfig(earlier.data.config) : newest} abilities={abilities} mine={mine} nextRun={a.next_run_at} />}
+    </section>
+  );
+}
+
+function Crumbs({ name }: { name?: string }): ReactNode {
+  return (
+    <nav className="crumbs" aria-label={tr("You are here")}>
+      <span className="crumb"><a href="#/agents">{tr("Agent Studio")}</a></span>
+      {name && <span className="crumb"><span className="crumb-sep" aria-hidden="true">›</span><span aria-current="page"><bdi>{name}</bdi></span></span>}
+    </nav>
+  );
+}
+
+/** Switching an agent on is its owner's own act, so it is asked for in full: what will run, when, and as whom. */
+function SwitchOn({ agent, config, count, onYes, onClose }: { agent: Agent; config: AgentConfig; count: number; onYes: () => void;
+  onClose: () => void }): ReactNode {
+  return (
+    <Modal title={tr("Switch on “{name}”?", { name: agent.name })} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>{tr("Cancel")}</button>
+      <button className="btn primary" onClick={onYes}>{tr("Switch on")}</button></>}>
+      <p>{tr("It works as you, and it may use only what you chose for it. Abilities chosen: {n}.", { n: count })}</p>
+      <p><span className="small muted">{tr("When it runs")}</span><br />{scheduleWords(config.schedule, tr, formatLocale())}</p>
+      <p className="muted">{tr("You can pause it at any moment, and so can an admin.")}</p>
+    </Modal>
+  );
+}
+
+function VersionModal({ agentId, version, mine, onClose }: { agentId: string; version: number; mine: boolean; onClose: () => void }): ReactNode {
+  const { ws } = useApp();
+  const v = useLoad(() => get<{ config: unknown; note: string }>(wsPath(ws, `/agents/${agentId}/versions/${version}`)), [agentId, version]);
+  const catalog = useCatalog();
+  return (
+    <Modal wide title={tr("Version {n}", { n: version })} onClose={onClose}>
+      <ErrorBox error={v.error} />
+      {v.loading ? <Loading /> : v.data && <Facts config={readConfig(v.data.config)} abilities={catalog.data || []} mine={mine} />}
+    </Modal>
+  );
+}
+
+const WORKING = ["running", "waiting", "waiting_approval"];
+
+/** One run: how it went, step by step, and what it produced. It is read again while the run is under way. */
+function RunPanel({ agentId, runId, mine, onClose }: { agentId: string; runId: string; mine: boolean; onClose: () => void }): ReactNode {
+  const { ws } = useApp();
+  const r = useLoad(() => get<any>(wsPath(ws, `/agents/${agentId}/runs/${runId}`)), [agentId, runId]);
+  useEffect(() => {
+    if (r.data && WORKING.includes(r.data.status)) {
+      const t = setTimeout(r.reload, 1500);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.data]);
+  if (r.error) return <div className="panel panel-pad"><ErrorBox error={r.error} /></div>;
+  if (!r.data) return <div className="panel panel-pad"><Loading /></div>;
+  const d = r.data;
+  const result = String(d.context?.steps?.work?.output || "");
+  const thread = (d.timeline || []).find((s: any) => s.thread_id)?.thread_id;
+  return (
+    <section className="panel panel-pad stack" aria-label={tr("Run")}>
+      <div className="spread"><h3>{tr("Run")}{" "}{fmtDateTime(d.started_at)}</h3><span className="row"><StatusTag status={d.status} />
+        <button className="btn ghost small" onClick={onClose} aria-label={tr("Close run")}><Icon name="x" /></button></span></div>
+      {d.status === "stopped" ? <div className="notice warn small">{tr("This run stopped because the agent was paused, put in the archive or deleted.")}</div>
+        : d.status === "rejected" ? <div className="notice warn small">{tr("The person who read the result rejected it, so nothing was delivered.")}</div>
+          : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
+      {d.status === "waiting_approval" && <div className="notice warn small">{tr("Waiting for approval in the")}{" "}<a href="#/inbox">{tr("Inbox")}</a>.</div>}
+      <ol className="timeline">
+        {(d.timeline || []).map((s: any) => (
+          <li key={s.id} className={`tl tl-${String(s.status).replace(" ", "-")}`}>
+            <div className="spread">
+              <strong className="small">{STEP_WORDS[s.id] ? tr(STEP_WORDS[s.id]) : s.name}</strong>
+              <span className="xs muted">{tr(RUN_STEP_WORD[s.status] || s.status)}</span>
+            </div>
+            {s.error && <div className="xs neg" dir="auto">{s.error}</div>}
+          </li>
+        ))}
+      </ol>
+      {result && (
+        <div>
+          <h4 className="small" style={{ margin: "0 0 4px" }}>{tr("What it produced")}</h4>
+          <div className="answer studio-result" dir="auto"><Markdown text={result} /></div>
+        </div>
+      )}
+      {mine && thread && <a className="small" href={`#/chat/${thread}`}>{tr("Open the conversation")}</a>}
+    </section>
+  );
+}
+
+const RUN_STEP_WORD: Record<string, string> = { done: "done", failed: "failed", running: "running", waiting: "waiting",
+  pending: "not started", skipped: "skipped", "not run": "not run" };

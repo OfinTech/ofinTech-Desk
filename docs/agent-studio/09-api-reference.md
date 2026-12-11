@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S2. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S3. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -57,20 +57,30 @@ person's own language.
   "active_version": 2,
   "pending_changes": true,
   "schedule": {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh"},
+  "next_run_at": 1797051600.0,
+  "last_run": {"id": "wfr_81c0…", "status": "done", "started_at": 1796965200.3, "finished_at": 1796965241.9},
+  "problems_count": 0,
   "created_at": 1797011421.48,
   "updated_at": 1797015000.02,
   "config": {"schema_version": 1, "name": "Overdue invoices", "…": "…"},
   "problems": [],
   "can": {"edit": true, "activate": true, "pause": true, "resume": false, "archive": true, "unarchive": false,
-          "delete": true, "duplicate": true}
+          "delete": true, "duplicate": true, "run": true}
 }
 ```
 
 The example is invented. A summary in the list has the fields down to `updated_at`. `state` is `draft`, `ready`,
 `active`, `paused` or `archived`. `pending_changes` is true when the agent is on or paused and a newer version than
-the one switched on has been saved. `config` is the newest version. `problems` is what stands between that version
-and being switched on. `can` says what this caller may do now, so an interface need not repeat the rules; the server
-decides again on every request.
+the one switched on has been saved. `next_run_at` is when the timetable next starts the agent, and is empty for an
+agent that is not switched on or has no timetable. `last_run` is the newest real run, or empty. `problems_count` is
+how many things stand between the newest version and being switched on; the list itself, `problems`, comes with one
+agent and not with the list of them. `config` is the newest version. `can` says what this caller may do now, so an
+interface need not repeat the rules; the server decides again on every request.
+
+Each problem is `{"field", "code", "message"}`, with `name` when it is about one ability or one skill. The codes are
+`unreadable`, `owner_cannot_act`, `no_work`, `no_abilities`, `unknown_ability`, `role_too_low`, `ability_off`,
+`sealed`, `not_available` and `skill_off` (`PROBLEM_CODES` in `desk_engine/studio/service.py`). The interface has a
+sentence for each in its four languages, and `tests/test_agent_studio_interface.py` fails when a code has none.
 
 ## An ability
 

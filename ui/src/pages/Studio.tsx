@@ -1,0 +1,15 @@
+// Agent Studio: a section of its own beside Workflows. An agent is the assistant with a job: what it is responsible
+// for, what it may read and do (its abilities), when it runs and who hears the result. The engine decides who may do
+// what (docs/agent-studio); these pages show what it says and ask it again on every act.
+import { type ReactNode } from "react";
+import { AgentPage } from "./studio/Agent";
+import { Builder } from "./studio/Builder";
+import { AgentList } from "./studio/List";
+
+/** `#/agents`, `#/agents/new`, `#/agents/{id}` (with `?run=` to open one run) and `#/agents/{id}/edit`. */
+export function StudioPage({ id, sub }: { id?: string; sub?: string }): ReactNode {
+  if (!id) return <AgentList />;
+  if (id === "new") return <Builder key="new" />;
+  if (sub === "edit") return <Builder key={id} id={id} />;
+  return <AgentPage key={id} id={id} />;
+}

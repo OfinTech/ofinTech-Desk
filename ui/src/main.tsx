@@ -22,6 +22,7 @@ import { AnalysisPage } from "./pages/Analysis";
 import { ClosePage } from "./pages/Close";
 import { SearchPage } from "./pages/Search";
 import { WorkflowsPage } from "./pages/Workflows";
+import { StudioPage } from "./pages/Studio";
 import { SkillsPage } from "./pages/Skills";
 import { InboxPage } from "./pages/Inbox";
 import { ConnectionsPage } from "./pages/Connections";
@@ -40,7 +41,7 @@ const NAV: [string, string, string][] = [
   ["overview", N("Overview"), "pulse"], ["finance", N("Statements"), "ledger"], ["search", N("Search"), "search"], ["chat", N("Assistant"), "chat"],
   ["dashboards", N("Dashboards"), "dash"], ["analysis", N("Financial analysis"), "trend"], ["review", N("Year in review"), "review"], ["costcentres", N("Cost centres"), "centre"], ["customers", N("Customers"), "people"], ["close", N("Month-end close"), "close"],
   ["ledger", N("General ledger"), "book"], ["oversight", N("Oversight"), "shield"], ["data", N("Data"), "data"], ["files", N("Files"), "sheet"], ["documents", N("Documents"), "docs"],
-  ["workflows", N("Workflows"), "flow"], ["memory", N("Memory"), "memory"], ["skills", N("Skills"), "skill"], ["inbox", N("Inbox"), "inbox"],
+  ["workflows", N("Workflows"), "flow"], ["agents", N("Agent Studio"), "agent"], ["memory", N("Memory"), "memory"], ["skills", N("Skills"), "skill"], ["inbox", N("Inbox"), "inbox"],
 ];
 const NAV2: [string, string, string][] = [["connections", N("Connections"), "plug"], ["settings", N("Settings"), "gear"]];
 
@@ -51,7 +52,7 @@ const VIEWS: [View, string, string][] = [["executive", N("Executive"), N("Execut
   ["finance", N("Finance"), N("Finance analysis")], ["accounting", N("Accounting"), N("Accounting operations")]];
 const VIEW_NAV: Record<View, string[]> = {
   executive: ["overview", "review", "chat", "dashboards", "inbox", "search"],
-  finance: ["overview", "finance", "analysis", "review", "costcentres", "customers", "dashboards", "chat", "search", "close", "oversight", "data", "files", "documents", "inbox"],
+  finance: ["overview", "finance", "analysis", "review", "costcentres", "customers", "dashboards", "chat", "search", "close", "oversight", "data", "files", "documents", "agents", "inbox"],
   accounting: NAV.map(([k]) => k),
 };
 function defaultView(role: Workspace["role"]): View {
@@ -394,6 +395,7 @@ function App(): ReactNode {
     case "close": page = <ClosePage id={route[1]} />; break;
     case "search": page = <SearchPage key={location.hash} />; break;
     case "workflows": page = <WorkflowsPage id={route[1]} />; break;
+    case "agents": page = <StudioPage id={route[1]} sub={route[2]} />; break;
     case "skills": page = <SkillsPage name={route[1]} />; break;
     case "inbox": page = <InboxPage />; break;
     case "connections": page = <ConnectionsPage />; break;

@@ -420,6 +420,7 @@ class Runs(unittest.TestCase):
 
     def test_a_run_keeps_the_version_it_started_with(self) -> None:
         aid = self.agent(output={"recipients": "everyone"})                   # version 1: read first, then to everyone
+        self.assertIsNone(self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}")["last_run"])
         self.h.llm.script = ["Version one's result.", "Version two's result."]
         waiting = self.h.wait_workflow(self.start(aid), {"waiting_approval"})
         self.h.api("PUT", f"/api/w/{self.ws}/agents/{aid}", json={"config": cfg(instructions="Round nothing.")})
@@ -436,11 +437,20 @@ class Runs(unittest.TestCase):
         self.assertEqual([(r["agent_version"], r["status"], r["mode"], r["trigger"]) for r in listed["runs"]],
                          [(2, "done", "real", "manual"), (1, "done", "real", "manual")])
         self.assertEqual(self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}/runs/{first['id']}")["agent_version"], 1)
+        # the agent's page and the list both say how its newest run went, and no other agent's
+        other = self.agent(name="Never ran")
+        for seen in (self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}"),
+                     next(a for a in self.h.api("GET", f"/api/w/{self.ws}/agents") if a["id"] == aid)):
+            self.assertEqual((seen["last_run"]["id"], seen["last_run"]["status"]), (second["id"], "done"))
+            self.assertGreaterEqual(seen["last_run"]["finished_at"], seen["last_run"]["started_at"])
+        self.assertEqual([a["last_run"] for a in self.h.api("GET", f"/api/w/{self.ws}/agents") if a["id"] == other], [None])
 
     def test_a_timetable_that_is_due_starts_a_run_and_a_paused_agent_has_none(self) -> None:
         aid = self.agent(schedule={"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh"})
         row = self.h.engine.db.one("SELECT * FROM workflows WHERE agent_id = ?", (aid,))
         self.assertGreater(row["next_run_at"], time.time())                   # the next weekday at eight, Riyadh time
+        for seen in (self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}"), self.h.api("GET", f"/api/w/{self.ws}/agents")[0]):
+            self.assertEqual(seen["next_run_at"], row["next_run_at"])         # and the person is told when that is
         self.h.llm.script = ["Nothing is overdue."]
         self.h.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ?", (time.time() - 5, row["id"]))
         self.h.client.portal.call(self.h.engine.workflows.tick)
@@ -456,6 +466,8 @@ class Runs(unittest.TestCase):
         self.h.client.portal.call(self.h.engine.workflows.tick)
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM workflow_runs WHERE agent_id = ?", (aid,)), 1)
         self.h.api("POST", f"/api/w/{self.ws}/agents/{aid}/run", expect=409)
+        paused = self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}")
+        self.assertEqual((paused["next_run_at"], paused["can"]["run"], paused["can"]["resume"]), (None, False, True))
         self.h.api("POST", f"/api/w/{self.ws}/agents/{aid}/resume")
         self.assertGreater(self.h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (row["id"],)), time.time())
 
@@ -568,8 +580,10 @@ class WhoMayRun(unittest.TestCase):
         made = self.call("editor", "POST", "/agents", 200, json={"config": cfg()})
         aid = made["id"]
         self.assertEqual(self.call("editor", "POST", f"/agents/{aid}/run", 409)["error"], "agent_not_active")   # a draft
-        self.call("editor", "POST", f"/agents/{aid}/activate", 200)
+        self.assertFalse(made["can"]["run"])
+        self.assertTrue(self.call("editor", "POST", f"/agents/{aid}/activate", 200)["can"]["run"])
         for who in ("second", "owner", "viewer"):
+            self.assertFalse(self.call(who, "GET", f"/agents/{aid}", 200)["can"]["run"])       # told what the server does
             self.call(who, "POST", f"/agents/{aid}/run", 403)
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM workflow_runs"), 0)
         # every member reads the catalog and the runs; an editor does not decide what agents may be given

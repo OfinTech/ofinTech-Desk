@@ -7,7 +7,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
-- **Agent Studio: agents a person sets up without code. No screen yet.** An agent is a record: a name, what it is
+- **Agent Studio: agents a person sets up without code.** A new section in the rail, beside Workflows. An agent is
+  a record: a name, what it is
   responsible for, instructions, the abilities it may use (tools of the registry, by name), the Skills it pins, a
   timetable, who is told the result and whether somebody reads it first. Routes under `/api/w/{ws}/agents` create,
   read, save, copy, restore, switch on, run, pause, resume, archive and delete one
@@ -26,6 +27,12 @@ migrations are applied automatically on start-up and are never rewritten once re
   - *Abilities.* `GET /api/w/{ws}/agent-abilities` lists what an agent may be given, each read from the tool
     itself, with a title in English, Arabic, Spanish and French. An admin can switch an ability off for every agent
     of a workspace.
+  - *The section.* A list of the workspace's agents, an agent's page (what it does in plain words, its state, its
+    runs and what each produced, every version with a way to read it and bring it back) and a builder in five steps
+    that ends with the whole agent in plain words before anything is saved. Saving never switches anything on;
+    switching on is asked for by itself and says when the agent will run and as whom. In English, Arabic, Spanish
+    and French, right to left in Arabic, and usable on a phone. `docs/agent-studio/12-user-guide.md` and
+    `13-user-guide.ar.md` are the guides.
   - Adds migrations 27 (`agents`, `agent_versions`) and 28 (an agent's runs, `agent_ability_settings`). What is
     built and what is not is in `docs/agent-studio/`.
 

@@ -818,3 +818,62 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
   border: 1px solid var(--rule); box-shadow: var(--shadow); background: var(--sunk); }
 .review-card figcaption { margin-top: var(--s2); font-size: var(--t-sm); color: var(--ink-2); }
 .review-left-out { margin: 8px 0 0; padding-inline-start: 18px; color: var(--ink-2); }
+
+/* ---- Agent Studio: the list, an agent in plain words, and the five steps of the builder ---------------------- */
+.studio-first { max-width: 720px; }
+.studio-first p { color: var(--ink-2); margin-top: var(--s2); }
+.studio-first ul { margin: 0 0 var(--s4); padding-inline-start: 18px; color: var(--ink-2); }
+.studio-first li + li { margin-top: 4px; }
+.studio-state { gap: var(--s2) var(--s3); margin-bottom: var(--s4); }
+.studio-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s4); align-items: start; margin-top: var(--s4); }
+.studio-run { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
+.studio-run[aria-pressed="true"] { background: var(--blue-wash); }
+.studio-result { max-height: 420px; overflow: auto; padding: var(--s3); background: var(--sunk); border-radius: var(--radius); }
+.to-finish { margin: 4px 0 0; padding-inline-start: 18px; }
+/* an agent in plain words: a label and what it says, one under the other on a narrow screen */
+.facts { margin: 0; }
+.facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--s1) var(--s4); padding: var(--s3) 0;
+  border-top: 1px solid var(--rule); }
+.facts > div:first-child { border-top: 0; padding-top: 0; }
+.facts > div:last-child { padding-bottom: 0; }
+.facts dt { color: var(--ink-2); font-size: var(--t-sm); font-weight: 560; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts ul, .facts ol { margin: 0; padding-inline-start: 18px; }
+.facts li + li { margin-top: 2px; }
+.facts-kind + .facts-kind { margin-top: var(--s2); }
+/* the builder: the steps beside the form, above it on a narrow screen */
+.wizard { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.wizard-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wizard-steps button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--ink-2); text-align: start; cursor: pointer; font-weight: 520; }
+.wizard-steps button:hover { background: var(--sunk); }
+.wizard-steps button[aria-current="step"] { background: var(--blue-wash); color: var(--blue-ink); font-weight: 600; }
+.wizard-steps .n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--sunk); color: var(--ink-2); font-size: var(--t-xs);
+  font-weight: 650; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; align-self: center; }
+.wizard-steps button[aria-current="step"] .n { background: var(--blue); color: var(--panel); }
+.wizard-steps .tag { margin-inline-start: auto; flex: none; white-space: nowrap; }
+.wizard h2:focus { outline: none; }
+.studio-rows { border: 0; margin-inline: 0; margin-block-end: 0; padding: 0; min-width: 0; display: grid; gap: var(--s2); }
+.studio-rows > .btn { justify-self: start; }
+.studio-rows legend { padding: 0; font-weight: 560; font-size: var(--t-sm); margin-bottom: 4px; }
+.studio-rows > p { margin: 0; }
+.studio-pick { list-style: none; margin: 0; padding: 0; }
+.studio-pick > li { padding: 7px 0; border-top: 1px solid var(--rule); }
+.studio-pick > li:first-child { border-top: 0; }
+.studio-pick input, .studio-rows > .check input { margin-top: 3px; flex: none; }
+.pick-title { font-weight: 520; }
+.pick-why { display: block; }
+.studio-when { display: grid; gap: var(--s2); padding-inline-start: 26px; }
+.studio-when .select { width: auto; }
+.studio-when p { margin: 0; }
+/* a notice with something to press beside it: the buttons go under the words when there is no room for both */
+.studio-notice { flex-wrap: wrap; }
+.studio-notice > .row { flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .studio .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .studio .page-head > .row { flex-wrap: wrap; }
+  .studio-cols, .wizard { grid-template-columns: 1fr; }
+  .wizard-steps { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
+  .wizard-steps button span:not(.n):not(.tag) { white-space: nowrap; }
+}
+@media (max-width: 640px) { .facts > div { grid-template-columns: 1fr; } }
