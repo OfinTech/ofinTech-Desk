@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step S5: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step S6: where a figure
 comes from, what it was held against, what that comparison found, and what is not enforced. It says what the code
 does. It is not an audit and claims no standard.
 
@@ -21,9 +21,11 @@ Two things follow, and they are different in kind.
   the check every answer of the assistant already gets (`agent/figures.py`), and an agent's result gets it too:
   each figure of the result is traced to an ability's answer, to a sum of such figures worked out again, or to
   nothing, and one traced to nothing is named. The trace is kept with the run's conversation, which the run's
-  panel links to (`test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation`). **The panel itself
-  does not show it yet, and a result with such a figure is delivered all the same.** A test here uses a scripted
-  model, so it shows what the model was told and how its answer is marked, never what a real model would write.
+  panel links to (`test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation`). **A run's panel does
+  not show it yet, and a result with such a figure is delivered all the same.** A test's report does show it: how
+  many figures the result holds, and each one found in nothing its abilities answered
+  (`test_what_a_test_reports`). A test here uses a scripted model, so it shows what the model was told and how its
+  answer is marked, never what a real model would write.
 
 ## What the answers were held against
 
@@ -92,6 +94,59 @@ way today is only this:
   the test that shows what a person gets by ticking the ability groups by currency
   (`test_by_currency_and_by_due_date_when_a_person_adds_the_dataset_ability`).
 
+## What a test run reports, and what it does not
+
+A test's report (`studio/trial.py`, `report`) is put together from what was kept of the test. Each figure in it
+was counted or was computed by the engine; none is an estimate.
+
+| The report says | Where it comes from |
+|---|---|
+| The rows the agent could read, dataset by dataset; of those, the rows dated in the period; the rows left out as later; the rows that carry no date | Counted when the copy is made, by one query over each dataset. `test_a_copy_holds_nothing_dated_after_the_day` counts the same from the files and compares |
+| What the agent called, in order, and how each call went | The test's own conversation |
+| What would have waited for approval, and what a real run does at once | The calls to abilities that stood in, by what each is in a real run |
+| The figures of the result, and those found in nothing its abilities answered | The same trace every answer of the assistant gets |
+| The model's calls and tokens, and the time taken | Counted by the engine |
+| What it cost | The tokens at the rate the workspace entered for that model (`pricing.py`). With no rate entered it says the cost is not stated, never zero |
+| How firm a figure is | Below |
+
+It gives no accuracy, no saving and no time estimate, because none was measured. It ends with what a test cannot
+tell its reader, as fixed sentences: that it is one run of a model; that the sample company is invented; that a
+copy of the workspace's data is the data as it stands today less the later rows, and not the data as it stood on
+that day; that earlier rows are kept; what a test does not read; that memory is not touched; that nothing was
+delivered.
+
+### A day in the past
+
+A test of the workspace's own data stands on its last day. Nothing dated after it is in the copy: a general ledger
+is cut on its posting date, which is the date the engine itself reads, and any other dataset on the earliest date
+a row carries, so that an invoice issued before the day and due after it is kept and one issued after it is not
+(`test_data_dated_after_the_day_is_not_read`). Two things about this are stated in every report and are not
+hidden by it. A row is judged by its dates as they are written now, so a payment date typed into an old row since
+then is read. And rows before the first day are kept, because a balance on a day is made of everything before it;
+the first day reaches the agent as the period it is asked to look at.
+
+### How firm a figure is
+
+Where the engine already knows that it chose between two readings with nothing to go on, a test works the same
+figures out under the other reading and shows both. There is one such place today: a bank statement added to a
+month-end close whose dates are written as numbers that all read both ways (`04/11/2026`), in a workspace whose
+country does not settle the order. The engine reads them day first and records that it assumed so
+(`close/statement.py`, `by: "assumed"`).
+
+From S6 each such line also keeps the date it would have had read the other way, and
+`Close.other_reading` works the month's bank reconciliation out twice from the ledger as it is: the statement lines
+that fall in the month, how many match the ledger, what is on the statement only, what is in the ledger only, and
+the unexplained difference. A test whose agent read a close reports both columns
+(`test_a_reading_the_engine_had_to_assume_is_worked_out_the_other_way_too`: read day first, 14 of 14 lines are
+November's and match; read month first, none is November's). It is looked for only when the agent read a close,
+and it says nothing when the order rested on a date in the file or on the workspace's country
+(`test_a_statement_whose_dates_show_their_order_rests_on_nothing_assumed`). A statement that was added before the
+other reading was kept has the count of such dates and not the dates: the report says the difference cannot be
+worked out and that the statement can be added again, and gives no figure.
+
+The importer makes the same kind of choice when it reads a dataset's dates and does not record that it did; that
+is not covered, and is listed in `20-implementation-progress.md`.
+
 ## What is compared, and how exactly
 
 - Amounts are compared to the cent, with no tolerance. The engine rounds to two decimals where it reports; the
@@ -106,7 +161,9 @@ way today is only this:
 
 - That a real model follows a template's instructions. Every run in the tests is a script.
 - That a figure in a delivered result is one an ability gave. A figure that came from nowhere is marked in the
-  run's conversation; nothing stops the result, and the run's panel does not say so.
+  run's conversation and named in a test's report; nothing stops the result of a run, and a run's panel does not
+  say so.
+- That a test on a day in the past is what a run on that day would have been. It reads today's data cut by date.
 - Anything about a company's real books. The comparison is with books written for the purpose, in one currency,
   with one bank account, no sales tax, no fixed assets and no loans.
 - Ageing from a due date. The ageing report counts from the document's date and says so; the due-date figure in the

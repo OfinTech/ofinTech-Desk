@@ -32,6 +32,9 @@ translates from.
 | `POST agents/{id}/run` | editor | owner; the agent is switched on | | `{"run_id"}` |
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=` |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
+| `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
+| `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests"}`: the tests that are kept, newest first, each with what it was tried on and how it ended |
+| `GET agents/{id}/tests/{run}` | viewer | owner or admin | | A test's report (below). `?lang=` for the titles of the abilities |
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
@@ -121,6 +124,29 @@ language asked for. `asks_first` are abilities that create, change or send, whic
 `accounts_receivable`, `duplicate_payments`, `cash_flow`, `expense_review` and `month_end_close`; an id that is not
 one of them answers `404`.
 
+## A test's report
+
+`GET agents/{id}/tests/{run}` answers while the test is under way (`status` is `running` or `waiting`) and after it
+has ended (`done`, `failed`, `stopped`). A run is not served here and a test is not served as a run.
+
+| Field | Meaning |
+|---|---|
+| `id`, `status`, `agent_version`, `started_at`, `finished_at`, `error` | The test |
+| `data` | What it was tried on: `kind` (`sample` or `workspace`), `company` (the sample's name), `from`, `to`, `today` (the day the agent was told it is), `closes` (month-end closes copied) and `datasets` |
+| `data.datasets[]` | `name`; `rows` in the workspace; `kept` in the copy; `later`, left out as dated after `to`; `undated`, kept with no date; `in_period`, dated from `from` to `to`; `by`: `posting_date`, `earliest_date` or `no_date`; `first` and `last` date |
+| `result` | What the agent wrote, or null |
+| `calls[]` | Each call in order: `name`, `title`, `status` (`ok`, `error`, `refused`), `ran` (`copy` or `stand_in`), `kind` (what the ability is in a real run), `arguments`, `what` (the action in words, for an ability that has them), `error`, `ms` |
+| `held`, `at_once`, `not_read`, `refused`, `errors` | The calls again, sorted: what a real run would have held for approval; what it does at once; what a test does not read; what was asked for and is not one of the agent's abilities; what failed |
+| `unused` | Abilities the test was given and did not call |
+| `left_out[]` | Abilities on the agent's list that the test was not given, each with `reason`: `unknown_ability`, `role_too_low`, `ability_off`, `sealed`, `nothing_in_copy` |
+| `not_today` | Abilities the test was given that a real run could not use today, because a connection or their data is missing |
+| `figures` | `in_result`: how many figures the result holds; `not_traced`: those found in nothing its abilities answered. Null while there is no result |
+| `firmness` | A list, empty when nothing the agent read rests on a reading the engine had to assume; null when it was not worked out (the test did not end well). Each entry: `what` (`statement_date_order`), `month`, `read_as`, `other`, `dates_either_way`, `measured`, and `as_read` and `other_reading`, each with `statement_lines`, `matched`, `statement_only`, `statement_only_total`, `ledger_only`, `ledger_only_total`, `difference` |
+| `cost` | `model`, `model_calls`, `tokens`, and `money`: `{amount, currency}` at the rate the workspace entered for the model, or null when it entered none |
+| `limits[]` | What this test cannot tell its reader, as codes: `one_run`, `invented`, `as_it_is_now`, `earlier_rows_kept`, `not_copied`, `no_memory`, `not_delivered` |
+
+An agent's `can` has two more entries: `test` (the caller may start one) and `tests` (the caller may read them).
+
 ## An ability
 
 ```json
@@ -162,7 +188,12 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
 | 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
 | 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
-| 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems |
+| 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems. Also a test of an agent with nothing to do or nothing to do it with |
+| 409 | `test_running` | A test of this agent is still under way |
+| 409 | `tests_busy` | Four tests are under way on this Desk |
+| 422 | `test_period` | The days asked for are not the last 7, 30 or 90, or a first and a last day that is not after today |
+| 422 | `test_too_large` | The workspace's datasets hold more than 2,000,000 rows up to the last day |
+| 422 | `no_sample` | This build does not carry the sample company |
 | 422 | `agent_unreadable` | The stored version cannot be read by this version of the Desk |
 | 422 | `agent_not_compilable` | The workflow engine's validator refused what the version compiles to |
 

@@ -141,6 +141,8 @@ with a button to start again from what is saved. Nothing of an agent's words is 
   the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
   admins, and to the people the result was delivered to. The conversation in which the agent did the work is a
   private conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
+- **Tests**: shown to the owner and to admins. Each test with what it was tried on and how it ended; opening one
+  shows its report (below).
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
 
 What you can do there:
@@ -148,6 +150,7 @@ What you can do there:
 | Action | Who | What happens |
 |---|---|---|
 | **Switch on** | The owner | The newest version is checked against the workspace as it is now and put to work. The page asks first, saying when it will run and that it works as you |
+| **Test** | The owner, unless the agent is in the archive | The newest version is tried once, switched on or not. Nothing is sent, created or changed |
 | **Run now** | The owner, while the agent is on | A run starts at once, whatever the timetable says |
 | **Pause** | The owner or an admin | Nothing starts the agent any more, and a run that is under way stops at its next step |
 | **Resume** | The owner | The version that was on is checked again and goes back to work |
@@ -155,7 +158,51 @@ What you can do there:
 | **Read** / **Restore** a version | Everybody reads; the owner restores | Restoring saves the earlier version again as the newest one. Nothing is lost |
 | **Make a copy** | Anybody with the editor role | A new draft that is yours, with none of the original's history and nothing switched on |
 | **Put in the archive** / **Take out of the archive** | The owner or an admin; the owner takes it out | In the archive an agent cannot run or be changed. It comes out as a draft |
-| **Delete** | The owner or an admin | The agent and its versions are removed. Its runs and what the audit log says about it are kept |
+| **Delete** | The owner or an admin | The agent and its versions are removed, and its tests with them. Its runs and what the audit log says about it are kept |
+
+## Testing an agent
+
+**Test** tries the newest version you saved, once, without doing anything for real. You do not have to switch the
+agent on first, and testing does not switch it on. You choose what to try it on:
+
+- **The sample company.** An invented company with fourteen months of books, which comes with the Desk. Your own
+  data is not read, so this works on the first day.
+- **This workspace's own data.** A copy of your datasets is made for the test and deleted when it ends. Choose the
+  last 7, 30 or 90 days, or a first and a last day. The copy holds nothing dated after the last day, and the agent
+  is told that the last day is today. Rows before the first day stay in the copy, because a balance on a day is
+  made of everything before it; the first day tells the agent which period to look at.
+
+What a test does with each thing the agent may do:
+
+| The ability | In a test |
+|---|---|
+| Reads the ledger or a dataset, works a figure out from them, or reads the month-end close | Runs, over the copy |
+| Prepares the month-end close | Runs, on the copy only. Nothing appears in your workspace |
+| Sends or changes something (an e-mail, a message to a colleague, a file) | Does nothing. The report lists it under what would wait for approval |
+| Creates something else (a dashboard, a workbook, a sync) | Does nothing. The report lists it under what a real run does at once |
+| Reads documents, files, e-mail, contacts, cost centres, forecasts or a connected system | Is not read. The report says so |
+
+The step in which a person reads the result first, and the delivery, are not part of a test: nobody is asked and
+nobody is notified. What the assistant remembers is neither read nor changed.
+
+The report says, in this order: what it was tried on, with the rows it could read in each dataset, how many of
+them fall in the period, how many were left out as later and how many carry no date; what the agent produced, and
+any figure in it that none of its abilities answered; what it called, in order; what would wait for approval and
+what a real run does at once; what it did not try and why; how firm the figures are; what it used (calls to the
+model, tokens, time, and the cost if a rate is entered for the model under Settings); and what the test cannot
+tell you.
+
+**How firm the figures are** has something to say in one case today. If the agent read a month-end close whose
+bank statement writes its dates as numbers that all read both ways (04/11/2026) and nothing in the file says
+which, the Desk read them day first. The report shows the bank reconciliation as it was read and as it would be
+read month first, side by side. For a statement added before this version, it says the difference cannot be
+worked out until the statement is added again.
+
+What a test cannot tell you is written at the end of every report. The two that matter most: it is one run, and a
+model may word its result differently the next time; and a copy of your data up to a past day is your data as it
+stands today less the later rows, not your data as it stood on that day.
+
+The newest twenty tests of an agent are kept. One test of an agent runs at a time.
 
 ## Changing an agent that is switched on
 
@@ -172,7 +219,10 @@ engine on every step and not by the screens; `05-permissions-and-governance.md` 
 ## Limits today
 
 - An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
-  already repeats comes with later steps, and so do the test run and teams of agents.
+  already repeats comes with later steps, and so do teams of agents.
+- A test cannot be stopped once it has started; it ends by itself. A workspace whose datasets hold more than two
+  million rows up to the last day cannot be copied for a test; the sample company can still be used.
+- A test's own messages (why it failed, for example) and the words of each action it lists are in English.
 - A template is part of the Desk. There is no catalog to add templates from and no file to import one from yet.
 - The engine's own messages (for example why a field was refused) are in English in every language of the
   interface. What the Studio's own pages say is in English, Arabic, Spanish and French.

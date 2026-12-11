@@ -9,12 +9,13 @@ import { tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, StatusTag, go, query, useAction, useLoad } from "../../components/ui";
 import { STEP_WORDS, readConfig, scheduleWords, type Ability, type Agent, type AgentConfig } from "../../lib/studio";
 import { Facts, Problems, StateTag, filled, translated, useCatalog } from "./parts";
+import { TestStart, Tests } from "./Test";
 
 type RunRow = { id: string; status: string; mode: string; agent_version: number; trigger: string | null; error: string | null;
   started_at: number; finished_at: number | null };
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
   created_at: number; activated_at: number | null; current: boolean; active: boolean };
-type Ask = "on" | "archive" | "delete" | null;
+type Ask = "on" | "archive" | "delete" | "test" | null;
 
 export function AgentPage({ id }: { id: string }): ReactNode {
   const { ws, session } = useApp();
@@ -24,6 +25,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const [versions, setVersions] = useState<VersionRow[]>([]);
   const [olderVersions, setOlderVersions] = useState<number | null>(null);
   const [runId, setRunId] = useState<string | null>(query().get("run"));
+  const [testId, setTestId] = useState<string | null>(query().get("test"));
+  const [tested, setTested] = useState(0);                        // counts the tests started here, so their list is read again
   const [ask, setAsk] = useState<Ask>(null);
   const [seen, setSeen] = useState<number | null>(null);          // an earlier version being read
   const [restore, setRestore] = useState<number | null>(null);    // an earlier version about to be restored
@@ -103,6 +106,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
     <div className="page studio">
       <Crumbs name={a.name} />
       <PageHead title={a.name} sub={a.description ? <bdi>{a.description}</bdi> : undefined} actions={<>
+        {a.can.test && <button className="btn" disabled={busy} onClick={() => setAsk("test")}>{tr("Test")}</button>}
         {a.can.run && <button className="btn" disabled={busy} onClick={runNow}><Icon name="play" />{tr("Run now")}</button>}
         {a.can.pause && <button className="btn" disabled={busy} onClick={() => act("pause", tr("Paused"))}>{tr("Pause")}</button>}
         {a.can.resume && <button className="btn primary" disabled={busy} onClick={() => act("resume", tr("Switched on again"))}>{tr("Resume")}</button>}
@@ -178,6 +182,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
           {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} onClose={() => setRunId(null)} />}
         </div>
       </div>
+      {a.can.tests && <Tests agent={a} open={testId} onOpen={setTestId} stamp={tested} />}
 
       {(a.can.duplicate || a.can.archive || a.can.unarchive || a.can.delete) && (
         <div className="section row wrap">
@@ -190,6 +195,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
 
       {ask === "on" && <SwitchOn agent={a} config={config} count={config.abilities.length} onClose={() => setAsk(null)}
         onYes={async () => { setAsk(null); await act("activate", tr("Switched on")); }} />}
+      {ask === "test" && <TestStart agent={a} onClose={() => setAsk(null)}
+        onStarted={(started) => { setAsk(null); setTestId(started); setTested((n) => n + 1); }} />}
       {ask === "archive" && <Confirm yes="Put in the archive" onClose={() => setAsk(null)}
         text={tr("Put this agent in the archive? It stops running, and a run that is under way stops at its next step. Its owner can take it out again.")}
         onYes={() => { void act("archive", tr("In the archive")); }} />}

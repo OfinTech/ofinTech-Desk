@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from ..agent.tools import ToolContext
-from ..conversations import PRIVATE, WORKSPACE
+from ..conversations import PRIVATE, TEST as TEST_CONVERSATION, WORKSPACE
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Invalid, NotFound
 from .cron import Cron
@@ -325,8 +325,9 @@ class Workflows:
     def start(self, workspace: dict[str, Any], wf: dict[str, Any], trigger: dict[str, Any], started_by: str, *,
               mode: str = "real") -> str:
         # a run of a Studio agent starts from the version that is switched on and keeps its own copy of the steps;
-        # the Studio refuses here when the agent is not switched on (see desk_engine.studio)
-        agent = self.engine.studio.run_header(workspace, wf["agent_id"], mode) if wf.get("agent_id") else None
+        # the Studio refuses here when the agent is not switched on (see desk_engine.studio). A test starts from
+        # the newest version saved and has one step: the agent's own.
+        agent = self.engine.studio.run_header(workspace, wf["agent_id"], mode, trigger) if wf.get("agent_id") else None
         definition = agent["definition"] if agent else wf.get("definition")
         if isinstance(definition, dict):
             require_complete(WorkflowDef.model_validate(definition), "run")
@@ -334,6 +335,8 @@ class Workflows:
         context = {"trigger": trigger, "steps": {}, "workspace": {"name": workspace["name"],
                                                                   "currency": workspace.get("base_currency")},
                    "today": datetime.now(UTC).date().isoformat(), "workflow": {"name": wf["name"]}}
+        if agent and agent.get("today"):
+            context["today"] = agent["today"]          # a test stands on the day its data ends
         values = {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"], "trigger": dumps(trigger),
                   "status": "running", "step_index": 0, "context": dumps(context), "log": "[]",
                   "started_by": started_by, "started_at": now()}
@@ -341,9 +344,14 @@ class Workflows:
             values |= {"agent_id": agent["agent_id"], "agent_version": agent["agent_version"], "mode": agent["mode"],
                        "definition": dumps(agent["definition"])}
             self.engine.db.insert("workflow_runs", values)
-            self.engine.audit(workspace["id"], started_by, "agent.run", agent["agent_id"], {
-                "run_id": run_id, "trigger": trigger.get("type"), "version": agent["agent_version"],
-                "mode": agent["mode"]}, resource_type="agent")
+            # a test is not a run of record: it is written down under a name of its own, so that nobody counting
+            # an agent's runs counts its tests
+            self.engine.audit(workspace["id"], started_by, "agent.test" if agent["mode"] == "test" else "agent.run",
+                              agent["agent_id"], {"run_id": run_id, "trigger": trigger.get("type"),
+                                                  "version": agent["agent_version"], "mode": agent["mode"]}
+                              | ({"data": (trigger.get("test") or {}).get("kind"),
+                                  "to": (trigger.get("test") or {}).get("to")} if agent["mode"] == "test" else {}),
+                              resource_type="agent")
         else:
             self.engine.db.insert("workflow_runs", values)
             self.engine.audit(workspace["id"], started_by, "workflow.run", wf["id"], {"run_id": run_id,
@@ -360,6 +368,8 @@ class Workflows:
     async def _tools(self, run: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         """The tools a step of this run may call: what its person may use, and for a run of an agent only the
         abilities of its version."""
+        if run.get("mode") == "test":
+            return {}           # a test has no step that calls a tool outright; were one ever stored, it gets nothing
         tools = await self.engine.tools.for_context(ctx)
         if run.get("agent_id"):
             tools = self.engine.studio.scope_for(run).apply(tools)
@@ -401,14 +411,18 @@ class Workflows:
                                (status, error, now(), run["id"]))
         wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
         agent_id = run.get("agent_id")
+        test = bool(agent_id) and run.get("mode") == "test"
+        if test:
+            self.engine.studio.test_ended(run)      # the copy it read is thrown away, however the test ended
         if agent_id:
-            self.engine.audit(run["workspace_id"], run.get("started_by"), f"agent.run.{status}", agent_id,
+            self.engine.audit(run["workspace_id"], run.get("started_by"),
+                              f"agent.test.{status}" if test else f"agent.run.{status}", agent_id,
                               {"run_id": run["id"], "version": run.get("agent_version"), "mode": run.get("mode"),
                                "error": error}, resource_type="agent")
         else:
             self.engine.audit(run["workspace_id"], run.get("started_by"), f"workflow.run.{status}", run["workflow_id"],
                               {"run_id": run["id"], "name": wf["name"] if wf else None, "error": error})
-        if wf and status in {"failed"}:
+        if wf and status in {"failed"} and not test:     # a test's owner is looking at it: nothing is sent about it
             if agent_id:
                 self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
                                    f"Agent '{wf['name']}' failed: {error}", f"/agents/{agent_id}?run={run['id']}")
@@ -472,14 +486,22 @@ class Workflows:
                     return
             step = definition.steps[index]
             jump: int | None = None
+            test = bool(run.get("agent_id")) and run.get("mode") == "test"
+            if test and step.type != "agent":
+                # A test is made with the agent's own step and no other. Steps that ask for an approval, notify
+                # people, write a file or call a tool are never part of one; if its stored steps ever held one,
+                # the test stops here rather than do it.
+                raise Invalid("A test run does the agent's own step and nothing else.", code="test_step")
             if step.type == "agent":
                 thread_id = new_id("t_")
                 ts = now()
                 engine.db.insert("threads", {"id": thread_id, "workspace_id": workspace["id"],
                                              "title": f"{wf['name']} · {step.name}"[:120], "created_by": owner,
                                              # a workflow's conversation is the workspace's; an agent's holds what
-                                             # was read with its owner's rights and is that person's alone
-                                             "visibility": PRIVATE if run.get("agent_id") else WORKSPACE,
+                                             # was read with its owner's rights and is that person's alone; a
+                                             # test's is closed to the assistant's pages (desk_engine.conversations)
+                                             "visibility": TEST_CONVERSATION if test else
+                                             PRIVATE if run.get("agent_id") else WORKSPACE,
                                              "provider_id": step.provider_id,
                                              "model": step.model, "skills": dumps(step.skills),
                                              "channel": dumps({"type": "workflow", "run_id": run_id}),
@@ -491,8 +513,8 @@ class Workflows:
                 # stored state, where it holds across an approval's pause and across a restart
                 scope = {"agent_scope": engine.studio.scope_for(run).to_state()} if run.get("agent_id") else None
                 engine.agent.start_turn(workspace, owner, thread_id, str(render(step.prompt, context)),
-                                        parent={"type": "workflow_run", "id": run_id, "step": index}, source="workflow",
-                                        state_extra=scope)
+                                        parent={"type": "workflow_run", "id": run_id, "step": index},
+                                        source="agent_test" if test else "workflow", state_extra=scope)
                 return
             if step.type == "approval":
                 approval_id = engine.approvals.request(workspace_id=workspace["id"], source="workflow", source_id=run_id,
@@ -606,6 +628,10 @@ class Workflows:
             index = jump if jump is not None else index + 1
             engine.db.execute("UPDATE workflow_runs SET step_index = ?, context = ? WHERE id = ?",
                               (index, dumps(context), run_id))
+        if run.get("agent_id") and run.get("mode") == "test":
+            # what only the copy can tell (how firm the figures are) is worked out before the copy is thrown away
+            context["test"] = await engine.studio.test_closing(run)
+            engine.db.execute("UPDATE workflow_runs SET context = ? WHERE id = ?", (dumps(context), run_id))
         self._finish(run, "done")
 
     def _loop_edge(self, run: dict[str, Any], definition: "WorkflowDef", context: dict[str, Any],

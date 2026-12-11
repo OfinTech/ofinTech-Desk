@@ -149,6 +149,7 @@ def main() -> int:
                 from_a_sentence(pg, base, out, ws)
                 in_arabic(pg, base, out, ws)
                 from_a_template(pg, base, out, ws)
+                a_test(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -601,6 +602,106 @@ def from_a_template(pg: Page, base: str, out: Path, ws: str) -> None:
     shot(pg, out / "anomalies-entered-and-paid-twice.png")
     pg.locator(".exec-list li", has_text="Marble Estates Synthetic").locator("a").click()
     pg.wait_for_selector("h1:text-is('Journal entry A-PAY-2611-001')")
+
+
+def whole(pg: Page, part: Any, path: Path) -> None:
+    """A picture of one part of the page from its first line to its last, however far it runs past the window."""
+    size = pg.viewport_size or {"width": 1360, "height": 900}
+    pg.set_viewport_size({"width": size["width"], "height": 3200})
+    part.screenshot(path=str(path))
+    pg.set_viewport_size(size)
+
+
+def a_test(pg: Page, base: str, out: Path, ws: str) -> None:
+    """The owner tries an agent without anything being done for real: on the sample company, then on a copy of the
+    workspace's own data up to a day in the past. The report says what was read, what was left out as later, and
+    what a test cannot tell; in Arabic it reads the same way round."""
+    agent = next(a for a in api(base, "GET", f"/api/w/{ws}/agents") if a["name"] == "Cash watch for the board")
+    runs = f"/api/w/{ws}/agents/{agent['id']}/runs"
+    runs_before = [r["id"] for r in api(base, "GET", runs)["runs"]]
+    pg.goto(f"{base}/#/agents/{agent['id']}")
+    pg.wait_for_selector("h1:text-is('Cash watch for the board')")
+    pg.wait_for_selector("h2:text-is('Tests')")
+    pg.wait_for_selector("text=No tests yet.")
+    pg.get_by_role("button", name="Test", exact=True).click()
+    modal = pg.locator(".modal")
+    asked = modal.inner_text()
+    for said in ("A test runs version 1, the newest one saved, once. It sends nothing, creates nothing and changes nothing, and "
+                 "nobody is notified.", "An invented company with fourteen months of books. Your own data is not read.",
+                 "This workspace's own data"):
+        assert said in asked, f"the question before a test does not say {said!r}:\n{asked}"
+    assert modal.get_by_label("The sample company").is_checked()
+    shot(pg, out / "studio-test-start.png", full=False)
+    started = time.perf_counter()
+    modal.get_by_role("button", name="Start the test").click()
+    report = pg.locator("section[aria-label='Test report']")
+    report.locator(".tag.green:text-is('done')").wait_for(timeout=60000)
+    TIMINGS["a test on the sample company with a scripted model, from starting it to its report"] = (time.perf_counter() - started) * 1000
+    pg.wait_for_selector("text=What this test cannot tell you")
+    read = report.inner_text()
+    for said in ("The sample company “Alpha Trading (synthetic)”, which is invented. The agent was told that today is",
+                 "Alpha Trading (synthetic) · General ledger", "2,038", "Alpha Trading (synthetic) · Bank statement",
+                 "burn 25,926.23 a month, cash 171,482.49", "Each was found in what its abilities answered.",
+                 "Read how long the cash lasts", "Read from the copy", "Given to the agent and not used:",
+                 "Nothing the agent read rests on a reading the Desk had to assume.",
+                 "No rate is entered for this model, so what the test cost is not stated.",
+                 "The sample company is invented. Its figures say nothing about your own books.",
+                 "Nothing was delivered and nobody was notified."):
+        assert said in read, f"the report of a test does not say {said!r}:\n{read}"
+    assert "Left out as later" not in read, read                              # the sample company has no later rows to speak of
+    # a test is not a run: the runs beside it are what they were, and the list of tests has this one
+    assert [r["id"] for r in api(base, "GET", runs)["runs"]] == runs_before
+    pg.wait_for_selector(".studio-run:has-text('on the sample company') .tag.green:text-is('done')")
+    no_sideways_scroll(pg, "the report of a test")
+    every_control_is_named(pg, "the report of a test")
+    shot(pg, out / "studio-test-report.png")
+    whole(pg, report, out / "studio-test-report-panel.png")
+
+    # the workspace's own data, up to a day in the past: what is dated later is not in the copy, and the page says how much
+    pg.get_by_role("button", name="Test", exact=True).click()
+    modal.get_by_label("This workspace's own data").check()
+    modal.get_by_label("Period", exact=True).select_option("range")
+    assert modal.get_by_role("button", name="Start the test").is_disabled()   # a first and a last day are needed
+    modal.get_by_label("First day", exact=True).fill("2026-10-01")
+    modal.get_by_label("Last day", exact=True).fill("2026-10-31")
+    shot(pg, out / "studio-test-own-data.png", full=False)
+    modal.get_by_role("button", name="Start the test").click()
+    pg.wait_for_selector("section[aria-label='Test report'] >> text=A copy of this workspace's datasets with nothing dated after")
+    report.locator(".tag.green:text-is('done')").wait_for(timeout=60000)
+    pg.wait_for_selector("text=What this test cannot tell you")
+    read = report.inner_text()
+    for said in ("cut on the posting date", "1,880", "158", "Cash runway at the end of 2026-10",
+                 "The copy is your data as it stands today, less every row dated after the last day.",
+                 "Rows dated before the first day are kept"):
+        assert said in read, f"the report of a test on the workspace's own data does not say {said!r}:\n{read}"
+    assert "2026-11" not in report.locator(".studio-result").inner_text(), read    # November is in the workspace, not in the copy
+    no_sideways_scroll(pg, "the report of a test on the workspace's own data")
+    shot(pg, out / "studio-test-own-data-report.png")
+    whole(pg, report, out / "studio-test-own-data-report-panel.png")
+    tests = api(base, "GET", f"/api/w/{ws}/agents/{agent['id']}/tests")["tests"]
+    assert [t["data"]["kind"] for t in tests] == ["workspace", "sample"], tests
+
+    # the same report in Arabic: the frame is the reader's, the figures stay as they are
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{agent['id']}?test={tests[0]['id']}")
+    arabic = pg.locator(f"section[aria-label={q(table['Test report'])}]")
+    arabic.wait_for()
+    pg.wait_for_selector(f"text={table['What this test cannot tell you']}")
+    read = arabic.inner_text()
+    for said in (table["What it was tried on"], table["Left out as later"], table["cut on the posting date"], "1,880", "158",
+                 table["How firm the figures are"], table["What the assistant remembers is neither read nor changed by a test."]):
+        assert said in read, f"the report of a test in Arabic does not say {said!r}:\n{read}"
+    for english in ("What it was tried on", "Left out as later", "What this test cannot tell you", "Read from the copy"):
+        assert english not in read, f"English left in the Arabic report: {english!r}"
+    no_sideways_scroll(pg, "the report of a test in Arabic")
+    shot(pg, out / "studio-ar-test-report.png")
+    whole(pg, arabic, out / "studio-ar-test-report-panel.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
 
 
 if __name__ == "__main__":

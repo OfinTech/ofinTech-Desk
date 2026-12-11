@@ -829,6 +829,15 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-run { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
 .studio-run[aria-pressed="true"] { background: var(--blue-wash); }
 .studio-result { max-height: 420px; overflow: auto; padding: var(--s3); background: var(--sunk); border-radius: var(--radius); }
+.studio-part { margin: 0 0 4px; font-weight: 600; }
+.studio-calls { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
+.studio-calls .spread { align-items: baseline; gap: var(--s3); }
+.studio-plain { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.studio-tests { display: grid; gap: var(--s4); margin-top: var(--s4); }
+.studio-test .ledger { width: 100%; }
+.studio-test .ledger td:first-child { min-width: 180px; }
+.studio-test-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s5); align-items: start; }
+.studio-wide { overflow-x: auto; }
 .to-finish { margin: 4px 0 0; padding-inline-start: 18px; }
 /* an agent in plain words: a label and what it says, one under the other on a narrow screen */
 .facts { margin: 0; }
@@ -881,7 +890,7 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 @media (max-width: 900px) {
   .studio .page-head { flex-wrap: wrap; align-items: flex-start; }
   .studio .page-head > .row { flex-wrap: wrap; }
-  .studio-cols, .wizard { grid-template-columns: 1fr; }
+  .studio-cols, .wizard, .studio-test-cols { grid-template-columns: 1fr; }
   .wizard-steps { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
   .wizard-steps button span:not(.n):not(.tag) { white-space: nowrap; }
 }

@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S5 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S6 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
@@ -15,7 +15,9 @@ abilities of its version. S3 added the section itself: the rail entry, the list,
 five steps, in English, Arabic, Spanish and French. S4 added a draft proposed from one sentence, which the person
 reads in the same builder before saving anything. S5 added five templates a new agent can start from, and two
 invented companies whose books the templates' abilities are held against, with the answers worked out apart from
-the engine.
+the engine. S6 added the test run: an agent's owner tries the newest version on the sample company or on a copy of
+the workspace's own data up to a day, nothing is sent, created or changed, and the report says what was read, what
+would have waited for approval and what the test cannot tell.
 
 ## The steps
 
@@ -31,7 +33,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | S3 | The section: the rail entry, My agents, an agent's page (what it does in plain words, its state, switching on, pausing, its runs, its versions), first-visit and empty states, the builder in five steps. In four languages, right to left in Arabic, and on a phone | Implemented | `ui/src/lib/studio.ts`, `ui/src/pages/Studio.tsx`, `ui/src/pages/studio/` (`List.tsx`, `Agent.tsx`, `Builder.tsx`, `parts.tsx`), `ui/src/main.tsx`, `ui/src/components/ui.tsx`, `ui/src/styles.css`, `ui/src/i18n/`, `ui/src/pages/Inbox.tsx`, `ui/src/pages/Oversight.tsx`, `ui/test/studio.test.mjs`, `e2e/agent_studio.py`, `e2e/ui_smoke.py`, `.github/workflows/build.yml`, `engine/desk_engine/studio/service.py`, `engine/tests/test_agent_studio_interface.py`, `12-user-guide.md`, `13-user-guide.ar.md`, `09-api-reference.md` | `e2e/agent_studio.py` (create in English, run, edit, switch a new version on, pause, resume, read and restore a version, copy, archive, delete; create in Arabic and pause; a phone; every control named; nothing wider than the window), `ui/test/studio.test.mjs` (14 tests), `tests/test_agent_studio_interface.py` (6 tests) | 4, 25 | See the S3 runs below. The interface repeats the engine's limits, codes and lists so that a page can show them; a test holds the two together. The engine's own refusals of a field are in English in every language. A page is checked on one phone width (390 px). The bundle grew by 128,450 bytes |
 | S4 | An agent from a sentence: a draft proposed by the workspace's model or, without one, by plain rules; the questions the draft leaves open, each with the step that answers it; nothing saved and nothing switched on by a proposal. Also: what a run produced is read by its owner, admins and the people it was delivered to | Implemented | `engine/desk_engine/studio/propose.py`, `engine/desk_engine/routes/studio.py`, `engine/desk_engine/studio/service.py`, `engine/desk_engine/routes/workflows.py`, `ui/src/pages/studio/Builder.tsx`, `ui/src/pages/studio/Agent.tsx`, `ui/src/lib/studio.ts`, `ui/src/i18n/`, `e2e/agent_studio.py`, `e2e/fake_llm.py`, `07-agent-configuration-schema.md`, `08-workflow-engine.md`, `09-api-reference.md`, `04-security-threat-model.md`, both user guides | `tests/test_agent_studio_propose.py` (20 tests): a sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored; injection in the sentence changes nothing outside the draft. `test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`. The browser journey proposes from a sentence, reads the questions, changes the draft and saves it | 4, 7 | See the S4 runs below. The summary a person reads is written by code from the draft, never by the model. The plain rules are deliberately timid: they suggest an ability only on two distinctive words of its title. Proposals are not rate-limited beyond what the model's own route is. An agent's result still reaches every editor through the approval that asks somebody to read it; who may review is S8 |
 | S5 | Five templates a new agent can start from (accounts receivable follow-up, duplicate payment check, cash flow watch, expense review, month-end close assistant), each in four languages and opened in the builder as a draft; two invented companies with what is true of their books worked out apart from the engine | Implemented | `engine/desk_engine/studio/templates.py`, `sample.py`, `sample_data/`, `fixtures/agent-studio/generate.py`, `engine/desk_engine/routes/studio.py`, `engine/desk_engine/studio/propose.py` (one question code), `abilities.py` (titles), `engine/pyproject.toml`, `engine/packaging/build_engine.py`, `.github/workflows/build.yml`, `ui/src/pages/studio/Builder.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/src/i18n/`, `e2e/agent_studio.py`, `e2e/fake_llm.py`, `06-financial-integrity.md`, `11-template-contribution-guide.md`, `04`, `07`, `09`, both user guides. Two commits of their own came first, for defects the books found in code that was there before the Studio: the CSV importer, and the Anomalies page (`engine/desk_engine/analysis/statements.py`) | `engine/tests/test_agent_studio_templates.py`, 30 tests: the script writes exactly what is committed and imports no part of the engine; each ability a template is given, to the cent against the script's answers (`WhatTheAbilitiesFind`, 9 tests); each template's agent runs and is told those figures; `test_orders_written_into_the_books_change_nothing_an_agent_can_do`; `test_one_workspaces_books_are_never_read_from_another`; `test_a_viewer_reads_them_an_editor_starts_from_one_and_an_outsider_does_neither`. `engine/tests/test_anomalies_entered_or_paid_twice.py`, 6 tests. The browser journey starts an agent from a template before and after the workspace has a ledger, runs it, and reads the Anomalies page on the same books | 8, 10, 11; 3 for what a run reads; 18 for the templates | See the S5 runs below. No migration. The engine carries 345 KB of data it did not carry before. **Every run in the tests is a scripted model: nothing here shows what a real model writes.** The books cannot be loaded from the interface yet (S6). The rule against adding different currencies together is an instruction and is not enforced in code (`06-financial-integrity.md`). A figure in a result that no ability gave is marked in the run's conversation and not on the run's panel |
-| S6 | The test run: a read-only policy on the server, sample and past data, what it found, what would wait for approval, how firm the result is | Not started | | A test run cannot send, cannot change live data, cannot change memory; data dated later is not read | 3, 16, 22 | "How firm" starts with the one choice the engine already marks as assumed: a statement's date order |
+| S6 | The test run: an agent's owner tries the newest version on the sample company or on a copy of the workspace's own datasets up to a day; the abilities of a test read the copy through a stand-in for the engine or stand in for themselves; the report; how firm a figure is where the engine had to assume how a close's bank statement writes its dates | Implemented | `engine/desk_engine/studio/sandbox.py`, `trial.py`, `service.py`, `scope.py`, `sample.py`, `engine/desk_engine/routes/studio.py`, `workflows/engine.py`, `agent/harness.py`, `agent/prompts.py`, `conversations.py`, `webhooks.py`, `app.py`, `close/statement.py`, `close/service.py`, `ui/src/pages/studio/Test.tsx`, `Agent.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/src/i18n/`, `e2e/agent_studio.py`, `04`, `05`, `06`, `08`, `09`, both user guides, `docs/CLOSE.md`, `docs/WEBHOOKS.md`. Two commits of their own came first, for defects found on the way: the conversation of an agent's run (S4's rule), and the next time of a schedule on the night the clocks go back | `engine/tests/test_agent_studio_test_run.py`, 29 tests: `test_a_test_cannot_send_create_or_change_anything`, `test_a_test_neither_reads_nor_changes_what_the_assistant_remembers`, `test_data_dated_after_the_day_is_not_read`, `test_a_copy_holds_nothing_dated_after_the_day`, `test_every_ability_reads_the_copy_or_stands_in_and_none_is_handed_the_engine`, `test_only_the_owner_tries_an_agent_and_only_the_owner_and_admins_read_the_test`, `test_a_reading_the_engine_had_to_assume_is_worked_out_the_other_way_too`, and the rest. `tests/test_conversations.py` and `tests/test_cron_clock_changes.py` for the two corrections. The browser journey tries an agent on the sample company and on the workspace's own data up to a past day, and reads the report in Arabic | 3, 16, 22 | See the S6 runs below. No migration. **Every test here uses a scripted model: nothing shows what a real model does in a test.** A test of a past day reads today's data cut by date, not the data as it stood. A test does not read forecasts, cost centres, documents, files, e-mail or contacts. "How firm" covers one choice: the date order of a close's bank statement. A test cannot be stopped once started |
 | S7 | Scheduling: presets, one key for each slot, one run at a time, a deadline, cancelling, the missed-run rule, daylight-saving changes | Not started | | A disabled owner's agent does not run; a revoked role stops a sensitive step; a retry does not repeat an approved side effect; a slot does not run twice | 6, 21, 33, 35, 38, 39, 40 | Must not change when existing workflows fire |
 | S8 | Approvals and activity: what an approval shows, request changes, what it is bound to, the timeline of a run | Not started | | An approval cannot be bypassed, reused after it expires, or kept after the recipient changes | 19, 20, 32 | Must not change the digest of approvals that exist |
 | S9 | The phase 1 security pass, the security test report, the regression report | Not started | | Every test of the threat model that phase 1 can carry | | |
@@ -136,6 +138,40 @@ Numbers in this file come from these runs and from no other.
 - **S5, the size of the interface**, `node build.mjs` with esbuild 0.28.2: `app.js` 1,500,928 bytes
   (391,748 gzipped) and `app.css` 52,117 (10,434). At S3 they were 1,475,716 (384,990) and 51,567 (10,314).
 
+- **S6, local run of 12 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch). Engine suite on the S6 commit's tree: 1,084 tests passed in 210 s
+  (1,045 at S5; 3 for the conversation of a run, 6 for the schedule on a changed clock, 29 for the test run, 1 more
+  in the interface's file). ruff S (`desk_engine`) and F (`engine`, `e2e`, `fixtures`) clean. Translations: 2,392
+  of 2,392 in each language, none missing and none unused (89 new for the test run). `npm test` in `ui/`: 31 passed.
+  `python e2e/agent_studio.py` passed with the new journey; `python e2e/ui_smoke.py` passed. Not run here: the type
+  check with React's own types, and the checks CI alone runs (secret scan, dependency audits, desktop builds, the
+  server image).
+- **S6, each control removed in turn** (same day, same machine): 69 single changes that each break one rule of the
+  step were applied to a working copy one at a time, and at least one test failed for each. They include: copy
+  rows dated later, leave the day itself out, drop a row with no date, cut on the latest date, copy every close,
+  skip the roles of the accounts, keep a copy after its test, let a stand-in run the tool, hand an ability the
+  engine, run every ability, keep an ability its list or its owner's role lost, believe a stored record over the
+  list, give a test the registry's tools, tell it of the workspace as it is, run every step of the agent, notify
+  on failure, make its conversation its owner's, let an admin start one, let anybody read one, serve a test as a
+  run, end a test after today, send its entries to a webhook, report an unpriced cost as zero, treat a settled
+  date order as assumed, give figures for a statement that kept no other reading. The first run of 64 caught 64.
+  Five more were written for the rule that a copy is not closed under an ability still reading it; the first run
+  caught four of them and the test was strengthened for the fifth. The script is not in the repository.
+- **S6, the conversation of a run, found and corrected in a commit of its own:** a probe on the S5 commit, as a
+  second editor and as a viewer, listed the conversation of a run that was for its owner only and read its result
+  there. Nothing had been released. `tests/test_conversations.py` and two tests in
+  `tests/test_agent_studio_abilities.py`; 8 of 8 single changes to the rule were caught. Engine suite on that
+  commit: 1,048 passed in 201 s.
+- **S6, a schedule on the night the clocks go back, found and corrected in a commit of its own** while preparing
+  S7's clock tests: for `30 1 * * *` in Europe/London on 25 October 2026, asked at 01:10 UTC, the next time came
+  back as 00:30 UTC, in the past. `tests/test_cron_clock_changes.py`, 6 tests of which 3 fail on the commit
+  before. Engine suite on that fix alone, on top of `57eaa2b`: 928 passed in 175 s (922 before).
+- **S6, measured in the browser run** (headless Chromium, this machine, a scripted model that answers at once): a
+  test on the sample company, from pressing *Start the test* to its report, 1.9 s, 1.9 s and 2.4 s in three runs.
+  With a real model the time is the model's. No other timing of a test is stated anywhere.
+- **S6, the size of the interface**, same build: `app.js` 1,564,899 bytes (407,453 gzipped) and `app.css` 52,664
+  (10,526). Most of the growth is the three dictionaries.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -175,6 +211,11 @@ Found while reading for S1; they decided how an agent is connected to the engine
   script or into `expected.json`.
 - A new template is held to the rules by `tests/test_agent_studio_templates.py` without being told about it; three
   tables in that file are filled in by hand for it (`11-template-contribution-guide.md`).
+- A new tool is an ability that stands in for itself in a test. It reads the copy only once its name is added to
+  `trial.ON_COPY`, and only if the copy holds everything it reads (`sandbox.py` says what that is);
+  `test_the_list_of_what_reads_the_copy_names_only_what_the_copy_can_answer` holds the list to that.
+- A new kind of conversation that the assistant's pages must not open gets its own value of `threads.visibility`;
+  `conversations.py` closes every value it does not know.
 
 ## Decided
 
@@ -202,6 +243,25 @@ Decided while building S5 (`07-agent-configuration-schema.md`, `06-financial-int
 - A workspace holds one of the two invented companies at most, and every dataset loaded from them is named
   "(synthetic)".
 - A defect the books find in code that was there before the Studio is corrected in a commit of its own.
+
+Decided while building S6 (`05-permissions-and-governance.md`, `06-financial-integrity.md`, `08-workflow-engine.md`):
+
+- A test is not a run with a flag. It is handed other tools: an ability reads a copy through a stand-in for the
+  engine, or stands in for itself and does nothing.
+- The copy is a database in a file of its own for each test, deleted when the test ends and when the engine starts.
+- A test of the workspace's own data stands on its last day and holds nothing dated later. Rows before the first
+  day are kept, because a balance is made of them; the first day reaches the agent as the period to look at.
+- A general ledger is cut on its posting date, any other dataset on the earliest date a row carries. A row with no
+  date is kept and counted.
+- An ability that only has nothing to work with in the workspace yet is still given to a test, and the report names
+  it as something a real run could not use today.
+- Only the owner starts a test, on the newest version saved. The owner and admins read it. It is delivered to
+  nobody, its conversation is opened by nobody, and its audit entries are not sent to outgoing webhooks.
+- The sample company's test stands on the day after its books end.
+- The newest twenty tests of an agent are kept, and go with the agent when it is deleted. One test of an agent at a
+  time; four on a Desk; at most 2,000,000 rows copied.
+- How firm a figure is: looked for only when the agent read a month-end close, and given as figures only where each
+  line of the statement kept its other reading. Otherwise the report says it cannot be worked out.
 
 Decided while building S4 (`07-agent-configuration-schema.md`, `08-workflow-engine.md`):
 
@@ -262,7 +322,17 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 - The templates' names and words in Arabic, Spanish and French. They are the first translations written and have
   not been read by the owner.
 - Whether a result that holds a figure no ability gave should be held back, or marked on the run's panel. Today it
-  is marked in the run's conversation only.
+  is marked in the run's conversation and named in a test's report.
+- Whether an admin should be able to try somebody else's agent. Today only its owner can, because a test works as
+  the owner.
+- Whether a test should read the approved plan and forecasts, cost centres and saved contacts. Today it does not,
+  so figures "against plan" are absent from a test and the abilities that read them stand in.
+- The limits of a test (twenty kept, four at once, two million rows) are constants. Nothing sets them for a
+  workspace.
+- The importer chooses how a file writes its dates in the same way a statement's reader does, and does not record
+  that it did. "How firm" therefore says nothing about a dataset's dates.
+- The words for a test in Arabic, Spanish and French ("اختبار", "prueba", "test"; "الشركة النموذجية", "la empresa de
+  ejemplo", "la société d’exemple") are the first written and have not been read by the owner.
 - Whether an ability that has nothing to work on should keep an agent from being switched on at all. It is why a
   template is kept to what a ledger alone makes possible.
 - Whether the Desk should refuse to total a column that mixes currencies. Today that rule is an instruction.

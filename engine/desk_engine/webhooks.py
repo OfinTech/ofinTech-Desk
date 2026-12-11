@@ -76,6 +76,14 @@ def _clean(detail: Any) -> Any:
     return detail
 
 
+def of_a_test(detail: Any) -> bool:
+    """Whether an audit entry was written by a test run of a Studio agent: by the run itself (its mode) or by a
+    call made inside it (where the call came from)."""
+    from .studio.scope import TEST, TEST_SOURCE
+
+    return isinstance(detail, dict) and (detail.get("mode") == TEST or detail.get("source") == TEST_SOURCE)
+
+
 def matches(events: list[str], action: str) -> bool:
     return any(e == "*" or action == e or action.startswith(e + ".") for e in events)
 
@@ -276,6 +284,8 @@ class Webhooks:
         """Queues the event for every enabled outgoing hook of the workspace whose groups cover it."""
         if not ws_id or action.startswith("webhook."):
             return
+        if of_a_test(detail):
+            return      # a test of a Studio agent triggers nothing outside: what it did is written down here and stays here
         try:
             hooks = self.engine.db.all("SELECT * FROM webhooks WHERE workspace_id = ? AND direction = 'out' AND enabled = 1",
                                        (ws_id,))

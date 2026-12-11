@@ -18,6 +18,8 @@ from ..agent.tools import Tool
 from .abilities import NOT_ABILITY_CATEGORIES
 
 REAL, TEST = "real", "test"
+# Where a call made in a test says it came from, in the conversation and in the audit log.
+TEST_SOURCE = "agent_test"
 
 
 @dataclass(frozen=True)

@@ -34,7 +34,8 @@ export type AgentConfig = {
 export type Problem = { field: string; code: string; message: string; name?: string };
 export type AgentState = "draft" | "ready" | "active" | "paused" | "archived";
 export type RunBrief = { id: string; status: string; started_at: number; finished_at: number | null };
-export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "run";
+export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "run"
+  | "test" | "tests";
 
 export type AgentSummary = {
   id: string; name: string; description: string; state: AgentState;
@@ -326,6 +327,11 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_unknown_names": return tr("The agent names an ability or a skill that does not exist here any more. Remove it and save again.");
     case "agent_unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
     case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
+    case "test_running": return tr("A test of this agent is still under way. Wait for it to end.");
+    case "tests_busy": return tr("Too many tests are under way on this Desk. Try again in a moment.");
+    case "test_period": return tr("Choose the last 7, 30 or 90 days, or a first and a last day that is not after today.");
+    case "test_too_large": return tr("This workspace's datasets hold more rows than a test can copy. Try the agent on the sample company.");
+    case "no_sample": return tr("This build of the Desk does not carry the sample company.");
     default: return null;
   }
 }
@@ -367,3 +373,87 @@ export function rulesWords(why: string | null, tr: Tr): string {
 export const STEP_WORDS: Record<string, string> = {
   work: N("The agent does the work"), review: N("A person reads the result first"), deliver: N("The result is delivered"),
 };
+
+// ---- a test run (desk_engine/studio/trial.py, sandbox.py) --------------------------------------------------------
+export type TestDataset = { name: string; rows: number; kept: number; later: number; undated: number; in_period: number | null;
+  by: "posting_date" | "earliest_date" | "no_date" | null; first?: string | null; last?: string | null };
+export type TestData = { kind: "sample" | "workspace"; company: string | null; from: string | null; to: string | null;
+  today?: string | null; datasets?: TestDataset[]; closes?: number };
+export type TestRow = { id: string; status: string; agent_version: number; error: string | null; started_at: number;
+  finished_at: number | null; data: TestData };
+export type TestCall = { name: string; title: string; status: string; ran: "copy" | "stand_in" | null; kind: AbilityKind | null;
+  arguments: Record<string, unknown>; what: string | null; error: string | null; ms: number | null };
+export type BankFigures = { statement_lines: number; matched: number; statement_only: number; statement_only_total: number;
+  ledger_only: number; ledger_only_total: number; difference: number | null };
+export type Firmness = { what: string; month: string; read_as: "DMY" | "MDY"; other: "DMY" | "MDY"; dates_either_way: number;
+  measured: boolean; as_read: BankFigures | null; other_reading: BankFigures | null };
+export type Named = { name: string; title: string };
+export type TestReport = TestRow & { result: string | null; calls: TestCall[]; held: TestCall[]; at_once: TestCall[];
+  not_read: TestCall[]; refused: TestCall[]; errors: TestCall[]; unused: Named[]; left_out: (Named & { reason: string })[];
+  not_today: Named[]; figures: { in_result: number; not_traced: string[] } | null; firmness: Firmness[] | null;
+  cost: { model: string | null; model_calls: number; money: { amount: number; currency: string } | null;
+    tokens: { input_tokens: number; output_tokens: number; cache_read: number; cache_write: number } }; limits: string[] };
+export type TestAsk = { data: "sample" } | { data: "workspace"; days: number } | { data: "workspace"; from: string; to: string };
+
+export const TEST_DAYS = [7, 30, 90];
+/** A test that is still being read again by the page. */
+export const TEST_WORKING = ["running", "waiting", "waiting_approval"];
+
+/** What a test was tried on, in a few words. `day` writes a date (YYYY-MM-DD) the reader's way. */
+export function testDataWords(data: TestData, tr: Tr, day: (iso: string) => string): string {
+  if (data.kind === "sample") return tr("the sample company");
+  return tr("this workspace's data, {from} to {to}", { from: data.from ? day(data.from) : "—", to: data.to ? day(data.to) : "—" });
+}
+
+/** What a row of a dataset was cut on when the copy was made. */
+export function cutWords(d: TestDataset, tr: Tr): string {
+  return d.by === "posting_date" ? tr("cut on the posting date")
+    : d.by === "earliest_date" ? tr("cut on the earliest date in each row")
+      : d.by === "no_date" ? tr("kept whole: it has no date column") : "";
+}
+
+/** How one call went in a test: read from the copy, stood in for, refused or failed. */
+export function callWords(c: TestCall, tr: Tr): string {
+  if (c.status === "refused") return tr("Refused: not one of its abilities");
+  if (c.status === "error") return tr("Failed");
+  if (c.ran === "copy") return c.kind === "create" ? tr("Done on the copy only") : c.kind === "calculate" ? tr("Calculated") : tr("Read from the copy");
+  return c.kind === "write" ? tr("Held: a real run waits for approval here")
+    : c.kind === "create" ? tr("Not done: a real run does this at once") : tr("Not read in a test");
+}
+
+/** Every reason an ability on the agent's list is not given to a test (desk_engine/studio/trial.py, LEFT_OUT). */
+export const LEFT_OUT = ["unknown_ability", "role_too_low", "ability_off", "sealed", "nothing_in_copy"] as const;
+
+export function leftOutWords(reason: string, tr: Tr): string {
+  switch (reason) {
+    case "unknown_ability": return tr("Not an ability of this Desk any more");
+    case "role_too_low": return tr("Needs a higher role than its owner holds");
+    case "ability_off": return tr("Switched off for agents by an admin");
+    case "sealed": return tr("Sends data outside, and this workspace keeps its data inside the organization");
+    case "nothing_in_copy": return tr("Nothing for it to read in this test's data");
+    default: return reason;
+  }
+}
+
+/** Every limit a test's report can state (desk_engine/studio/trial.py, LIMITS). */
+export const TEST_LIMITS = ["one_run", "invented", "as_it_is_now", "earlier_rows_kept", "not_copied", "no_memory",
+  "not_delivered"] as const;
+
+/** What a test cannot tell its reader, one sentence each. */
+export function limitWords(code: string, tr: Tr): string {
+  switch (code) {
+    case "one_run": return tr("This is one run. The model may word its result differently the next time, and may call its abilities in another order.");
+    case "invented": return tr("The sample company is invented. Its figures say nothing about your own books.");
+    case "as_it_is_now": return tr("The copy is your data as it stands today, less every row dated after the last day. It is not your data as it stood on that day: a correction entered since then and dated earlier is in it.");
+    case "earlier_rows_kept": return tr("Rows dated before the first day are kept, because a balance on a day is made of everything before it. The first day only tells the agent which period to look at.");
+    case "not_copied": return tr("A test reads the datasets, the roles of the accounts, the KPI definitions and the month-end closes. It does not read the approved plan or forecasts, cost centres and budgets, documents, files, e-mail, contacts or connected systems.");
+    case "no_memory": return tr("What the assistant remembers is neither read nor changed by a test.");
+    case "not_delivered": return tr("Nothing was delivered and nobody was notified. The step in which a person reads the result first is not part of a test.");
+    default: return code;
+  }
+}
+
+/** The two orders a statement's numeric dates can be read in. */
+export function orderWords(order: string, tr: Tr): string {
+  return order === "MDY" ? tr("month first") : tr("day first");
+}

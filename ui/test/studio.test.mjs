@@ -7,6 +7,7 @@ import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, PROBLEM_CODES, STATE_WORDS, STEP_WORDS, channelWord, choiceOf,
   chosen, clock, clockIn, cronOf, draftProblems, emptyConfig, grouped, listed, matches, problemWords, readConfig, reasonWords, recipientsWords,
   questionWords, refusalWords, reviewedFirst, rulesWords, sameConfig, scheduleWords, toSave, weekdayName, zoneOf,
+  LEFT_OUT, TEST_DAYS, TEST_LIMITS, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -198,4 +199,41 @@ test("every question of a proposed draft and every reason for the plain rules ha
 test("the limits are whole numbers a field can count against", () => {
   for (const [k, v] of Object.entries(LIMITS)) assert.ok(Number.isInteger(v) && v > 0, k);
   assert.equal(MONTH_DAYS.length, 28);
+});
+
+test("every limit of a test, every reason an ability is left out and every way a call went has words of its own", () => {
+  for (const code of TEST_LIMITS) {
+    const said = limitWords(code, tr);
+    assert.notEqual(said, code);
+    assert.ok(said.endsWith("."), code);
+  }
+  assert.equal(new Set(TEST_LIMITS.map((c) => limitWords(c, tr))).size, TEST_LIMITS.length);
+  assert.equal(limitWords("a_limit_added_later", tr), "a_limit_added_later");       // shown as it is, never hidden
+  for (const reason of LEFT_OUT) assert.notEqual(leftOutWords(reason, tr), reason);
+  assert.equal(new Set(LEFT_OUT.map((r) => leftOutWords(r, tr))).size, LEFT_OUT.length);
+  const call = (over) => ({ name: "x", title: "X", status: "ok", ran: "copy", kind: "read", arguments: {}, what: null, error: null, ms: 1, ...over });
+  assert.equal(callWords(call({}), tr), "Read from the copy");
+  assert.equal(callWords(call({ kind: "calculate" }), tr), "Calculated");
+  assert.equal(callWords(call({ kind: "create" }), tr), "Done on the copy only");
+  assert.equal(callWords(call({ ran: "stand_in", kind: "write" }), tr), "Held: a real run waits for approval here");
+  assert.equal(callWords(call({ ran: "stand_in", kind: "create" }), tr), "Not done: a real run does this at once");
+  assert.equal(callWords(call({ ran: "stand_in", kind: "read" }), tr), "Not read in a test");
+  assert.equal(callWords(call({ ran: "stand_in", kind: "read_outside" }), tr), "Not read in a test");
+  // a call that was refused or that failed is never said to have been done, whatever else its row says
+  assert.equal(callWords(call({ status: "refused", ran: null, kind: null }), tr), "Refused: not one of its abilities");
+  assert.equal(callWords(call({ status: "error", ran: "stand_in", kind: "write" }), tr), "Failed");
+  assert.equal(callWords(call({ status: "error", ran: "copy", kind: "read" }), tr), "Failed");
+});
+
+test("what a test was tried on is said with its days, and its refusals have words", () => {
+  const day = (iso) => `<${iso}>`;
+  assert.equal(testDataWords({ kind: "sample", company: "Alpha", from: null, to: "2026-11-30" }, tr, day), "the sample company");
+  assert.equal(testDataWords({ kind: "workspace", company: null, from: "2026-11-01", to: "2026-11-30" }, tr, day),
+    "this workspace's data, <2026-11-01> to <2026-11-30>");
+  const set = (by) => ({ name: "Ledger", rows: 1, kept: 1, later: 0, undated: 0, in_period: 1, by });
+  assert.deepEqual(["posting_date", "earliest_date", "no_date", null].map((by) => cutWords(set(by), tr)),
+    ["cut on the posting date", "cut on the earliest date in each row", "kept whole: it has no date column", ""]);
+  assert.deepEqual([orderWords("DMY", tr), orderWords("MDY", tr)], ["day first", "month first"]);
+  assert.deepEqual(TEST_DAYS, [7, 30, 90]);
+  for (const code of ["test_running", "tests_busy", "test_period", "test_too_large", "no_sample"]) assert.ok(refusalWords(code, tr), code);
 });

@@ -156,6 +156,8 @@ class Engine:
         # runs that were mid-flight when the engine stopped
         self.db.execute("UPDATE agent_runs SET status = 'error', error = 'Interrupted by a restart.' "
                         "WHERE status = 'running'")
+        # a test of a Studio agent reads a copy that lives only as long as the process: none is carried over
+        self.studio.forget_tests()
 
     def _observe_process(self) -> None:
         from .metrics import process_cpu_seconds, process_rss_bytes

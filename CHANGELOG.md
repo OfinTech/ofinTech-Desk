@@ -64,9 +64,26 @@ migrations are applied automatically on start-up and are never rewritten once re
     bills in four currencies and a bank statement, holding on purpose what each template exists to find and nine
     texts that try to give orders. They are written by `fixtures/agent-studio/generate.py`, which also writes what
     is true of them from the events it made up, using no part of the Desk; the tests hold each ability's answer to
-    that, to the cent (`docs/agent-studio/06-financial-integrity.md`). Nothing loads them from the interface yet.
+    that, to the cent (`docs/agent-studio/06-financial-integrity.md`). A test run reads them; nothing loads them
+    into a workspace from the interface.
+  - *Test run.* An agent's owner can try the newest version saved, switched on or not, on the sample company or
+    on a copy of the workspace's own datasets up to a day: the last 7, 30 or 90 days, or from one day to another
+    (`POST /api/w/{ws}/agents/{id}/tests`). A test is handed none of the assistant's tools. An ability that reads
+    only the ledger and the datasets runs over a copy in a file of its own, through a stand-in for the engine that
+    has no mailer, connection, secret or memory; every other ability stands in for itself, does nothing, and says
+    what a real run would have done there. The copy holds nothing dated after the last day and is deleted when the
+    test ends. The step in which a person reads the result, and the delivery, are not part of a test; nobody is
+    notified, memory is neither read nor marked, and a test's audit entries (`agent.test`, `tool.test`) are not
+    sent to outgoing webhooks. The report gives the rows the agent could read, those in the period and those left
+    out as later; what it called; what would have waited for approval; any figure in the result that no ability
+    answered; the model's calls and tokens, with the cost only where the workspace has entered a rate; and what a
+    test cannot tell. Where the engine had to assume how a close's bank statement writes its dates, the report
+    shows the reconciliation under both readings. The newest twenty tests of an agent are kept.
   - Adds migrations 27 (`agents`, `agent_versions`) and 28 (an agent's runs, `agent_ability_settings`). What is
     built and what is not is in `docs/agent-studio/`.
+  - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled
+    the order, the date it would have had read the other way (`docs/CLOSE.md`). Statements already stored are not
+    changed.
 
 - **Bank reconciliation matches one movement against several, for batch receipts and payment runs.** After the
   one-to-one passes, `reconcile` searches bounded subsets in both directions (`one_bank_to_many_book` and

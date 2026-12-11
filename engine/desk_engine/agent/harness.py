@@ -410,21 +410,30 @@ class Agent:
             raise NotFound("Conversation not found.")
         state = loads(run["state"], {})
         ctx = ToolContext(engine, workspace, run["user_id"], thread["id"], run["id"], state.get("source") or "chat")
-        tools = await engine.tools.for_context(ctx)
-        if state.get("tool_scope"):
-            # a run started through the embedded gateway is limited to the read-only tool set of its agent; the
-            # scope is part of the persisted run state, so it holds across approval pauses and restarts too
-            from ..embedded.scope import ToolScope
-            tools = ToolScope.from_state(state["tool_scope"]).apply(tools)
-        agent_scope = None
+        agent_scope = trial = None
         if "agent_scope" in state:
             # a turn of a Studio agent may call only the abilities of its version (desk_engine.studio.scope). The
-            # list is part of the persisted run state, like the scope above; what was switched off since it was
+            # list is part of the persisted run state, like the scope below; what was switched off since it was
             # stored is taken out, and a list that cannot be read allows nothing
-            from ..studio.scope import AgentScope
+            from ..studio.scope import TEST, AgentScope
             agent_scope = engine.studio.narrowed(workspace["id"], AgentScope.from_state(state["agent_scope"]))
             self._agent_may_go_on(workspace["id"], agent_scope)       # before an approved call is carried out
-            tools = agent_scope.apply(tools)
+            if agent_scope.mode == TEST:
+                trial = engine.studio.trial_of(workspace, state, agent_scope)
+        if trial is not None:
+            # A test is handed nothing of the registry's. Each of its abilities reads a copy or stands in for
+            # itself (desk_engine.studio.trial), so there is no tool here that could send, create or change, and
+            # no outside server is asked what it offers.
+            tools = await engine.read(trial.tools, ctx)
+        else:
+            tools = await engine.tools.for_context(ctx)
+            if state.get("tool_scope"):
+                # a run started through the embedded gateway is limited to the read-only tool set of its agent;
+                # the scope is part of the persisted run state, so it holds across approval pauses and restarts too
+                from ..embedded.scope import ToolScope
+                tools = ToolScope.from_state(state["tool_scope"]).apply(tools)
+            if agent_scope is not None:
+                tools = agent_scope.apply(tools)
         usage = Usage(**loads(run["usage"], {})) if run["usage"] and run["usage"] != "{}" else Usage()
 
         # 1. finish pending tool calls decided by approvers
@@ -434,7 +443,7 @@ class Agent:
         model = build_model(engine, workspace["id"], provider_id, model_name)
         # the prompt's context (skills, connections, datasets, memories) is a dozen reads: built in a worker thread
         system, dynamic, context, datasets, memories = await engine.read(
-            self._prompt_context, run, thread, workspace, state)
+            self._prompt_context, run, thread, workspace, state, trial)
 
         step = int(state.get("step", 0))
         seen: dict[tuple[str, str], int] = {}          # identical read calls in this run segment
@@ -589,7 +598,8 @@ class Agent:
                         continue
                 if tool is None:
                     engine.metrics.inc("desk_tool_refusals_total", reason="unknown_or_not_offered")
-                    engine.audit(ctx.ws_id, ctx.user_id, "tool.denied", call.name[:120], {"reason": "unknown_or_not_offered"},
+                    engine.audit(ctx.ws_id, ctx.user_id, "tool.denied", call.name[:120],
+                                 {"reason": "unknown_or_not_offered"} | ({"source": ctx.source} if trial is not None else {}),
                                  resource_type="tool", decision="denied", result="refused", request_id=ctx.run_id)
                     self._tool_message(ctx, call, ToolOutput(f"Unknown tool '{call.name}'."), "error")
                     continue
@@ -674,9 +684,14 @@ class Agent:
             raise AppError(why, code="agent_stopped")
 
     def _prompt_context(self, run: dict[str, Any], thread: dict[str, Any], workspace: dict[str, Any],
-                        state: dict[str, Any]) -> tuple[str, str, Any, list[dict[str, Any]], list[dict[str, Any]]]:
+                        state: dict[str, Any], trial: Any = None
+                        ) -> tuple[str, str, Any, list[dict[str, Any]], list[dict[str, Any]]]:
         """The run's instructions and workspace context. Read-only apart from auditing refused pins; it runs in a
-        worker thread (with that thread's own SQLite connection), so it must not touch the event loop or publish."""
+        worker thread (with that thread's own SQLite connection), so it must not touch the event loop or publish.
+
+        A test of a Studio agent (``trial``) is told of the copy it reads and of nothing else: the datasets of the
+        copy, the company the copy is of, and the day the copy ends on as today. It is told of no document and of
+        no memory, and it marks none as used."""
         engine = self.engine
         # a Studio agent cannot load a skill (that tool is not an ability), so it is not told of the ones it does
         # not pin; its pinned skills are loaded below like anybody's
@@ -696,11 +711,20 @@ class Agent:
 
         connections = engine.db.all("SELECT id, provider, label FROM connections WHERE workspace_id = ? AND "
                                     "status = 'connected'", (workspace["id"],))
+        language = engine.db.scalar("SELECT language FROM users WHERE id = ?", (run["user_id"],))
+        if trial is not None:
+            datasets = trial.datasets()
+            connections = connections if trial.own_data else []       # the sample company has none
+            system, dynamic = system_parts(trial.workspace, skills=skills, pinned=pinned, connections=connections,
+                                           datasets=datasets, extra=state.get("extra_instructions"), knowledge=None,
+                                           language=language, today=trial.today)
+            return system, dynamic, workspace_context(connections=connections, datasets=datasets, collections=[]), \
+                datasets, []
         datasets = list_datasets(engine, workspace["id"])
         system, dynamic = system_parts(workspace, skills=skills, pinned=pinned, connections=connections,
                                      datasets=datasets,
                                      extra=state.get("extra_instructions"), knowledge=self._knowledge_note(workspace["id"]),
-                                     language=engine.db.scalar("SELECT language FROM users WHERE id = ?", (run["user_id"],)))
+                                     language=language)
         context = workspace_context(connections=connections, datasets=datasets, collections=[
             r["name"] for r in engine.db.all("SELECT name FROM doc_collections WHERE workspace_id = ? ORDER BY name",
                                              (workspace["id"],))])
@@ -802,11 +826,22 @@ class Agent:
         label = tool_label(tool.name, tool.category)
         self.engine.metrics.inc("desk_tool_calls_total", status=status, tool=label)
         self.engine.metrics.observe("desk_tool_seconds", took, tool=label)
-        self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.run", call.name,
-                          {"source": ctx.source, "effect": "write" if tool.needs_approval() else "read",
-                           "min_role": tool.min_role, "error": output.text[:200] if status != "ok" else None},
-                          resource_type="tool", decision="denied" if refused else ("approved" if approval_id else "allowed"),
-                          approval_id=approval_id, result=status, request_id=ctx.run_id)
+        tried = getattr(tool, "ran", None)      # set on the tools of a Studio agent's test (studio.trial.TrialTool)
+        if tried:
+            # Not ``tool.run``: nothing of the workspace's was run. The entry says the ability was tried in a test,
+            # whether it read the copy or only stood in, and what it is in a real run.
+            self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.test", call.name,
+                              {"source": ctx.source, "ran": tried, "kind": getattr(tool, "real_kind", None),
+                               "error": output.text[:200] if status != "ok" else None},
+                              resource_type="tool", decision="denied" if refused else "allowed", result=status,
+                              request_id=ctx.run_id)
+        else:
+            self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.run", call.name,
+                              {"source": ctx.source, "effect": "write" if tool.needs_approval() else "read",
+                               "min_role": tool.min_role, "error": output.text[:200] if status != "ok" else None},
+                              resource_type="tool",
+                              decision="denied" if refused else ("approved" if approval_id else "allowed"),
+                              approval_id=approval_id, result=status, request_id=ctx.run_id)
         self._tool_message(ctx, call, output, status, approval_id=approval_id, ms=round(took * 1000, 1))
         return output
 

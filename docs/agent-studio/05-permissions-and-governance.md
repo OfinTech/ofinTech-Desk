@@ -46,11 +46,34 @@ The list can only take away. An ability on an agent's list that its owner may no
 is not offered (`test_a_configuration_cannot_enable_a_forbidden_ability`); one agent's list is never another's
 (`test_one_agent_does_not_inherit_anothers_abilities`).
 
+## What a test is given instead
+
+A test of an agent (`studio/trial.py`, `studio/sandbox.py`) is not a run with a flag set. It is handed a different
+set of tools, built on the server when the test starts:
+
+| The ability | In a test |
+|---|---|
+| A calculator, and the sixteen abilities that read nothing but datasets and what the engine works out from them (`trial.ON_COPY`: the ledger, the statements, the KPIs, the month-end close, the datasets themselves) | The tool itself, run over a copy. It is given the copy's stand-in for the engine and never the engine: there is no mailer, connection, secret, file storage, memory or event hub in it to reach for. What it writes (a close it prepares) lands in the copy |
+| Every other ability: what sends or changes, what creates a record, what reads documents, files, e-mail, contacts, cost centres, forecasts or a connected system | A stand-in with the same name and arguments and nothing behind it. It answers at once with what a real run would have done there (waited for approval; done it at once) or that a test does not read it. It needs no approval because there is nothing to approve |
+
+The same five conditions decide what is on the list, with two differences. An ability that only has nothing to
+work with in the workspace yet (no ledger, Gmail not connected) is still given to a test, because a test reads
+the copy and sends nothing, and the report names it as something a real run could not use today. An ability that
+reads the copy and finds nothing there for it is left out, and the report says so.
+
+A tool added to the registry later is not in `ON_COPY`, so it stands in until somebody has looked at what it reads
+(`test_the_list_of_what_reads_the_copy_names_only_what_the_copy_can_answer`). What a stored record says about an
+ability is not believed over that list (`test_every_ability_reads_the_copy_or_stands_in_and_none_is_handed_the_engine`),
+and a test under way loses what its agent's list or its owner's role loses
+(`test_a_test_under_way_loses_what_its_list_loses`).
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
 | Which abilities an agent has | Its owner, by saving a version and switching it on |
+| Trying an agent | Its owner, on the newest version saved, switched on or not. Not an admin: a test works as the owner |
+| Reading what a test did | The owner and the workspace's admins. Nobody else, and it is delivered to nobody |
 | Switching an ability off for every agent of the workspace, or back on | An admin (`PUT /api/w/{ws}/agent-abilities/{id}`). The default is on |
 | Starting a run by hand | The owner, and only while the agent is switched on |
 | Stopping a run | Whoever may pause the agent: its owner or an admin |

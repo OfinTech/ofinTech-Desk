@@ -23,20 +23,25 @@ every step the engine asks ``stop_reason``: an agent that was paused, archived o
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
 from ..agent.tools import ToolContext
+from ..conversations import TEST as TEST_CONVERSATION
 from ..db import dumps, loads, new_id, now
 from ..egress import tool_sends_out, workspace_sealed
-from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
+from . import sandbox as sandboxes, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
-from .compile import DELIVER, compile_agent
+from .compile import DELIVER, WORK, compile_agent
 from .config import NAME_CHARS, AgentConfig
 from .scope import REAL, TEST, AgentScope
 
@@ -53,10 +58,23 @@ VERSIONS_PAGE, VERSIONS_PAGE_MAX = 50, 100
 RUNS_PAGE, RUNS_PAGE_MAX = 30, 100
 COPY_SUFFIX = " (copy)"
 
+# Tests. A test is its owner's scratch work and not a record: the newest few are kept, and an agent that is deleted
+# takes its tests with it. Each test holds a copy of data on disk while it runs, so only so many run at once.
+TESTS_KEPT = 20
+TESTS_AT_ONCE = 4
+TEST_DAYS = (7, 30, 90)
+UNDER_WAY = ("running", "waiting", "waiting_approval")
+PERIOD = "The period to look at is {first} to {last}."
+RESTARTED = "The Desk restarted while this test was under way. Start it again."
+
 # What is left of an agent's row in ``workflows`` once the agent is deleted and its runs are kept: nothing of the
 # agent's words. The runs carry their own copy of what they ran.
 DELETED_DEFINITION = {"trigger": {"type": "manual"},
                       "steps": [{"id": "work", "type": "agent", "name": "Deleted agent", "prompt": ""}]}
+# The row of an agent that was tested before it was ever switched on: a run needs a row to hang on, and this one
+# says nothing and starts nothing. Switching the agent on writes the real one over it (``_anchor_on``).
+IDLE_DEFINITION = {"trigger": {"type": "manual"},
+                   "steps": [{"id": "work", "type": "agent", "name": "Not switched on", "prompt": ""}]}
 
 __all__ = ["NOT_ABILITY_CATEGORIES", "PROBLEM_CODES", "Live", "Studio", "ability_tools", "problems"]
 
@@ -114,6 +132,8 @@ def problems(stored: Any, live: Live) -> list[dict[str, str]]:
 class Studio:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
+        self._sandboxes: dict[str, sandboxes.Sandbox] = {}       # the copy each test under way reads, by its id
+        self._starting: set[str] = set()                         # the agents whose test is being set up right now
 
     # -- what is true now ----------------------------------------------------------------------------------
     def live(self, workspace: dict[str, Any], owner_id: str) -> Live:
@@ -210,7 +230,10 @@ class Studio:
                 "unarchive": mine and state == ARCHIVED,
                 "delete": may_stop,
                 "duplicate": editor,
-                "run": mine and state == ACTIVE}
+                "run": mine and state == ACTIVE,
+                # a test is the owner's own trial of the newest version; its report is read by those who oversee
+                "test": mine and state != ARCHIVED,
+                "tests": row["owner_id"] == user_id or role_at_least(role, "admin")}
 
     @staticmethod
     def _summary(row: dict[str, Any], stored: Any, issues: list[dict[str, str]],
@@ -547,6 +570,12 @@ class Studio:
         with self.engine.db.tx() as c:
             versions = c.execute("SELECT COUNT(*) FROM agent_versions WHERE agent_id = ? AND workspace_id = ?",
                                  (agent_id, ws_id)).fetchone()[0]
+            # its tests go with it: they are scratch work, and nothing would serve them once the agent is gone.
+            # One that is under way is left to stop by itself at its next step, like a run.
+            for t in c.execute(f"SELECT id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? "  # noqa: S608
+                               f"AND status NOT IN ({', '.join('?' for _ in UNDER_WAY)})",
+                               (agent_id, ws_id, TEST, *UNDER_WAY)).fetchall():
+                self._forget_test(c, ws_id, t["id"])
             runs = c.execute("SELECT COUNT(*) FROM workflow_runs WHERE agent_id = ? AND workspace_id = ?",
                              (agent_id, ws_id)).fetchone()[0]
             if not c.execute("DELETE FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id)).rowcount:
@@ -561,14 +590,27 @@ class Studio:
                                                                "versions": versions, "runs_kept": runs})
 
     # -- running ------------------------------------------------------------------------------------------
-    def run_header(self, workspace: dict[str, Any], agent_id: str | None, mode: str = REAL) -> dict[str, Any]:
+    def run_header(self, workspace: dict[str, Any], agent_id: str | None, mode: str = REAL,
+                   trigger: dict[str, Any] | None = None) -> dict[str, Any]:
         """What a run of this agent starts with: the agent, the version, and the definition compiled from that
         version as it is kept. The agent's row in ``workflows`` is where the engine finds the agent; it is not
-        where a run takes its steps from."""
+        where a run takes its steps from.
+
+        A test starts with the newest version saved, switched on or not, and with one step of it: the one in which
+        the agent does the work. The steps that have a person read the result and that deliver it are left out, so
+        a test asks nobody and tells nobody. It stands on the day its data ends."""
         ws_id = workspace["id"]
         row = self.engine.db.one("SELECT * FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
         if row is None:
             raise Conflict("This agent was deleted.", code="agent_deleted")
+        if mode == TEST:
+            test = (trigger or {}).get("test") or {}
+            steps = compile_agent(self._config(ws_id, row["id"], row["current_version"])).model_dump(mode="json")["steps"]
+            work = [dict(s) for s in steps if s["id"] == WORK]
+            if test.get("from"):
+                work[0]["prompt"] += "\n\n" + PERIOD.format(first=test["from"], last=test["to"])
+            return {"agent_id": row["id"], "agent_version": row["current_version"], "mode": TEST,
+                    "definition": {"trigger": {"type": "manual"}, "steps": work}, "today": test.get("today")}
         if row["state"] != ACTIVE or row["active_version"] is None:
             raise Conflict("This agent is not switched on.", code="agent_not_active")
         config = self._config(ws_id, row["id"], row["active_version"])
@@ -650,8 +692,9 @@ class Studio:
         limit = max(1, min(limit, RUNS_PAGE_MAX))
         rows = self.engine.db.all(
             "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at FROM "
-            "workflow_runs WHERE agent_id = ? AND workspace_id = ? AND started_at < ? ORDER BY started_at DESC LIMIT ?",
-            (agent_id, ws_id, before if before is not None else now() + 1, limit + 1))
+            "workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND started_at < ? "
+            "ORDER BY started_at DESC LIMIT ?",
+            (agent_id, ws_id, REAL, before if before is not None else now() + 1, limit + 1))
         overseen = self._oversees(agent, user_id, role)
         for r in rows:
             r["trigger"] = (loads(r["trigger"], {}) or {}).get("type")
@@ -663,8 +706,194 @@ class Studio:
     def run(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str) -> dict[str, Any]:
         agent = self._row(ws_id, agent_id)
         out = self.engine.workflows.run_out(ws_id, run_id)
-        if out.get("agent_id") != agent_id:
+        if out.get("agent_id") != agent_id or out.get("mode") == TEST:      # a test is read through its report
             raise NotFound("Run not found.")
         if self._reads_result(agent, out, user_id, role):
             return out | {"result_hidden": False}
         return self._without_result(out)
+
+    # -- tests ------------------------------------------------------------------------------------------------
+    # What a test may read and do is decided in ``trial`` and ``sandbox``. Here: who may start one, on what, and
+    # who reads what it reported. Only the owner starts one, because it works as that person. It is read by the
+    # owner and by the workspace's admins, and by nobody else: it is not delivered to anyone.
+    @staticmethod
+    def _today(workspace: dict[str, Any]) -> date:
+        try:
+            return datetime.now(ZoneInfo(workspace.get("timezone") or "UTC")).date()
+        except Exception:  # noqa: BLE001 -- an unknown zone name falls back to UTC, as the scheduler does
+            return datetime.now(ZoneInfo("UTC")).date()
+
+    def _period(self, workspace: dict[str, Any], days: int | None, first: date | None,
+                last: date | None) -> tuple[str, str]:
+        """The days a test of the workspace's own data covers, as two dates in the workspace's own calendar."""
+        today = self._today(workspace)
+        if days is not None:
+            if days not in TEST_DAYS or first is not None or last is not None:
+                raise Invalid("Choose the last 7, 30 or 90 days, or a first and a last day.", code="test_period")
+            return (today - timedelta(days=days - 1)).isoformat(), today.isoformat()
+        if first is None or last is None or first > last:
+            raise Invalid("Choose the last 7, 30 or 90 days, or a first and a last day.", code="test_period")
+        if last > today:
+            raise Invalid("A test cannot end after today.", code="test_period")
+        if first.year < 1900:
+            raise Invalid("Choose a first day in this century or the last.", code="test_period")
+        return first.isoformat(), last.isoformat()
+
+    def _anchor(self, workspace: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        """The agent's row in ``workflows``, made switched off if the agent never had one. A run hangs on it, and a
+        test is a run to the engine; nothing lists the row, and nothing starts it but the Studio."""
+        ws_id = workspace["id"]
+        if row["workflow_id"]:
+            wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ? AND agent_id = ?",
+                                    (row["workflow_id"], ws_id, row["id"]))
+            if wf is not None:
+                return wf
+        wf_id, ts = new_id("wf_"), now()
+        with self.engine.db.tx() as c:
+            c.execute("INSERT INTO workflows (id, workspace_id, name, description, definition, enabled, next_run_at, "
+                      "created_by, created_at, updated_at, agent_id) VALUES (?,?,?,?,?,0,NULL,?,?,?,?)",
+                      (wf_id, ws_id, row["name"], "", dumps(IDLE_DEFINITION), row["owner_id"], ts, ts, row["id"]))
+            c.execute("UPDATE agents SET workflow_id = ? WHERE id = ? AND workspace_id = ?", (wf_id, row["id"], ws_id))
+        return self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (wf_id,)) or {}
+
+    async def test(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, *, data: str,
+                   days: int | None = None, first: date | None = None, last: date | None = None) -> dict[str, Any]:
+        """The owner tries the newest version: on the sample company, or on a copy of the workspace's own datasets
+        that holds nothing dated after the last day asked for."""
+        ws_id = workspace["id"]
+        row = self._row(ws_id, agent_id)
+        self._must(row, user_id, role, OWNER)
+        if row["state"] == ARCHIVED:
+            raise Conflict("An archived agent cannot be tested. Take it out of the archive first.", code="agent_archived")
+        config = self._config(ws_id, agent_id, row["current_version"])
+        # a test of an agent with nothing to do or nothing to do it with would show nothing
+        missing = [p for p in problems(config.stored(), self.live(workspace, row["owner_id"]))
+                   if p["code"] in ("no_work", "no_abilities", "unknown_ability")]
+        if missing:
+            raise Invalid("Finish the agent before you test it: " + " ".join(i["message"] for i in missing[:5]),
+                          code="agent_incomplete", details=missing)
+        compile_agent(config)
+        marks = ", ".join("?" for _ in UNDER_WAY)
+        if agent_id in self._starting or self.engine.db.one(
+                f"SELECT 1 FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? "  # noqa: S608
+                f"AND status IN ({marks})", (agent_id, ws_id, TEST, *UNDER_WAY)):
+            raise Conflict("A test of this agent is still under way.", code="test_running")
+        if len(self._sandboxes) + len(self._starting) >= TESTS_AT_ONCE:
+            raise Conflict("Too many tests are under way on this Desk. Try again in a moment.", code="tests_busy")
+        span = None
+        if data != sandboxes.SAMPLE:
+            span = self._period(workspace, days, first, last)
+        elif days is not None or first is not None or last is not None:
+            raise Invalid("The sample company has its own dates.", code="test_period")
+        # From here the copy is being made and other requests are served meanwhile: the agent is marked, so that a
+        # second request for it is refused, and counted, so that the Desk never holds more copies than it allows.
+        self._starting.add(agent_id)
+        box = None
+        try:
+            if span is None:
+                box = await asyncio.to_thread(sandboxes.of_sample, self.engine, user_id)
+            else:
+                box = await asyncio.to_thread(sandboxes.of_workspace, self.engine, workspace, *span)
+            given = await asyncio.to_thread(trial.plan, self.engine, workspace, row["owner_id"], config.abilities, box)
+            trigger = {"type": "test", "test": box.manifest | {"sandbox": box.id, "abilities": given}}
+            wf = self._anchor(workspace, row)
+            self._sandboxes[box.id] = box
+            run_id = self.engine.workflows.start(workspace, wf, trigger, user_id, mode=TEST)
+        except BaseException:
+            if box is not None:
+                self._sandboxes.pop(box.id, None)
+                box.discard()
+            raise
+        finally:
+            self._starting.discard(agent_id)
+        self._prune_tests(ws_id, agent_id)
+        return {"run_id": run_id}
+
+    def _sandbox_of(self, run: dict[str, Any]) -> sandboxes.Sandbox | None:
+        trigger = run["trigger"] if isinstance(run.get("trigger"), dict) else loads(run.get("trigger"), {})
+        return self._sandboxes.get(str(((trigger or {}).get("test") or {}).get("sandbox")))
+
+    def trial_of(self, workspace: dict[str, Any], state: dict[str, Any], scope: AgentScope) -> trial.Trial:
+        """The test a turn of the assistant belongs to, with the copy it reads. Asked by the assistant's loop each
+        time it enters a turn whose stored list says it is a test; a test whose copy is gone goes no further."""
+        parent = state.get("parent") or {}
+        run = self.engine.db.one("SELECT id, trigger FROM workflow_runs WHERE id = ? AND workspace_id = ? AND "
+                                 "agent_id = ? AND mode = ?", (parent.get("id"), workspace["id"], scope.agent_id, TEST)
+                                 ) if parent.get("type") == "workflow_run" else None
+        box = self._sandbox_of(run) if run else None
+        if run is None or box is None:
+            raise AppError("The copy this test was reading is gone. Start the test again.", code="test_lost")
+        return trial.Trial(self.engine, box, scope, (loads(run["trigger"], {}) or {}).get("test") or {})
+
+    async def test_closing(self, run: dict[str, Any]) -> dict[str, Any]:
+        """What only the copy can tell, worked out before the copy is thrown away: where a figure the agent read
+        rests on a reading the engine had to assume, the same figures under the other reading. It is looked for
+        only when the agent read a month-end close, because that is the one place such a reading is."""
+        box = self._sandbox_of(run)
+        if box is None:
+            return {"firmness": None}
+        thread_id = trial.thread_of(self.engine, run["workspace_id"], run["id"])
+        called = {(loads(m["payload"], {}) or {}).get("name") for m in self.engine.db.all(
+            "SELECT payload FROM messages WHERE thread_id = ? AND role = 'tool'", (thread_id,))} if thread_id else set()
+        if not (called & trial.READS_A_CLOSE):
+            return {"firmness": []}
+        try:
+            return {"firmness": await asyncio.to_thread(trial.firmness, box)}
+        except AppError:
+            return {"firmness": None}          # the copy went first: not worked out, and reported as such
+
+    def test_ended(self, run: dict[str, Any]) -> None:
+        """The copy a test read is thrown away, whichever way the test ended. Asked for twice, it does nothing."""
+        trigger = run["trigger"] if isinstance(run.get("trigger"), dict) else loads(run.get("trigger"), {})
+        box = self._sandboxes.pop(str(((trigger or {}).get("test") or {}).get("sandbox")), None)
+        if box is not None:
+            box.discard()
+
+    def forget_tests(self) -> None:
+        """When the engine starts: no copy outlives the process that made it, and a test that was under way when
+        the engine stopped is ended and says why."""
+        sandboxes.clear(self.engine)
+        marks = ", ".join("?" for _ in UNDER_WAY)
+        self.engine.db.execute(f"UPDATE workflow_runs SET status = 'stopped', error = ?, finished_at = ? WHERE mode = ? "  # noqa: S608
+                               f"AND status IN ({marks})", (RESTARTED, now(), TEST, *UNDER_WAY))
+
+    @staticmethod
+    def _forget_test(c: Any, ws_id: str, run_id: str) -> None:
+        """A test and the conversation it worked in. The messages and the turn go with the conversation."""
+        c.execute("DELETE FROM threads WHERE workspace_id = ? AND visibility = ? AND channel = ?",
+                  (ws_id, TEST_CONVERSATION, dumps({"type": "workflow", "run_id": run_id})))
+        c.execute("DELETE FROM workflow_runs WHERE id = ? AND workspace_id = ? AND mode = ?", (run_id, ws_id, TEST))
+
+    def _prune_tests(self, ws_id: str, agent_id: str) -> None:
+        old = self.engine.db.all("SELECT id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? "
+                                 "ORDER BY started_at DESC LIMIT -1 OFFSET ?", (agent_id, ws_id, TEST, TESTS_KEPT))
+        if old:
+            with self.engine.db.tx() as c:
+                for r in old:
+                    self._forget_test(c, ws_id, r["id"])
+
+    def _reads_tests(self, row: dict[str, Any], user_id: str, role: str) -> None:
+        if not self._oversees(row, user_id, role):
+            raise Forbidden("Only the agent's owner or an admin reads its tests.", code="not_agent_owner")
+
+    def tests(self, ws_id: str, agent_id: str, user_id: str, role: str) -> dict[str, Any]:
+        """The tests that are kept, newest first: what each was tried on and how it ended."""
+        agent = self._row(ws_id, agent_id)
+        self._reads_tests(agent, user_id, role)
+        rows = self.engine.db.all(
+            "SELECT id, status, agent_version, trigger, error, started_at, finished_at FROM workflow_runs WHERE "
+            "agent_id = ? AND workspace_id = ? AND mode = ? ORDER BY started_at DESC LIMIT ?",
+            (agent_id, ws_id, TEST, TESTS_KEPT))
+        for r in rows:
+            test = (loads(r.pop("trigger"), {}) or {}).get("test") or {}
+            r["data"] = {k: test.get(k) for k in ("kind", "company", "from", "to")}
+        return {"tests": rows}
+
+    def test_report(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str,
+                    lang: str | None) -> dict[str, Any]:
+        agent = self._row(ws_id, agent_id)
+        self._reads_tests(agent, user_id, role)
+        out = self.engine.workflows.run_out(ws_id, run_id)
+        if out.get("agent_id") != agent_id or out.get("mode") != TEST:
+            raise NotFound("Test not found.")
+        return trial.report(self.engine, out, lang)

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, config, propose, service, templates
+from desk_engine.studio import abilities, config, propose, service, templates, trial
 from desk_engine.studio.config import Output
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,11 +58,30 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         engine = ROOT / "engine" / "desk_engine"
         raised: set[str] = set()
         for path in [*(engine / "studio").glob("*.py"), engine / "routes" / "studio.py"]:
-            raised |= set(re.findall(r'code="((?:agent_|not_agent_)[a-z_]+)"', path.read_text(encoding="utf-8")))
+            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample)[a-z_]*)"', path.read_text(encoding="utf-8")))
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
-        # a run that starts after its agent was deleted is refused inside the engine; no request of a person's gets it
-        self.assertEqual(raised - worded, {"agent_deleted"})
+        # a run that starts after its agent was deleted, and a test whose copy is gone, are refused inside the
+        # engine: no request of a person's gets either, and the second is shown as the test's own error
+        self.assertEqual(raised - worded, {"agent_deleted", "test_lost"})
         self.assertEqual(worded - raised, set())
+
+    def test_what_a_test_reports_in_codes_has_words(self) -> None:
+        limits = set(re.findall(r'"([a-z_]+)"', self.block("export const TEST_LIMITS = [", "]")))
+        self.assertEqual(limits, set(trial.LIMITS))
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function limitWords(", "\n}\n"))), limits)
+        # the limits a report can state are named in the function that states them, and are all of them
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', inspect.getsource(trial.report).split("limits = ")[1].split("return {")[0])) - {"kind"},
+                         set(trial.LIMITS))
+        reasons = set(re.findall(r'"([a-z_]+)"', self.block("export const LEFT_OUT = [", "]")))
+        self.assertEqual(reasons, set(trial.LEFT_OUT))
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function leftOutWords(", "\n}\n"))), reasons)
+        given = set(re.findall(r'"(unknown_ability|role_too_low|ability_off|sealed|nothing_in_copy|not_available)"', inspect.getsource(trial.plan)))
+        self.assertEqual(given - {"not_available"}, set(trial.LEFT_OUT))       # not_available is what "not today" is made of
+        # the periods the page offers, the states it reads a test again in, and how many it says are kept
+        self.assertEqual(tuple(int(n) for n in re.findall(r"\d+", self.block("export const TEST_DAYS = [", "]"))), service.TEST_DAYS)
+        self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const TEST_WORKING = [", "]"))), service.UNDER_WAY)
+        page = (SOURCE.parent.parent / "pages" / "studio" / "Test.tsx").read_text(encoding="utf-8")
+        self.assertEqual((service.TESTS_KEPT, "The newest twenty are kept." in page), (20, True))
 
     def test_the_kinds_the_audiences_and_the_channels_are_the_engines(self) -> None:
         kinds = set(re.findall(r"(\w+): N\(", self.block("export const KIND_WORDS: Record<AbilityKind, string> = {", "}")))

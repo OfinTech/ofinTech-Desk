@@ -37,6 +37,18 @@ COMPANIES: dict[str, dict[str, Any]] = {
 }
 
 
+#: What both invented companies are: they keep their books in riyals, by the calendar year.
+PROFILE = {"base_currency": "SAR", "country": "SA", "fiscal_year_start_month": 1, "accounting_framework": "IFRS",
+           "timezone": "Asia/Riyadh"}
+
+
+def profile(company: str = "alpha") -> dict[str, Any]:
+    """The company as a workspace would describe itself: its name and how it keeps its books."""
+    if company not in COMPANIES:
+        raise Invalid("There is no such synthetic company.", code="no_sample")
+    return {"name": COMPANIES[company]["name"]} | PROFILE
+
+
 def directory() -> Path | None:
     """Where the files are, or None when this build does not carry them (the routes then say so)."""
     here = Path(__file__).resolve().parent / "sample_data"

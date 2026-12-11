@@ -9,9 +9,10 @@ owner, a state or a version number: those are the server's, and a body that name
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..studio import abilities, templates
 from ..studio.config import NAME_CHARS, AgentConfig, words
@@ -64,6 +65,26 @@ class DraftIn(_Strict):
         if len(value) > SENTENCE_CHARS:
             raise ValueError(f"keep it to {SENTENCE_CHARS} characters; the rest is written in the builder")
         return value
+
+
+class TestIn(_Strict):
+    """What to try the agent on. The sample company has its own dates; the workspace's own data is tried up to a
+    day: the last 7, 30 or 90 days, or from one day to another."""
+    data: Literal["sample", "workspace"]
+    days: Literal[7, 30, 90] | None = None
+    first: date | None = Field(default=None, alias="from")
+    last: date | None = Field(default=None, alias="to")
+
+    @model_validator(mode="after")
+    def _one_way_to_say_when(self) -> TestIn:
+        dated = self.first is not None or self.last is not None
+        if self.data == "sample" and (self.days is not None or dated):
+            raise ValueError("the sample company has its own dates")
+        if self.data == "workspace" and (self.days is None) == (not dated):
+            raise ValueError("choose the last 7, 30 or 90 days, or a first and a last day")
+        if self.data == "workspace" and dated and (self.first is None or self.last is None or self.first > self.last):
+            raise ValueError("give a first day and a last day, in that order")
+        return self
 
 
 def _aid(ctx: Ctx) -> str:
@@ -223,3 +244,25 @@ async def runs(ctx: Ctx) -> dict[str, Any]:
 @router.get("/api/w/{ws}/agents/{aid}/runs/{rid}", role="viewer")
 async def run(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"], ctx.user_id, ctx.role)
+
+
+# -- tests -------------------------------------------------------------------------------------------------
+@router.post("/api/w/{ws}/agents/{aid}/tests", role="editor", body=TestIn)
+async def start_test(ctx: Ctx) -> dict[str, Any]:
+    """The owner tries the newest version on the sample company or on a copy of the workspace's own datasets.
+    Nothing is sent, created or changed, and nobody is told."""
+    b: TestIn = ctx.body
+    return await ctx.engine.studio.test(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), data=b.data, days=b.days,
+                                        first=b.first, last=b.last)
+
+
+@router.get("/api/w/{ws}/agents/{aid}/tests", role="viewer")
+async def tests(ctx: Ctx) -> dict[str, Any]:
+    return ctx.engine.studio.tests(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role)
+
+
+@router.get("/api/w/{ws}/agents/{aid}/tests/{rid}", role="viewer")
+async def test_report(ctx: Ctx) -> dict[str, Any]:
+    """What a test did: what it could read, what it read, what it would have done, and what it cannot tell."""
+    return await ctx.engine.read(ctx.engine.studio.test_report, ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"],
+                                 ctx.user_id, ctx.role, _lang(ctx))
