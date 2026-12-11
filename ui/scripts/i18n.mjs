@@ -24,14 +24,25 @@ if (process.argv.includes("--keys")) {
   console.log(JSON.stringify([...keys].sort(), null, 1));
   process.exit(0);
 }
+// A translation that went through a tool which could not write its letters arrives as question marks: all of it in
+// Arabic ("?????? ????"), the accented letters in Spanish and French ("visi?n"). The key is still there, so nothing
+// else in this report would say so. A question mark between two letters that the English also has (an address with
+// a query string) is not that.
+const LOST = /\?{3}|\p{L}\?\p{L}/u;
 let missingTotal = 0;
+let damagedTotal = 0;
 for (const f of fs.readdirSync(path.join(root, "i18n"))) {
   const src = fs.readFileSync(path.join(root, "i18n", f), "utf8");
   const have = new Set([...src.matchAll(/^\s*("(?:[^"\\]|\\.)*")\s*:/gm)].map((m) => JSON.parse(m[1])));
   const missing = [...keys].filter((k) => !have.has(k));
   const unused = [...have].filter((k) => !keys.has(k));
+  const damaged = [...src.matchAll(/^\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*")/gm)]
+    .map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]).filter(([k, v]) => LOST.test(v) && !LOST.test(k)).map(([k]) => k);
   missingTotal += missing.length;
-  console.log(`${f}: ${have.size - unused.length}/${keys.size} translated, ${missing.length} missing, ${unused.length} unused`);
+  damagedTotal += damaged.length;
+  console.log(`${f}: ${have.size - unused.length}/${keys.size} translated, ${missing.length} missing, ${unused.length} unused`
+    + (damaged.length ? `, ${damaged.length} that lost their letters` : ""));
   for (const k of missing.slice(0, 40)) console.log(`  missing: ${JSON.stringify(k)}`);
+  for (const k of damaged.slice(0, 40)) console.log(`  lost its letters: ${JSON.stringify(k)}`);
 }
-process.exit(process.argv.includes("--strict") && missingTotal ? 1 : 0);
+process.exit(process.argv.includes("--strict") && missingTotal + damagedTotal ? 1 : 0);
