@@ -276,6 +276,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A CSV row with a quote inside a field could be imported into the wrong columns.** The importer guesses a
+  file's dialect from its first 20,000 characters. A quote written twice inside a quoted field (`"12"" pipe"`) was
+  read as one quote only when that sample happened to hold such a field; when the first one came later in the file,
+  the field was cut at the quote and every column after it moved one to the right, on that row only, with nothing
+  to say so. In a general ledger that put a line's party under another column. A doubled quote is now always read
+  as one quote, in comma and semicolon files alike, and in a CSV added to the documents as well.
+
 - **A date that is no day of the calendar no longer decides how a statement is dated.** The order of a statement's
   numeric dates was settled by counting dates with a number above 12 in them, on the two numbers alone. `31/04/2026`
   has a 31 and a 4 and is a day in neither order, yet it counted for day first: one mistyped row under `04/07/2026`

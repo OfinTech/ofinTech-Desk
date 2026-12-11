@@ -94,6 +94,10 @@ class Units(unittest.TestCase):
         self.assertEqual([s.heading for s in md], ["Close", "Accruals"])
         eml = extract(b"From: ap@vendor.test\nSubject: Invoice 77\nContent-Type: text/plain\n\nTotal due 1,200.00", "m.eml")
         self.assertIn("Total due 1,200.00", eml[0].text)
+        # a quote written twice inside a field is one quote, also when the first such field comes late in the file
+        late = ("Item,Note,Price\n" + "Bolt,Plain steel bolt for the frame,4\n" * 700
+                + 'Pipe,"12"" wide, cut to length",350\n').encode()
+        self.assertEqual(extract(late, "prices.csv")[0].text.splitlines()[-1], 'Pipe | 12" wide, cut to length | 350')
         with self.assertRaises(Exception) as ctx:
             extract(make_pdf([""]), "scan.pdf")
         self.assertEqual(getattr(ctx.exception, "code", ""), "needs_ocr")

@@ -247,7 +247,9 @@ def _csv(data: bytes) -> list[Section]:
         dialect = csv.Sniffer().sniff(text[:20000], delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
-    lines = [" | ".join(r) for i, r in enumerate(csv.reader(io.StringIO(text), dialect)) if i < 50000 and any(r)]
+    # doublequote: a quote written twice inside a field is one quote, whatever the sample held (data/importer.py)
+    lines = [" | ".join(r) for i, r in enumerate(csv.reader(io.StringIO(text), dialect, doublequote=True))
+             if i < 50000 and any(r)]
     return [Section("\n".join(lines))]
 
 
