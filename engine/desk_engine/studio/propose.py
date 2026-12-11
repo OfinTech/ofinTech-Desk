@@ -52,8 +52,9 @@ JOB, HOW, ABILITIES, WHEN = 0, 1, 2, 3
 
 # Every question a draft can come back with, and every reason the plain rules filled in the form instead of a model.
 # The interface has a sentence for each in its four languages (ui/src/lib/studio.ts).
-QUESTION_CODES = ("check_abilities", "choose_abilities", "abilities_to_choose", "abilities_not_usable", "check_timetable",
-                  "no_timetable", "result_for_others", "not_taken")
+# ``abilities_not_yet`` is a template's alone (templates.py): ticked, with nothing to work on yet.
+QUESTION_CODES = ("check_abilities", "choose_abilities", "abilities_to_choose", "abilities_not_usable", "abilities_not_yet",
+                  "check_timetable", "no_timetable", "result_for_others", "not_taken")
 RULES_REASONS = ("no_model", "no_api_key", "sealed", "model_failed", "unreadable_reply")
 
 PROMPT = """You fill in the form of an agent for an accounting team. The text between the markers is what one

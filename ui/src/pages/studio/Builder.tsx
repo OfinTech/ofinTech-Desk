@@ -10,8 +10,9 @@ import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad
 import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
   draftProblems, emptyConfig, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst, rulesWords,
-  sameConfig, toSave, weekdayName,
+  sameConfig, scheduleWords, toSave, weekdayName,
   type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Proposal, type Recipients, type Schedule,
+  type Template,
 } from "../../lib/studio";
 import { Facts, Problems, translated, useCatalog } from "./parts";
 
@@ -30,12 +31,15 @@ export function Builder({ id }: { id?: string }): ReactNode {
   const loaded = useLoad<Agent | null>(() => (id ? get<Agent>(wsPath(ws, `/agents/${id}`)) : Promise.resolve(null)), [ws.id, id]);
   const catalog = useCatalog();
   const skills = useLoad(() => get<Skill[]>(wsPath(ws, "/skills")), [ws.id]);
+  // the agents a person can start from, in the language of the interface; asked for only where a new agent begins
+  const templates = useLoad<Template[]>(() => (id ? Promise.resolve([]) : get<Template[]>(wsPath(ws, `/agent-templates?lang=${lang()}`))), [ws.id, id]);
   const [draft, setDraft] = useState<AgentConfig | null>(id ? null : unsaved.get(key) || emptyConfig());
   const [brought, setBrought] = useState(Boolean(unsaved.get(key)));    // whether the form holds what was left unsaved
   const [step, setStep] = useState(0);
   const [note, setNote] = useState("");
   const [sentence, setSentence] = useState("");
-  const [proposal, setProposal] = useState<Proposal | null>(null);       // the draft on the page came from a sentence
+  const [proposal, setProposal] = useState<Proposal | null>(null);       // the draft on the page came from a sentence or a template
+  const [chosen, setChosen] = useState("");                               // the name of the template it came from
   const { busy, run } = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -92,6 +96,17 @@ export function Builder({ id }: { id?: string }): ReactNode {
     setStep(0);
   }
 
+  /** A template as a draft. Like a proposal, it fills in the form and saves nothing. */
+  async function start(template: Template) {
+    const out = await run(() => translated(get<Proposal>(wsPath(ws, `/agent-templates/${template.id}?lang=${lang()}`))));
+    if (!out) return;
+    const filled = readConfig(out.config);
+    set({ ...filled, responsibilities: filled.responsibilities.length ? filled.responsibilities : [""] });
+    setChosen(template.name);
+    setProposal(out);
+    setStep(0);
+  }
+
   async function save(switchOn: boolean) {
     const config = toSave(draft as AgentConfig);
     const path = wsPath(ws, "/agents");
@@ -138,12 +153,35 @@ export function Builder({ id }: { id?: string }): ReactNode {
           <div><button className="btn primary" disabled={busy || !sentence.trim()} onClick={propose}>{tr("Propose a draft")}</button></div>
         </section>
       )}
+      {!agent && !proposal && !dirty && Boolean(templates.data?.length) && (
+        <section className="panel panel-pad stack studio-sentence" aria-labelledby="templates-heading">
+          <h2 className="h3" id="templates-heading">{tr("Start from a template")}</h2>
+          <p className="small muted" style={{ margin: 0 }}>{tr("Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.")}</p>
+          <ul className="studio-templates">
+            {(templates.data || []).map((t) => (
+              <li key={t.id}>
+                <strong><bdi>{t.name}</bdi></strong>
+                <span className="small">{t.description}</span>
+                <div className="xs muted">
+                  <span>{tr("What it may read and do")}</span>
+                  <ul>{t.abilities.map((a) => <li key={a.id}>{a.title}</li>)}</ul>
+                </div>
+                <span className="xs muted">{scheduleWords(t.schedule, tr, formatLocale())}</span>
+                {/* named with the words the button shows first, so that saying them finds it */}
+                <button className="btn small" disabled={busy} onClick={() => start(t)}
+                  aria-label={`${tr("Use template")}: ${t.name}`}>{tr("Use template")}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {proposal && (
         <section className="notice studio-proposal" aria-labelledby="proposal-heading">
           <div className="spread">
-            <strong id="proposal-heading">{tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
+            <strong id="proposal-heading">{proposal.source === "template"
+              ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen }) : tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
             <button className="btn small" onClick={() => { unsaved.delete(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
-              {tr("Discard the proposal")}</button>
+              {proposal.source === "template" ? tr("Discard the template") : tr("Discard the proposal")}</button>
           </div>
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
           <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>

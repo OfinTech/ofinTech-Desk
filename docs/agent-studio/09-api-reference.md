@@ -33,6 +33,8 @@ translates from.
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=` |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
+| `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
+| `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 
@@ -96,10 +98,28 @@ sentence for each in its four languages, and `tests/test_agent_studio_interface.
 
 `config` is a whole configuration, ready for `POST agents`. `questions` are what the person should decide, each
 with the step of the builder that answers it (0 to 3); the codes are `check_abilities`, `choose_abilities`,
-`abilities_to_choose`, `abilities_not_usable`, `check_timetable`, `no_timetable`, `result_for_others` and
-`not_taken`. `source` is `model` or `rules`, and `why_rules` says why the rules filled in the form: `no_model`,
-`no_api_key`, `sealed`, `model_failed` or `unreadable_reply`. What is taken from a sentence and from a reply is in
-`07-agent-configuration-schema.md`.
+`abilities_to_choose`, `abilities_not_usable`, `abilities_not_yet`, `check_timetable`, `no_timetable`,
+`result_for_others` and `not_taken`. `source` is `model` or `rules`, and `why_rules` says why the rules filled in
+the form: `no_model`, `no_api_key`, `sealed`, `model_failed` or `unreadable_reply`. What is taken from a sentence
+and from a reply is in `07-agent-configuration-schema.md`.
+
+A draft opened from a template has the same shape, with `"source": "template"`, the template's id in `template`,
+an empty `ignored` and no `why_rules`. `abilities_not_yet` is its question alone: abilities that are ticked and
+have nothing to work on in this workspace yet.
+
+## A template
+
+```json
+{"id": "cash_flow", "name": "Cash flow watch", "description": "Reports the money in the bank, …",
+ "responsibilities": ["Report the bank balance at the end of the month …", "…"],
+ "abilities": [{"id": "cash_runway", "title": "Read how long the cash lasts"}, {"id": "…", "title": "…"}],
+ "asks_first": [], "schedule": {"type": "schedule", "cron": "30 7 * * 1", "timezone": null}}
+```
+
+`abilities` are the ones the template needs and the ones it uses where they exist, with the catalog's titles in the
+language asked for. `asks_first` are abilities that create, change or send, which a draft never ticks. The ids are
+`accounts_receivable`, `duplicate_payments`, `cash_flow`, `expense_review` and `month_end_close`; an id that is not
+one of them answers `404`.
 
 ## An ability
 

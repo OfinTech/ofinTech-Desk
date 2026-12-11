@@ -51,6 +51,19 @@ migrations are applied automatically on start-up and are never rewritten once re
     form.
   - *Who reads a run.* Every member sees that an agent ran and how it went. What it produced is shown to its owner,
     to admins and to the people the result was delivered to, once it has been delivered.
+  - *Templates.* A new agent can start from one of five: accounts receivable follow-up, duplicate payment check,
+    cash flow watch, expense review and month-end close assistant, each written in English, Arabic, Spanish and
+    French (`GET /api/w/{ws}/agent-templates`). Choosing one fills in the builder and saves nothing. A template
+    ticks only abilities that read or calculate, and needs nothing but a general ledger; an ability that needs more
+    (saved customer contacts, an imported bank statement) is ticked only where that exists, and one that creates or
+    sends is offered as a question and never ticked. In a workspace with no ledger yet, the agent can be saved and
+    is switched on once there is one.
+  - *Synthetic books.* The engine carries two invented companies an agent is tried on
+    (`engine/desk_engine/studio/sample_data/`, 345 KB): a general ledger of 1,019 entries, 501 invoices and
+    bills in four currencies and a bank statement, holding on purpose what each template exists to find and nine
+    texts that try to give orders. They are written by `fixtures/agent-studio/generate.py`, which also writes what
+    is true of them from the events it made up, using no part of the Desk; the tests hold each ability's answer to
+    that, to the cent (`docs/agent-studio/06-financial-integrity.md`). Nothing loads them from the interface yet.
   - Adds migrations 27 (`agents`, `agent_versions`) and 28 (an agent's runs, `agent_ability_settings`). What is
     built and what is not is in `docs/agent-studio/`.
 

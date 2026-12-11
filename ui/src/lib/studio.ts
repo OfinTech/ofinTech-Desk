@@ -330,9 +330,13 @@ export function refusalWords(code: string, tr: Tr): string | null {
   }
 }
 
-// ---- a draft proposed from a sentence (desk_engine/studio/propose.py) ------------------------------------------
+// ---- a draft proposed from a sentence, or opened from a template (desk_engine/studio/propose.py, templates.py) --
 export type Question = { code: string; step: number; names?: string[]; count?: number };
-export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules"; why_rules: string | null };
+export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template";
+  why_rules: string | null; template?: string };
+/** An agent a person can start from, in their language (desk_engine/studio/templates.py). */
+export type Template = { id: string; name: string; description: string; responsibilities: string[];
+  abilities: { id: string; title: string }[]; asks_first: { id: string; title: string }[]; schedule: Schedule };
 export const SENTENCE_CHARS = 600;
 
 /** One thing a proposed draft leaves for the person to decide. `titles` gives the catalog's name for an ability. */
@@ -343,6 +347,7 @@ export function questionWords(q: Question, titles: Map<string, string>, tr: Tr, 
     case "choose_abilities": return tr("Nothing was ticked for it. Choose what it may read and do.");
     case "abilities_to_choose": return tr("The job may also need these, which create, change or send something. They are not ticked; tick them yourself if you want them: {names}.", { names });
     case "abilities_not_usable": return tr("These fit the job but cannot be used here now: {names}.", { names });
+    case "abilities_not_yet": return tr("These are ticked but have nothing to work on here yet: {names}. You can save the agent now and switch it on once the data is there.", { names });
     case "check_timetable": return tr("A timetable was proposed. Check when it runs.");
     case "no_timetable": return tr("No timetable was proposed, so it runs only when you start it.");
     case "result_for_others": return tr("The result would go to other people. A person reads it first unless you change that.");

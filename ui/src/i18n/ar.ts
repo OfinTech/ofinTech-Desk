@@ -2303,5 +2303,9 @@ const d: Record<string, string> = {
   "What it produced is shown to its owner, to admins and to the people it was delivered to.": "ما أنتجه يظهر لمالكه وللمسؤولين ولمن سُلّمت إليهم النتيجة.",
   "Possibly paid twice": "دفع مكرر محتمل",
   "{0} paid twice within a week ({1} and {2}){3}.": "تم دفع {0} مرتين خلال أسبوع ({1} و {2}){3}.",
+  "Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.": "كل قالب من هذه يقرأ ويقدّم تقريراً، ولا يرسل أي منها شيئاً ولا يغيّره. اختيار أحدها يملأ الخطوات الخمس. لا يُحفظ شيء، ويمكنك تغيير كل كلمة.",
+  "From the template “{name}”. Nothing is saved yet.": "من القالب «{name}». لم يُحفظ شيء بعد.",
+  "Discard the template": "تجاهل القالب",
+  "These are ticked but have nothing to work on here yet: {names}. You can save the agent now and switch it on once the data is there.": "هذه القدرات محددة لكن ليس لديها ما تعمل عليه هنا بعد: {names}. يمكنك حفظ الوكيل الآن وتفعيله عندما تتوفر البيانات.",
 };
 export default d;

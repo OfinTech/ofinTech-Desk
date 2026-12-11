@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..studio import abilities
+from ..studio import abilities, templates
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.propose import SENTENCE_CHARS, propose
 from ..web import Ctx, Router
@@ -86,6 +86,21 @@ async def propose_draft(ctx: Ctx) -> dict[str, Any]:
     """A draft configuration proposed from one sentence, with the questions it leaves open. Nothing is saved and
     nothing is switched on: the caller reads the draft and creates an agent from it, or does not."""
     return await propose(ctx.engine, ctx.workspace, ctx.user_id, ctx.body.sentence, ctx.body.lang or _lang(ctx))
+
+
+# -- templates ------------------------------------------------------------------------------------------------
+@router.get("/api/w/{ws}/agent-templates", role="viewer")
+async def list_templates(ctx: Ctx) -> list[dict[str, Any]]:
+    """The agents a person can start from, in their language: what each is for, what it reads and when it runs."""
+    return templates.catalog(ctx.engine, _lang(ctx))
+
+
+@router.get("/api/w/{ws}/agent-templates/{name}", role="editor")
+async def template_draft(ctx: Ctx) -> dict[str, Any]:
+    """One template as a draft for this person in this workspace, in the shape of a draft proposed from a sentence.
+    Nothing is saved: the caller reads the draft and creates an agent from it, or does not."""
+    return await ctx.engine.read(templates.draft, ctx.engine, ctx.workspace, ctx.user_id,
+                                 ctx.request.path_params["name"], _lang(ctx))
 
 
 # -- abilities ------------------------------------------------------------------------------------------------

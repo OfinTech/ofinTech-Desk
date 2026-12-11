@@ -2303,5 +2303,9 @@ const d: Record<string, string> = {
   "What it produced is shown to its owner, to admins and to the people it was delivered to.": "Ce qu’il a produit est montré à son propriétaire, aux administrateurs et aux personnes à qui il a été remis.",
   "Possibly paid twice": "Paiement en double possible",
   "{0} paid twice within a week ({1} and {2}){3}.": "{0} payé deux fois en une semaine ({1} et {2}){3}.",
+  "Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.": "Chacun de ces modèles lit et rend compte ; aucun n’envoie ni ne modifie quoi que ce soit. En choisir un remplit les cinq étapes. Rien n’est enregistré, et vous pouvez changer chaque mot.",
+  "From the template “{name}”. Nothing is saved yet.": "À partir du modèle « {name} ». Rien n’est encore enregistré.",
+  "Discard the template": "Ignorer le modèle",
+  "These are ticked but have nothing to work on here yet: {names}. You can save the agent now and switch it on once the data is there.": "Celles-ci sont cochées mais n’ont encore rien sur quoi travailler ici : {names}. Vous pouvez enregistrer l’agent maintenant et l’activer quand les données seront là.",
 };
 export default d;

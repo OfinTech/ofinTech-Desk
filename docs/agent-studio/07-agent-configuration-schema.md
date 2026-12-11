@@ -146,6 +146,32 @@ are left for the person to tick, which cannot be used here, whether a timetable 
 goes to other people, and how many things were not taken. The audit log records `agent.propose` with where the
 draft came from and counts, and none of the words.
 
+## A draft opened from a template
+
+`GET /api/w/{ws}/agent-templates` lists five agents a person can start from, and
+`GET /api/w/{ws}/agent-templates/{id}` answers with one of them as a draft, in the same shape as a draft proposed
+from a sentence (`engine/desk_engine/studio/templates.py`). It saves nothing and writes nothing to the audit log:
+creating an agent from the draft is the person's own, separate request, and what they create is an ordinary agent
+whose every word they can change.
+
+A template is data in the engine: a name, a description, four to six responsibilities and a few rules, in English,
+Arabic, Spanish and French, with three lists of abilities and a timetable. What the draft holds is decided by code
+for this person in this workspace:
+
+| In the template | In the draft | Test |
+|---|---|---|
+| `abilities`: what the job needs. Each reads or calculates, and each is usable as soon as the workspace has a general ledger | Ticked when the person can use it now. Ticked too when it only has nothing to work on yet, and named in the question `abilities_not_yet`: the agent can be saved, and is not switched on until the data is there. Left unticked and named (`abilities_not_usable`) when the person's role is too low, an admin switched it off, or it would send data out of a workspace that keeps its data inside | `test_a_draft_ticks_what_can_be_used_and_says_what_cannot` |
+| `when_there`: what helps where it exists (saved customer contacts, an imported bank statement). Reads or calculates | Ticked only when it can be used now; otherwise named as not usable here | the same test |
+| `asks_first`: what creates, changes or sends and would fit the job | Never ticked. Named in `abilities_to_choose` when the person could use it now, and not mentioned otherwise | the same test |
+| The words, in the language asked for (`?lang=`, or the person's own) | Validated as a person's own words are | `test_each_is_written_in_four_languages_and_ticks_only_what_reads` |
+| The timetable | One of the builder's shapes, as cron, with no time zone of its own | the same test |
+| Who hears the result | The person who made the agent, always | the same test |
+
+No template ticks an ability that creates, changes or sends, and none ticks one that reads the whole of a dataset
+(`query_dataset`): each of the five reads the ledger through an ability that answers one question. The five, what
+each one's abilities find on the synthetic books and what that was held against are in
+`06-financial-integrity.md`; how a template is written is in `11-template-contribution-guide.md`.
+
 ## Versions
 
 - Every save is a new version. No version is ever changed afterwards.

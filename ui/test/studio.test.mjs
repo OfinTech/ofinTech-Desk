@@ -179,13 +179,13 @@ test("abilities are listed by group in the catalog's order, and found by the wor
 test("every question of a proposed draft and every reason for the plain rules has words", () => {
   const titles = new Map([["ageing_report", "Read what customers owe"], ["gmail_send", "Send an e-mail from Gmail"]]);
   const said = new Set();
-  for (const code of ["check_abilities", "choose_abilities", "abilities_to_choose", "abilities_not_usable", "check_timetable",
-    "no_timetable", "result_for_others", "not_taken"]) {
+  for (const code of ["check_abilities", "choose_abilities", "abilities_to_choose", "abilities_not_usable", "abilities_not_yet",
+    "check_timetable", "no_timetable", "result_for_others", "not_taken"]) {
     const words = questionWords({ code, step: 2, names: ["ageing_report", "gmail_send", "unknown_one"], count: 3 }, titles, tr, "en-GB");
     assert.ok(words && words !== code && !words.includes("{names}") && !words.includes("{n}"), code);
     said.add(words);
   }
-  assert.equal(said.size, 8);
+  assert.equal(said.size, 9);
   // an ability is named by the catalog's title, and by its id only when the catalog has none
   assert.ok(questionWords({ code: "abilities_to_choose", step: 2, names: ["gmail_send", "unknown_one"] }, titles, tr, "en-GB")
     .endsWith("Send an e-mail from Gmail and unknown_one."));

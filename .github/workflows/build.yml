@@ -184,6 +184,17 @@ jobs:
           found=$(find dist/desk-engine -path '*desk_engine/demo_company/HarborLine_General_Ledger.xlsx' | head -n 1)
           [ -n "$found" ] || { echo "::error::the engine bundle has no desk_engine/demo_company"; exit 1; }
           echo "$found"
+      - name: The bundle carries the synthetic books of Agent Studio
+        # Data again, named in build_engine.py and read from beside desk_engine/studio/sample.py: the ledger an
+        # agent is tried on and the answers its abilities are held against.
+        working-directory: engine
+        shell: bash
+        run: |
+          for f in expected.json alpha/general_ledger.csv; do
+            found=$(find dist/desk-engine -path "*desk_engine/studio/sample_data/$f" | head -n 1)
+            [ -n "$found" ] || { echo "::error::the engine bundle has no desk_engine/studio/sample_data/$f"; exit 1; }
+            echo "$found"
+          done
       - name: Build UI
         working-directory: ui
         run: |

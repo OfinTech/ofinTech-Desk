@@ -77,30 +77,30 @@ TITLES: dict[str, dict[str, str]] = {
         "es": "Leer un indicador en detalle", "fr": "Lire un indicateur en détail"},
     "month_end_close": {
         "en": "Read where the month-end close stands", "ar": "قراءة حالة إقفال نهاية الشهر",
-        "es": "Leer el estado del cierre mensual", "fr": "Lire l'état de la clôture mensuelle"},
+        "es": "Leer el estado del cierre mensual", "fr": "Lire l’état de la clôture mensuelle"},
     "prepare_month_end_close": {
         "en": "Prepare the month-end close: proposals only, nothing is posted",
         "ar": "تجهيز إقفال نهاية الشهر: مقترحات فقط، ولا يُرحَّل شيء",
         "es": "Preparar el cierre mensual: solo propuestas, no se contabiliza nada",
-        "fr": "Préparer la clôture mensuelle : des propositions seulement, rien n'est comptabilisé"},
+        "fr": "Préparer la clôture mensuelle : des propositions seulement, rien n’est comptabilisé"},
     "weekly_cash_forecast": {
-        "en": "Read the thirteen-week cash forecast", "ar": "قراءة توقع السيولة النقدية لثلاثة عشر أسبوعًا",
+        "en": "Read the thirteen-week cash forecast", "ar": "قراءة توقع السيولة النقدية لثلاثة عشر أسبوعاً",
         "es": "Leer la previsión de tesorería a trece semanas",
         "fr": "Lire la prévision de trésorerie à treize semaines"},
     # colleagues
     "message_colleague": {
         "en": "Send a message to a member of the workspace", "ar": "إرسال رسالة إلى أحد أعضاء مساحة العمل",
         "es": "Enviar un mensaje a un miembro del espacio de trabajo",
-        "fr": "Envoyer un message à un membre de l'espace de travail"},
+        "fr": "Envoyer un message à un membre de l’espace de travail"},
     # cost centres
     "cost_centre_lines": {
         "en": "Read the ledger lines behind a cost centre", "ar": "قراءة قيود دفتر الأستاذ الخاصة بمركز تكلفة",
         "es": "Leer los apuntes del libro mayor de un centro de coste",
-        "fr": "Lire les écritures du grand livre d'un centre de coût"},
+        "fr": "Lire les écritures du grand livre d’un centre de coût"},
     "cost_centre_report": {
         "en": "Read a cost centre's cost, revenue and budget", "ar": "قراءة تكلفة مركز تكلفة وإيراده وموازنته",
         "es": "Leer el coste, los ingresos y el presupuesto de un centro de coste",
-        "fr": "Lire les coûts, les produits et le budget d'un centre de coût"},
+        "fr": "Lire les coûts, les produits et le budget d’un centre de coût"},
     "list_cost_centres": {
         "en": "List the cost centres", "ar": "عرض مراكز التكلفة",
         "es": "Listar los centros de coste", "fr": "Lister les centres de coût"},
@@ -111,14 +111,14 @@ TITLES: dict[str, dict[str, str]] = {
         "en": "Read the columns and the usual values of a dataset",
         "ar": "قراءة أعمدة مجموعة بيانات وقيمها المعتادة",
         "es": "Leer las columnas y los valores habituales de un conjunto de datos",
-        "fr": "Lire les colonnes et les valeurs habituelles d'un jeu de données"},
+        "fr": "Lire les colonnes et les valeurs habituelles d’un jeu de données"},
     "list_datasets": {
         "en": "List the datasets", "ar": "عرض مجموعات البيانات",
         "es": "Listar los conjuntos de datos", "fr": "Lister les jeux de données"},
     "query_dataset": {
         "en": "Total and group the figures of a dataset", "ar": "جمع أرقام مجموعة بيانات وتبويبها",
         "es": "Sumar y agrupar las cifras de un conjunto de datos",
-        "fr": "Totaliser et regrouper les chiffres d'un jeu de données"},
+        "fr": "Totaliser et regrouper les chiffres d’un jeu de données"},
     # files
     "create_report": {
         "en": "Create a Word report with its Excel workbook", "ar": "إنشاء تقرير Word مع مصنف Excel مرافق له",
@@ -130,21 +130,21 @@ TITLES: dict[str, dict[str, str]] = {
         "es": "Crear un libro de Excel con cifras trazables", "fr": "Créer un classeur Excel aux chiffres traçables"},
     "edit_file": {
         "en": "Edit one of your Excel or Word files", "ar": "تعديل أحد ملفاتك من Excel أو Word",
-        "es": "Editar uno de sus archivos de Excel o Word", "fr": "Modifier l'un de vos fichiers Excel ou Word"},
+        "es": "Editar uno de sus archivos de Excel o Word", "fr": "Modifier l’un de vos fichiers Excel ou Word"},
     "get_file_review": {
         "en": "Read the review findings of a file", "ar": "قراءة ملاحظات المراجعة على ملف",
         "es": "Leer las observaciones de la revisión de un archivo",
-        "fr": "Lire les remarques de la révision d'un fichier"},
+        "fr": "Lire les remarques de la révision d’un fichier"},
     "inspect_file": {
         "en": "Read one of your Excel or Word files", "ar": "قراءة أحد ملفاتك من Excel أو Word",
-        "es": "Leer uno de sus archivos de Excel o Word", "fr": "Lire l'un de vos fichiers Excel ou Word"},
+        "es": "Leer uno de sus archivos de Excel o Word", "fr": "Lire l’un de vos fichiers Excel ou Word"},
     "open_file_for_editing": {
         "en": "Make a copy of a document that can be edited", "ar": "إنشاء نسخة قابلة للتعديل من مستند",
-        "es": "Crear una copia editable de un documento", "fr": "Créer une copie modifiable d'un document"},
+        "es": "Crear una copia editable de un documento", "fr": "Créer une copie modifiable d’un document"},
     # ledger and calculations
     "account_activity": {
         "en": "Read what was posted on one account", "ar": "قراءة حركة حساب واحد",
-        "es": "Leer los movimientos de una cuenta", "fr": "Lire les mouvements d'un compte"},
+        "es": "Leer los movimientos de una cuenta", "fr": "Lire les mouvements d’un compte"},
     "ageing_report": {
         "en": "Read what customers owe and what is owed to suppliers, by age",
         "ar": "قراءة أعمار الذمم المدينة والذمم الدائنة",
@@ -166,7 +166,7 @@ TITLES: dict[str, dict[str, str]] = {
         "fr": "Convertir des montants avec un taux que vous donnez"},
     "calc_depreciation": {
         "en": "Calculate a depreciation schedule", "ar": "حساب جدول الإهلاك",
-        "es": "Calcular un cuadro de amortización", "fr": "Calculer un plan d'amortissement"},
+        "es": "Calcular un cuadro de amortización", "fr": "Calculer un plan d’amortissement"},
     "calc_financial_ratios": {
         "en": "Calculate financial ratios", "ar": "حساب النسب المالية",
         "es": "Calcular ratios financieros", "fr": "Calculer des ratios financiers"},
@@ -175,7 +175,7 @@ TITLES: dict[str, dict[str, str]] = {
         "es": "Calcular tasas de crecimiento", "fr": "Calculer des taux de croissance"},
     "calc_loan_schedule": {
         "en": "Calculate a loan's payment schedule", "ar": "حساب جدول سداد قرض",
-        "es": "Calcular el cuadro de pagos de un préstamo", "fr": "Calculer l'échéancier d'un prêt"},
+        "es": "Calcular el cuadro de pagos de un préstamo", "fr": "Calculer l’échéancier d’un prêt"},
     "calc_npv_irr": {
         "en": "Calculate net present value and internal rate of return",
         "ar": "حساب صافي القيمة الحالية ومعدل العائد الداخلي",
@@ -188,7 +188,7 @@ TITLES: dict[str, dict[str, str]] = {
     "calc_variance": {
         "en": "Calculate the variance between budget and actual", "ar": "حساب الانحراف بين الموازنة والفعلي",
         "es": "Calcular la desviación entre el presupuesto y lo real",
-        "fr": "Calculer l'écart entre le budget et le réel"},
+        "fr": "Calculer l’écart entre le budget et le réel"},
     "calc_what_if": {
         "en": "Calculate what a profit becomes after a change", "ar": "حساب ما يصير إليه الربح بعد تغيير",
         "es": "Calcular en qué queda un beneficio tras un cambio",
@@ -210,13 +210,13 @@ TITLES: dict[str, dict[str, str]] = {
         "es": "Leer los estados financieros mensuales", "fr": "Lire les états financiers mensuels"},
     "ledger_anomalies": {
         "en": "Read postings that break the usual pattern", "ar": "قراءة القيود الخارجة عن النمط المعتاد",
-        "es": "Leer los apuntes que se salen de lo habitual", "fr": "Lire les écritures qui sortent de l'habitude"},
+        "es": "Leer los apuntes que se salen de lo habitual", "fr": "Lire les écritures qui sortent de l’habitude"},
     "ledger_entries": {
         "en": "Read entries of the general ledger", "ar": "قراءة قيود دفتر الأستاذ العام",
         "es": "Leer asientos del libro mayor", "fr": "Lire des écritures du grand livre"},
     "profit_drivers": {
         "en": "Read what explains a month's profit", "ar": "قراءة ما يفسّر ربح الشهر",
-        "es": "Leer qué explica el beneficio de un mes", "fr": "Lire ce qui explique le résultat d'un mois"},
+        "es": "Leer qué explica el beneficio de un mes", "fr": "Lire ce qui explique le résultat d’un mois"},
     # Gmail and Google Drive
     "drive_add_document": {
         "en": "Add a file from Google Drive to the documents", "ar": "إضافة ملف من Google Drive إلى المستندات",
@@ -232,7 +232,7 @@ TITLES: dict[str, dict[str, str]] = {
         "fr": "Importer une feuille de calcul de Google Drive comme jeu de données"},
     "gmail_create_draft": {
         "en": "Prepare a Gmail draft for you to send", "ar": "تجهيز مسودة في Gmail لترسلها أنت",
-        "es": "Preparar un borrador de Gmail para que usted lo envíe",
+        "es": "Preparar un borrador de Gmail para que lo envíes tú",
         "fr": "Préparer un brouillon Gmail que vous enverrez vous-même"},
     "gmail_import_attachment": {
         "en": "Import an e-mail attachment as a dataset", "ar": "استيراد مرفق بريد إلكتروني كمجموعة بيانات",
@@ -255,7 +255,7 @@ TITLES: dict[str, dict[str, str]] = {
     "check_invoice": {
         "en": "Check an invoice's figures against its own text", "ar": "التحقق من أرقام فاتورة مقابل نصها",
         "es": "Comprobar las cifras de una factura con su propio texto",
-        "fr": "Vérifier les chiffres d'une facture avec son propre texte"},
+        "fr": "Vérifier les chiffres d’une facture avec son propre texte"},
     "list_documents": {
         "en": "List the documents", "ar": "عرض المستندات", "es": "Listar los documentos", "fr": "Lister les documents"},
     "read_document": {

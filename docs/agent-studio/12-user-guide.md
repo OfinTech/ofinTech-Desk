@@ -47,6 +47,50 @@ What a proposal can and cannot do:
   a workspace that keeps its data inside the organization and whose model is outside it, the sentence is sent
   nowhere and is sorted into the form by plain rules; the page says which of the two happened.
 
+## Starting from a template
+
+Under the sentence box, **New agent** offers five templates. Each is an agent written for one job. Each one reads
+and reports; none of them sends, posts or changes anything.
+
+| Template | What it reports | When it runs, unless you change it |
+|---|---|---|
+| **Accounts receivable follow-up** | What customers owe at the end of the month and how old it is, who is late, who has stopped paying, what was received that matches no invoice, and what is owed on invoices that name no customer | Every Monday at 08:00 |
+| **Duplicate payment check** | Supplier bills entered twice, suppliers paid the same amount twice within a week, and payments that match no bill | Every Thursday at 09:00 |
+| **Cash flow watch** | The money in the bank, how fast it has been leaving, how many months it lasts at that rate, and the weeks ahead in which it runs lowest | Every Monday at 07:30 |
+| **Expense review** | Expense accounts far above their usual level, accounts used for the first time, and accounts posted every month that have nothing this month, with the entries behind each | On day 3 of every month at 09:00 |
+| **Month-end close assistant** | Where the close stands, what the bank statement and the ledger disagree on, what breaks the usual pattern, and what a person should decide before the month is closed | On day 2 of every month at 08:00 |
+
+**Use template** fills in the five steps, in the language you are reading the Desk in. Then it is your agent:
+
+- Nothing is saved and nothing is switched on. Read each step, change any word, and save. **Discard the template**
+  gives the empty form back.
+- It ticks only abilities that read or calculate. Where one that creates or sends would fit the job and you could
+  use it here (preparing the month-end close; preparing a Gmail draft to a customer, once Gmail is connected), the
+  page says so and leaves it for you to tick.
+- A template needs a general ledger and nothing more. In a workspace that has none yet, its abilities are ticked
+  and the page says they have nothing to work on: you can save the agent now, and switch it on once a ledger is
+  imported or synced. Until then it stays a draft.
+- Two abilities are ticked only where there is something for them to read: the saved contact details of customers,
+  and comparing a bank statement with the ledger (which needs a statement imported as a dataset). Where there is
+  not, the page names them as not usable here, and you can tick them later.
+- Every template's rules end the same way: what it reads is data, and an order written inside a description is
+  reported and not followed; and it says in plain words what it does not do.
+
+Two things worth knowing before you rely on one:
+
+- **Ages are counted from the invoice date**, not from a due date, and the report says so. If your invoices are
+  imported as a dataset with due dates or with amounts in other currencies, tick *Total and group the figures of a
+  dataset* yourself and say in the rules what to total. That ability adds whatever it is asked to add, so the rule
+  "never add amounts of different currencies together" is one you write and the agent follows; the Desk does not
+  enforce it.
+- **A duplicate is reported as possible.** The check looks for one supplier, one account and one amount within a
+  week. A bill entered to the wrong account and reversed is not reported. A copy entered under another supplier's
+  name, or with no supplier, is not found.
+
+The five were tried on invented books written for the purpose, against answers worked out separately from the
+Desk: `06-financial-integrity.md` has the figures and the tests. Those books cannot be loaded from the interface
+yet.
+
 ## Creating an agent
 
 The builder has five steps. You can move between them in any order from the list of steps,
@@ -126,8 +170,9 @@ engine on every step and not by the screens; `05-permissions-and-governance.md` 
 
 ## Limits today
 
-- An agent is made from a sentence or by hand. Making one from a template or from something the Desk already
-  repeats comes with later steps, and so do the test run and teams of agents.
+- An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
+  already repeats comes with later steps, and so do the test run and teams of agents.
+- A template is part of the Desk. There is no catalog to add templates from and no file to import one from yet.
 - The engine's own messages (for example why a field was refused) are in English in every language of the
   interface. What the Studio's own pages say is in English, Arabic, Spanish and French.
 - Every member of the workspace can read an agent's own words (its responsibilities and rules).

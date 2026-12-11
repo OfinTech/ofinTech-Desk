@@ -2,8 +2,9 @@
 
 A person who has never seen the Studio makes an agent in English, switches it on and runs it, changes it, pauses it,
 brings an earlier version back, copies it, archives it and deletes the copy. Then the same person makes an agent in
-Arabic, right to left. Every word the checks wait for is a word the interface shows; the Arabic ones are read from
-the dictionary the app ships, so a change of wording moves the check with it.
+Arabic, right to left, and last starts one from a template, before and after the workspace has a general ledger.
+Every word the checks wait for is a word the interface shows; the Arabic ones are read from the dictionary the app
+ships, so a change of wording moves the check with it.
 
     cd ui && node build.mjs
     python e2e/agent_studio.py [out-dir]        # starts the fake model and the engine, drives Chromium, saves screenshots
@@ -53,6 +54,18 @@ def api(base: str, method: str, path: str, body: dict[str, Any] | None = None) -
     with urllib.request.urlopen(req, timeout=30) as r:
         text = r.read().decode()
     return json.loads(text) if text else None
+
+
+def upload(base: str, ws: str, name: str, path: Path) -> Any:
+    """A file imported as a dataset, the way the Data page does it: uploaded, then committed under a name."""
+    boundary = "desk" + "x" * 28
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+            "Content-Type: text/csv\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"{base}/api/w/{ws}/imports", method="POST", data=body, headers={
+        "Authorization": f"Bearer {TOKEN}", "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        up = json.loads(r.read().decode())
+    return api(base, "POST", f"/api/w/{ws}/imports/{up['upload_id']}/commit", {"name": name, "sheet": None, "header_row": 0})
 
 
 def q(text: str) -> str:
@@ -135,6 +148,7 @@ def main() -> int:
                 in_english(pg, base, out, ws)
                 from_a_sentence(pg, base, out, ws)
                 in_arabic(pg, base, out, ws)
+                from_a_template(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -464,6 +478,14 @@ def in_arabic(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector(f"h1:text-is({q(ar('Agent Studio'))})")
     pg.get_by_role("button", name=ar("New agent")).click()
     pg.wait_for_selector(f"text={ar('Step {n} of {total}: {name}', n=1, total=5, name=ar('The job'))}")
+    # the templates are offered in the reader's language: their words come from the engine, the frame from the app
+    pg.wait_for_selector(f"h2:text-is({q(ar('Start from a template'))})")
+    offered = pg.locator(".studio-templates").inner_text()
+    for said in ("متابعة الذمم المدينة", "فحص الدفعات المكررة", "مراقبة التدفق النقدي", "مراجعة المصروفات", "مساعد إقفال نهاية الشهر",
+                 "قراءة مدى كفاية السيولة النقدية", ar("Use template")):
+        assert said in offered, f"the templates in Arabic do not say {said!r}:\n{offered}"
+    assert "Accounts receivable" not in offered and "Every Monday" not in offered, f"English left in the Arabic templates:\n{offered}"
+    shot(pg, out / "studio-ar-templates.png")
     field(pg, ar("Name")).fill("متابعة الذمم المدينة")
     field(pg, ar("What it is for, in one sentence")).fill("كل أسبوع، يحسب ما على العملاء ويبيّن المتأخر منه.")
     pg.get_by_label(ar("Responsibility {n}", n=1), exact=True).fill("احسب إجمالي المبالغ المتأخرة أكثر من 30 يومًا.")
@@ -498,6 +520,87 @@ def in_arabic(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def from_a_template(pg: Page, base: str, out: Path, ws: str) -> None:
+    """One of the five templates, opened as a draft a person can change. Before the workspace has a general ledger
+    the draft says its abilities have nothing to work on and the agent is saved but not switched on; once a ledger
+    is imported (the synthetic company's, through the app's own import) it is switched on and runs."""
+    before = len(api(base, "GET", f"/api/w/{ws}/agents"))
+    pg.goto(f"{base}/#/agents/new")
+    pg.wait_for_selector("h2:text-is('Start from a template')")
+    cards = pg.locator(".studio-templates > li")
+    assert cards.locator("strong").all_inner_texts() == ["Accounts receivable follow-up", "Duplicate payment check", "Cash flow watch",
+                                                         "Expense review", "Month-end close assistant"]
+    assert "Every Monday at 07:30" in cards.nth(2).inner_text()
+    assert cards.nth(2).locator("li").all_inner_texts() == ["Read how long the cash lasts", "Read the thirteen-week cash forecast",
+                                                            "Read the monthly financial statements",
+                                                            "Read what customers owe and what is owed to suppliers, by age"]
+    # the buttons stand on one line however much each card says
+    tops = {round(b["y"]) for b in (cards.nth(i).get_by_role("button").bounding_box() for i in range(4))}
+    assert len(tops) == 1, tops
+    every_control_is_named(pg, "the templates")
+    no_sideways_scroll(pg, "the templates")
+    shot(pg, out / "studio-templates.png")
+    pg.get_by_role("button", name="Use template: Cash flow watch").click()
+    pg.wait_for_selector("text=From the template “Cash flow watch”. Nothing is saved yet.")
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before                     # choosing one saved nothing
+    asked = pg.locator(".studio-proposal").inner_text()
+    for said in ("only reads or calculates. Untick any the job does not need:", "These are ticked but have nothing to work on here yet: Read what customers owe", "Read how long the cash lasts",
+                 "A timetable was proposed."):
+        assert said in asked, f"the template's questions do not say {said!r}:\n{asked}"
+    assert field(pg, "Name").input_value() == "Cash flow watch"
+    shot(pg, out / "studio-template-draft.png")
+    # every word of it can be changed before it is saved
+    field(pg, "Name").fill("Cash watch for the board")
+    pg.locator(".wizard-steps").get_by_role("button", name="What it may read and do").click()
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    assert pg.get_by_label("Read how long the cash lasts").is_checked()
+    assert pg.locator("text=4 chosen, 40 at most").count() == 1
+    pg.locator(".wizard-steps").get_by_role("button", name="Check and save").click()
+    facts = pg.locator(".facts").inner_text()
+    for said in ("Report the bank balance at the end of the month", "You do not move money, pay anyone or change a forecast.",
+                 "Every Monday at 07:30", "Only me"):
+        assert said in facts, f"the summary does not say {said!r}:\n{facts}"
+    pg.get_by_role("button", name="Save draft").last.click()
+    pg.wait_for_selector("h1:text-is('Cash watch for the board')")
+    agent_id = pg.url.rsplit("/", 1)[1]
+    # no ledger yet: it is a draft, the page says what stands in the way, and it cannot be switched on
+    pg.wait_for_selector(".studio-state .tag:text-is('draft')")
+    waiting = pg.locator(".main").inner_text()
+    assert "has nothing to work with here yet" in waiting or "Nothing to work with yet" in waiting, waiting
+    assert pg.get_by_role("button", name="Switch on", exact=True).is_disabled()
+    shot(pg, out / "studio-template-no-ledger.png")
+    # the ledger arrives, imported the way a person's own file is
+    sample = ROOT / "engine" / "desk_engine" / "studio" / "sample_data" / "alpha"
+    upload(base, ws, "Alpha Trading (synthetic) · General ledger", sample / "general_ledger.csv")
+    pg.reload()
+    pg.wait_for_selector(".studio-state .tag.blue:text-is('ready')")
+    pg.get_by_role("button", name="Switch on", exact=True).click()
+    pg.locator(".modal").get_by_role("button", name="Switch on").click()
+    pg.wait_for_selector("text=Switched on. It runs version 1.")
+    pg.get_by_role("button", name="Run now").click()
+    pg.wait_for_selector("section[aria-label='Run'] .tag.green:text-is('done')", timeout=60000)
+    produced = pg.locator(".studio-result").inner_text()
+    # what the run delivered is the ability's own arithmetic on the synthetic books (expected.json: cash)
+    for said in ("burn 25,926.23 a month, cash 171,482.49", "lasts 6.6 months", "runs out in 2027-06", "SAR", "(synthetic)"):
+        assert said in produced, f"the run's result does not say {said!r}:\n{produced}"
+    pg.wait_for_selector(".studio-run .tag.green:text-is('done')")                   # the list beside it caught up
+    shot(pg, out / "studio-template-run.png")
+    assert api(base, "GET", f"/api/w/{ws}/agents/{agent_id}")["active_version"] == 1
+    # the Anomalies page on the same books: what was entered twice and what was paid twice, and not the reversal
+    pg.goto(f"{base}/#/finance/anomalies?month=2026-11")
+    pg.wait_for_selector(".exec-list li")
+    listed = pg.locator(".exec-list").inner_text()
+    assert pg.locator(".exec-list .tag:text-is('Possibly paid twice')").count() == 2, listed
+    assert pg.locator(".exec-list .tag:text-is('Possible duplicate')").count() == 2, listed
+    for said in ("paid twice within a week (A-PAY-2611-001 and A-PAY-2611-002) · Marble Estates Synthetic", "Quartz Imports Synthetic",
+                 "posted twice within a week (A-BIL-2611-004 and A-BIL-2611-015) · Pioneer Wholesale Synthetic", "Orbit Software Synthetic"):
+        assert said in listed, f"the anomalies do not say {said!r}:\n{listed}"
+    assert "A-REV-2611-001" not in listed and "Ridge Advisers" not in listed, listed       # entered to the wrong account and reversed
+    shot(pg, out / "anomalies-entered-and-paid-twice.png")
+    pg.locator(".exec-list li", has_text="Marble Estates Synthetic").locator("a").click()
+    pg.wait_for_selector("h1:text-is('Journal entry A-PAY-2611-001')")
 
 
 if __name__ == "__main__":
