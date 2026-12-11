@@ -2301,5 +2301,7 @@ const d: Record<string, string> = {
   "Open step {n}": "افتح الخطوة {n}",
   "Open step {n}: {name}": "افتح الخطوة {n}: {name}",
   "What it produced is shown to its owner, to admins and to the people it was delivered to.": "ما أنتجه يظهر لمالكه وللمسؤولين ولمن سُلّمت إليهم النتيجة.",
+  "Possibly paid twice": "دفع مكرر محتمل",
+  "{0} paid twice within a week ({1} and {2}){3}.": "تم دفع {0} مرتين خلال أسبوع ({1} و {2}){3}.",
 };
 export default d;

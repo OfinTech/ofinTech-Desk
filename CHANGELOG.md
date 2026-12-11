@@ -7,6 +7,15 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
+  page only when the supplier had nothing else open; among open bills the second payment was simply set against the
+  next one, and nothing said so. The Anomalies page and the assistant's `ledger_anomalies` now list it as "Possibly
+  paid twice": two entries that each take money out of the bank against a payable, for one supplier and one amount,
+  seven days apart or less, the second in the month asked about (the first may fall in the last days of the month
+  before). It is told by the payable line, so a payment run is held line by line, and a reversal or a credit note,
+  where no money leaves, is never one of the two; a payment that names no supplier is left alone. Amounts under half
+  the page's materiality are ignored, as for entries posted twice. Each item opens the first of the two entries.
+
 - **Agent Studio: agents a person sets up without code.** A new section in the rail, beside Workflows. An agent is
   a record: a name, what it is
   responsible for, instructions, the abilities it may use (tools of the registry, by name), the Skills it pins, a
@@ -275,6 +284,15 @@ migrations are applied automatically on start-up and are never rewritten once re
   close, statements, overview, oversight, ledger and workflow pages. `docs/LANGUAGES.md`.
 
 ### Fixed
+
+- **A posting and its reversal are no longer reported as "posted twice".** The Anomalies page paired two lines of
+  one account, party and amount without looking at their side, so a bill entered to the wrong account and reversed
+  the next day came up as a possible duplicate. A line on the other side now takes away the nearest line before it,
+  and only what still stands is paired: reversed is nothing, reversed and entered again is one posting, and two
+  copies of which one was reversed is one. A pair is also reported with the party as the ledger writes it, where
+  it was shown in lower case. Found by invented books whose answers were worked out apart from the engine
+  (`fixtures/agent-studio`); 16 of 16 deliberate breaks of the two rules are caught by
+  `tests/test_anomalies_entered_or_paid_twice.py`.
 
 - **A CSV row with a quote inside a field could be imported into the wrong columns.** The importer guesses a
   file's dialect from its first 20,000 characters. A quote written twice inside a quoted field (`"12"" pipe"`) was

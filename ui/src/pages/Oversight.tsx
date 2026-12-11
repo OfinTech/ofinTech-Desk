@@ -22,6 +22,7 @@ const CHECK: Record<string, string> = {
 };
 const ANOMALY: Record<string, string> = {
   unusual_amount: N("Unusual amount"), missing_posting: N("Nothing posted"), new_account: N("New account"), possible_duplicate: N("Possible duplicate"),
+  duplicate_payment: N("Possibly paid twice"),
 };
 const ACTION: Record<string, string> = {
   "dataset.import": N("imported a ledger"), "close.prepare": N("prepared a close"), "close.item": N("decided a close item"),

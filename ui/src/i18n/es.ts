@@ -2301,5 +2301,7 @@ const d: Record<string, string> = {
   "Open step {n}": "Abrir el paso {n}",
   "Open step {n}: {name}": "Abrir el paso {n}: {name}",
   "What it produced is shown to its owner, to admins and to the people it was delivered to.": "Lo que produjo se muestra a su propietario, a los administradores y a quienes se les entregó.",
+  "Possibly paid twice": "Posible pago duplicado",
+  "{0} paid twice within a week ({1} and {2}){3}.": "{0} pagado dos veces en una semana ({1} y {2}){3}.",
 };
 export default d;
