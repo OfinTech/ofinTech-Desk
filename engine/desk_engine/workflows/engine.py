@@ -777,8 +777,8 @@ class Workflows:
     # -- callbacks -------------------------------------------------------------------------------
     async def on_agent_done(self, agent_run: dict[str, Any], parent: dict[str, Any]) -> None:
         run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (parent["id"],))
-        if run is None:
-            return
+        if run is None or run["status"] not in {"waiting", "waiting_approval"}:
+            return      # a run that has ended is not ended a second time by an assistant that reports late
         wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
         definition = self._definition(run, wf) if wf else None
         if definition is None:
@@ -867,9 +867,17 @@ class Workflows:
         self._spawn(run["id"])
 
     async def resume_interrupted(self) -> None:
-        """After a restart, continue runs that were executing plain steps."""
+        """After a restart, continue runs that were executing plain steps, and tell the runs whose assistant was
+        cut short that it will not answer: such a run ends the way it does when its assistant fails (it goes on
+        only where its step says ``on_error: continue``). A run that waits for a person's approval is left as it
+        is; the decision finds it."""
         for r in self.engine.db.all("SELECT id FROM workflow_runs WHERE status = 'running'"):
             self._spawn(r["id"])
+        cut, self.engine.cut_short = self.engine.cut_short, []
+        for agent_run_id in cut:
+            turn = self.engine.db.one("SELECT * FROM agent_runs WHERE id = ?", (agent_run_id,))
+            if turn is not None and turn["status"] == "error":
+                await self.engine.on_agent_run_update(turn)
 
     # -- triggers --------------------------------------------------------------------------------
     async def tick(self) -> None:

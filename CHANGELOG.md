@@ -316,6 +316,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A workflow's run whose assistant was cut short by a restart now ends, and its creator is told.** When the engine
+  stops while the assistant is working on an `agent` step, that turn is marked "Interrupted by a restart." the next
+  time the engine starts. The run that was waiting for it was told nothing: it stayed `waiting` for ever, was never
+  listed as failed, and nobody was notified. The engine now keeps the turns it cut short and, when its background
+  starts, tells each waiting run what it would have been told had the turn failed while the engine was up: the run
+  ends as `failed` with that reason and its creator is notified, or it goes on where the step says
+  `on_error: continue`. The same holds for a turn that was carrying on after an approval. What was approved and
+  done before the stop is not done again; a run that waits for a person's decision is left waiting, as before. A
+  run that has already ended is no longer ended a second time by an assistant that reports late.
+
 - **A schedule is never given a next run that has already passed, on the night the clocks go back.** The next
   time of a timetable was found by walking the times a clock shows. On the night an hour is shown twice, a schedule
   for a time in that hour that was saved or switched on during its second showing came back with the first showing,

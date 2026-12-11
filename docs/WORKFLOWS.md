@@ -4,6 +4,13 @@ A workflow is a trigger plus ordered steps. Runs are stored with their step inde
 pause at approvals and resume after a decision or an engine restart. New workflows and templates are saved as
 drafts (switched off); a draft can be saved incomplete, but it must be complete before it is switched on or run.
 
+What a restart does to a run depends on what the run was doing. A run between two plain steps carries on with the
+next one. A run that waits for a person's decision keeps waiting, and the decision finds it. A run whose assistant
+was in the middle of an `agent` step cannot get that answer any more: the conversation says "Interrupted by a
+restart.", the run ends as failed with the same words and its creator is notified (or it goes on, where the step
+says `on_error: continue`). Nothing the step had already done is done again; run the workflow again when you want
+the answer.
+
 ## Triggers
 
 | Type | Fields | Notes |
