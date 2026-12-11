@@ -100,7 +100,11 @@ async def patch_workspace(ctx: Ctx) -> dict[str, Any]:
     if values:
         ctx.engine.db.update("workspaces", ctx.ws_id, values)
         ctx.audit("workspace.update", ctx.ws_id, values)
-    return ctx.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (ctx.ws_id,)) | {"role": ctx.role}
+    after = ctx.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (ctx.ws_id,))
+    if "timezone" in values and values["timezone"] != ctx.workspace.get("timezone"):
+        # the schedules that follow the workspace's clock are moved to the new one before any of them runs
+        ctx.engine.workflows.rezone(after)
+    return after | {"role": ctx.role}
 
 
 @router.delete("/api/w/{ws}", role="owner", fresh=True)

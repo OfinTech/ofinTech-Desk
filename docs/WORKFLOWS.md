@@ -16,7 +16,7 @@ the answer.
 | Type | Fields | Notes |
 |---|---|---|
 | `manual` | — | **Run now**, or the assistant's `run_workflow` tool (with approval) |
-| `schedule` | `cron`, `timezone` | Five-field cron, evaluated in the time zone (default: the workspace's). The editor previews the next five runs. Where the zone's clock is changed for summer: a time the clock shows twice that night runs the first time only, and a time it never shows runs when the clock jumps over it, so a daily schedule runs once every day |
+| `schedule` | `cron`, `timezone` | Five-field cron, evaluated in the time zone (default: the workspace's). The editor previews the next five runs. A schedule with no time zone of its own follows the workspace: when an admin changes the workspace's time zone, its next run moves to the new clock at once. Where the zone's clock is changed for summer: a time the clock shows twice that night runs the first time only, and a time it never shows runs when the clock jumps over it, so a daily schedule runs once every day |
 | `email` | `query`, `connection_id` | Gmail search, polled about every 5 minutes; one run per new message (`{{trigger.message_id}}`, `{{trigger.subject}}`) |
 | `channel_command` | `keyword` | A linked Telegram/WhatsApp member sends `/keyword`; the result is sent back to the chat |
 | `webhook` | — | Another system (an ERP, a payment provider, a form) posts an event; see below |

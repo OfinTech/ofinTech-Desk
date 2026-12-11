@@ -290,6 +290,21 @@ class Workflows:
         tz = trig.get("timezone") or workspace.get("timezone") or "UTC"
         return Cron(trig["cron"]).next_after(datetime.now(UTC), tz).timestamp()
 
+    def rezone(self, workspace: dict[str, Any]) -> int:
+        """The workspace's time zone was changed. A schedule with no zone of its own follows the workspace's clock,
+        so each one that is switched on is given its next run on the new clock now, and not after it has run once
+        more at the old time. A schedule that names its own zone is left alone. Returns how many were moved."""
+        moved = 0
+        for wf in self.engine.db.all("SELECT id, definition FROM workflows WHERE workspace_id = ? AND enabled = 1",
+                                     (workspace["id"],)):
+            definition = loads(wf["definition"], {})
+            trig = definition.get("trigger") or {}
+            if trig.get("type") == "schedule" and not trig.get("timezone"):
+                self.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ? AND enabled = 1",
+                                       (self.next_run(definition, workspace), wf["id"]))
+                moved += 1
+        return moved
+
     def save(self, workspace: dict[str, Any], user_id: str, name: str, description: str, definition: WorkflowDef,
              enabled: bool, wf_id: str | None = None) -> dict[str, Any]:
         self._validate_tools(definition)

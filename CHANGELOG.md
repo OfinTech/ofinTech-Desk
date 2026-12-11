@@ -316,6 +316,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A schedule that follows the workspace's clock moves with it when the workspace's time zone is changed.** A
+  schedule with no time zone of its own runs on the workspace's clock, but its next run was worked out when it was
+  saved and kept as a moment: after an admin changed the workspace's time zone, each such schedule still ran once
+  more at the old time, and the workflow's page showed that old time until it had. Changing the time zone now gives
+  every such schedule that is switched on its next run on the new clock at once. A schedule that names its own time
+  zone is left as it is, and a change to anything else of the workspace moves nothing.
+
 - **A workflow's run whose assistant was cut short by a restart now ends, and its creator is told.** When the engine
   stops while the assistant is working on an `agent` step, that turn is marked "Interrupted by a restart." the next
   time the engine starts. The run that was waiting for it was told nothing: it stayed `waiting` for ever, was never

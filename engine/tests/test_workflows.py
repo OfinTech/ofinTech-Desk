@@ -1,5 +1,7 @@
+import time
 import unittest
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from desk_engine.errors import Invalid
 from desk_engine.workflows.cron import Cron
@@ -132,6 +134,40 @@ class WorkflowRuns(unittest.TestCase):
         self.assertEqual(detail["runs"][0]["trigger"]["type"], "schedule")
         self.assertGreater(detail["workflow"]["next_run_at"], 1)
         h.wait_workflow(detail["runs"][0]["id"])
+
+    def test_a_schedule_follows_the_workspace_when_its_time_zone_is_changed(self) -> None:
+        h = self.h
+        ping = [{"id": "a", "name": "Ping", "type": "notify", "message": "hello"}]
+
+        def clock(wf: dict, zone: str) -> tuple[int, int] | None:
+            at = h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (wf["id"],))
+            return None if at is None else (lambda t: (t.hour, t.minute))(datetime.fromtimestamp(at, ZoneInfo(zone)))
+
+        follows = self.create(ping, {"type": "schedule", "cron": "0 8 * * *"})
+        own = self.create(ping, {"type": "schedule", "cron": "0 8 * * *", "timezone": "America/New_York"})
+        off = self.create(ping, {"type": "schedule", "cron": "0 8 * * *"}, enabled=False)
+        self.assertEqual((clock(follows, "Europe/London"), clock(own, "America/New_York"), clock(off, "UTC")),
+                         ((8, 0), (8, 0), None))
+        # a change to anything else, or to the zone it already has, moves nothing. (The mark is a moment far ahead:
+        # one in the past would be due, and the scheduler would start the workflow and move it on.)
+        mark = datetime(2100, 1, 1, tzinfo=UTC).timestamp()
+        h.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ?", (mark, follows["id"]))
+        h.api("PATCH", f"/api/w/{self.ws}", json={"name": "Acme Holdings"})
+        h.api("PATCH", f"/api/w/{self.ws}", json={"timezone": "Europe/London"})
+        self.assertEqual(h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (follows["id"],)), mark)
+        # the workspace moves to Riyadh: the schedule that follows it is at eight in Riyadh from now on, which is
+        # not eight in London; the one with a zone of its own and the one that is switched off are as they were
+        before = h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (own["id"],))
+        h.api("PATCH", f"/api/w/{self.ws}", json={"timezone": "Asia/Riyadh"})
+        self.assertEqual(clock(follows, "Asia/Riyadh"), (8, 0))
+        self.assertNotEqual(clock(follows, "Europe/London"), (8, 0))
+        moved = h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (follows["id"],))
+        self.assertTrue(time.time() < moved < time.time() + 25 * 3600, moved)       # the next eight o'clock, not the mark
+        self.assertEqual(h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (own["id"],)), before)
+        self.assertIsNone(clock(off, "UTC"))
+        # and what the page shows as the next runs agrees with what the engine will do
+        shown = h.api("GET", f"/api/w/{self.ws}/workflows/{follows['id']}")["workflow"]["next_run_at"]
+        self.assertEqual(datetime.fromtimestamp(shown, ZoneInfo("Asia/Riyadh")).hour, 8)
 
     def test_drafts_save_incomplete_but_cannot_run_or_switch_on(self) -> None:
         h, ws = self.h, self.ws
