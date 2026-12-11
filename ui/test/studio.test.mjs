@@ -6,7 +6,7 @@ import { test } from "node:test";
 import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, PROBLEM_CODES, STATE_WORDS, STEP_WORDS, channelWord, choiceOf,
   chosen, clock, clockIn, cronOf, draftProblems, emptyConfig, grouped, listed, matches, problemWords, readConfig, reasonWords, recipientsWords,
-  refusalWords, reviewedFirst, sameConfig, scheduleWords, toSave, weekdayName, zoneOf,
+  questionWords, refusalWords, reviewedFirst, rulesWords, sameConfig, scheduleWords, toSave, weekdayName, zoneOf,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -174,6 +174,25 @@ test("abilities are listed by group in the catalog's order, and found by the wor
   assert.ok(matches(catalog[0], "dataset read") && matches(catalog[0], "  DATA ") && matches(catalog[2], "ledger"));
   assert.ok(!matches(catalog[0], "dataset invoice") && matches(catalog[0], ""));
   assert.deepEqual(chosen(["c", "zz", "a"], catalog), { found: [catalog[0], catalog[2]], gone: ["zz"] });
+});
+
+test("every question of a proposed draft and every reason for the plain rules has words", () => {
+  const titles = new Map([["ageing_report", "Read what customers owe"], ["gmail_send", "Send an e-mail from Gmail"]]);
+  const said = new Set();
+  for (const code of ["check_abilities", "choose_abilities", "abilities_to_choose", "abilities_not_usable", "check_timetable",
+    "no_timetable", "result_for_others", "not_taken"]) {
+    const words = questionWords({ code, step: 2, names: ["ageing_report", "gmail_send", "unknown_one"], count: 3 }, titles, tr, "en-GB");
+    assert.ok(words && words !== code && !words.includes("{names}") && !words.includes("{n}"), code);
+    said.add(words);
+  }
+  assert.equal(said.size, 8);
+  // an ability is named by the catalog's title, and by its id only when the catalog has none
+  assert.ok(questionWords({ code: "abilities_to_choose", step: 2, names: ["gmail_send", "unknown_one"] }, titles, tr, "en-GB")
+    .endsWith("Send an e-mail from Gmail and unknown_one."));
+  assert.equal(questionWords({ code: "something_new", step: 0 }, titles, tr, "en-GB"), "something_new");
+  assert.equal(new Set(["no_model", "sealed", "model_failed"].map((w) => rulesWords(w, tr))).size, 3);
+  assert.equal(rulesWords("no_api_key", tr), rulesWords("no_model", tr));
+  assert.equal(rulesWords("unreadable_reply", tr), rulesWords("model_failed", tr));
 });
 
 test("the limits are whole numbers a field can count against", () => {

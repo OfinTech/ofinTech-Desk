@@ -105,6 +105,47 @@ list and refuses each of them. That leaves 58 of the registry's 67 tools, counte
 on 11 December 2026. A tool of an outside server is never one of them. The catalog that names each ability in plain
 words is described in `05-permissions-and-governance.md`.
 
+## A draft proposed from a sentence
+
+`POST /api/w/{ws}/agent-drafts` takes one sentence and answers with a draft configuration and the questions the
+draft leaves open (`engine/desk_engine/studio/propose.py`). It saves nothing and switches nothing on: the answer is
+a document for the builder, and creating an agent from it is the person's own, separate request.
+
+Neither the sentence nor the model that reads it writes a configuration. They fill in a short list of fields and
+code decides what is taken:
+
+| From a sentence or a reply | What is done with it | Test |
+|---|---|---|
+| Any field but `name`, `description`, `responsibilities`, `instructions`, `abilities`, `schedule`, `recipients` | Left out. Its name is reported back (`ignored`), so the person sees that something was not taken. An id, a workspace, an owner, a state, a version, a role, a permission, `output` and `review` are all in this row | `test_only_the_named_fields_are_read`, `test_an_identifier_from_a_model_is_ignored` |
+| A text | Cleaned and checked as a person's own words are, and cut to its limit. One that would be refused from a person (a placeholder, something that looks like a secret) is dropped | `test_words_are_kept_as_a_persons_own_words_are` |
+| An ability that only reads or calculates, in this Desk's catalog, usable by the person now | Ticked, up to twelve | `test_a_proposal_ticks_a_few_abilities_and_never_many` |
+| An ability that creates, changes, sends or reads from outside | Never ticked. Listed as a question for the person to answer | `test_an_ability_that_creates_changes_sends_or_reads_outside_is_never_ticked`, `test_a_sentence_cannot_enable_an_ability_or_a_permission` |
+| An ability the person cannot use, or one this Desk does not have | Not taken. The first is listed with the others that cannot be used; the second is counted and not named | `test_an_ability_this_desk_does_not_have_or_the_person_cannot_use_is_not_taken` |
+| A timetable | One of five shapes (every day, Monday to Friday, Sunday to Thursday, once a week, once a month) written as cron by code, in the workspace's time zone. A cron expression or a time zone from a reply is not read | `test_a_timetable_is_one_of_the_builders_shapes_in_the_workspaces_time_zone` |
+| Who hears the result | One of the four audiences, or the owner alone | `test_a_proposal_cannot_turn_off_the_reading_before_delivery` |
+| Whether a person reads the result first | Not a field. A proposal cannot turn it off | the same test |
+
+The request itself is strict like every other: a body with any field but `sentence` and `lang` is refused, a
+sentence longer than 600 characters is refused, and a sentence that holds a placeholder or something that looks
+like a secret is refused before any model sees it (`test_unknown_fields_in_the_request_are_refused`,
+`test_a_sentence_with_a_secret_or_a_placeholder_is_refused_and_never_sent`).
+
+The model is the workspace's own (the utility model when one is chosen), called through the engine's usual path
+with **no tools**, the sentence as data between two markers, and the catalog by id. So reading the sentence can do
+nothing, whatever it says (`test_injection_in_the_sentence_changes_nothing_outside_the_draft`), and a workspace
+that keeps its data inside the organization does not send the sentence to a model outside it
+(`test_a_workspace_that_keeps_its_data_inside_sends_the_sentence_nowhere`). When there is no model, when the
+workspace may not reach it, or when its reply is not one JSON object, the same fields are filled in by plain rules
+and go through the same checks: the sentence becomes the one responsibility, a timetable is taken only from words
+that name one in English, Arabic, Spanish or French ("working days" is not guessed), and an ability is suggested
+only when two distinctive words of its title are in the sentence. The answer says which of the two filled in the
+form (`source`) and why the rules did (`why_rules`).
+
+The questions are worked out by code from the draft, never taken from a reply: which abilities were ticked, which
+are left for the person to tick, which cannot be used here, whether a timetable was proposed, whether the result
+goes to other people, and how many things were not taken. The audit log records `agent.propose` with where the
+draft came from and counts, and none of the words.
+
 ## Versions
 
 - Every save is a new version. No version is ever changed afterwards.

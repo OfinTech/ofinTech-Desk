@@ -7,12 +7,13 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S3 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S4 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
 abilities of its version. S3 added the section itself: the rail entry, the list, an agent's page and a builder in
-five steps, in English, Arabic, Spanish and French. An agent is still made by hand; the next steps add other ways.
+five steps, in English, Arabic, Spanish and French. S4 added a draft proposed from one sentence, which the person
+reads in the same builder before saving anything.
 
 ## The steps
 
@@ -26,7 +27,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | S1 | The agent record: tables, typed and versioned configuration, states, create, edit as a new version, duplicate, restore, switch on, pause, resume, archive, take out of the archive, delete; compiling to a workflow definition | Implemented | `engine/desk_engine/studio/` (`config.py`, `compile.py`, `service.py`), `engine/desk_engine/routes/studio.py`, migration 27 in `engine/desk_engine/db.py`, `07-agent-configuration-schema.md`, `09-api-reference.md` | `engine/tests/test_agent_studio_record.py`, 37 tests. The four the step was asked for: `test_a_payload_cannot_set_a_server_field`, `test_a_member_of_another_workspace_reads_nothing`, `test_a_viewer_creates_nothing`, `test_restore_gives_back_exactly_the_earlier_version`. The new routes are declared in `tests/test_tenant_isolation.py`, which now has 106 routes refuse another workspace's id | 1, 2, 5, 26, 30, 31 for the record; the part of 22 and 24 that is about what a definition may hold | Engine suite 959 passed in 174 s, local run of 11 December 2026 (see "The runs" below); CI has not run on this commit. Adds migration 27. **Nothing runs.** Not in schema 1, because nothing enforces them yet: a scope of data narrower than the abilities, and limits. Limits of the step are listed at the end of `07` |
 | S2 | Abilities: the catalog over the tool registry in four languages, and a list for each agent kept in the run's stored state. Connects an agent that is switched on to the engine, so that the first run of an agent and the enforcement of its abilities arrive together | Implemented | `engine/desk_engine/studio/abilities.py`, `scope.py`, `service.py`; `workflows/engine.py`, `agent/harness.py`, and the places that list or start a workflow (`routes/workflows.py`, `agent/collab_tools.py`, `routes/webhooks.py`, `webhooks.py`, `routes/public.py`); migration 28; `05-permissions-and-governance.md`, `08-workflow-engine.md` | `engine/tests/test_agent_studio_abilities.py`, 21 tests. The four the step was asked for: `test_an_agent_cannot_call_outside_its_list`, `test_a_list_cannot_add_what_its_owners_role_lacks`, `test_a_configuration_cannot_enable_a_forbidden_ability`, `test_one_agent_does_not_inherit_anothers_abilities` | 6, 12, and the part of 13 and 14 that does not need teams or limits | Engine suite 980 passed in 171 s (local run, see "The runs"). Adds migration 28. The embedded gateway's own scope was not changed; an agent's list is a second, separate one. A slot is not keyed yet and a run cannot be cancelled except by pausing its agent (S7) |
 | S3 | The section: the rail entry, My agents, an agent's page (what it does in plain words, its state, switching on, pausing, its runs, its versions), first-visit and empty states, the builder in five steps. In four languages, right to left in Arabic, and on a phone | Implemented | `ui/src/lib/studio.ts`, `ui/src/pages/Studio.tsx`, `ui/src/pages/studio/` (`List.tsx`, `Agent.tsx`, `Builder.tsx`, `parts.tsx`), `ui/src/main.tsx`, `ui/src/components/ui.tsx`, `ui/src/styles.css`, `ui/src/i18n/`, `ui/src/pages/Inbox.tsx`, `ui/src/pages/Oversight.tsx`, `ui/test/studio.test.mjs`, `e2e/agent_studio.py`, `e2e/ui_smoke.py`, `.github/workflows/build.yml`, `engine/desk_engine/studio/service.py`, `engine/tests/test_agent_studio_interface.py`, `12-user-guide.md`, `13-user-guide.ar.md`, `09-api-reference.md` | `e2e/agent_studio.py` (create in English, run, edit, switch a new version on, pause, resume, read and restore a version, copy, archive, delete; create in Arabic and pause; a phone; every control named; nothing wider than the window), `ui/test/studio.test.mjs` (14 tests), `tests/test_agent_studio_interface.py` (6 tests) | 4, 25 | See the S3 runs below. The interface repeats the engine's limits, codes and lists so that a page can show them; a test holds the two together. The engine's own refusals of a field are in English in every language. A page is checked on one phone width (390 px). The bundle grew by 128,450 bytes |
-| S4 | An agent from a sentence, and the interview | Not started | | A sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored | 7 | The summary a person reads is written by code from the saved configuration |
+| S4 | An agent from a sentence: a draft proposed by the workspace's model or, without one, by plain rules; the questions the draft leaves open, each with the step that answers it; nothing saved and nothing switched on by a proposal. Also: what a run produced is read by its owner, admins and the people it was delivered to | Implemented | `engine/desk_engine/studio/propose.py`, `engine/desk_engine/routes/studio.py`, `engine/desk_engine/studio/service.py`, `engine/desk_engine/routes/workflows.py`, `ui/src/pages/studio/Builder.tsx`, `ui/src/pages/studio/Agent.tsx`, `ui/src/lib/studio.ts`, `ui/src/i18n/`, `e2e/agent_studio.py`, `e2e/fake_llm.py`, `07-agent-configuration-schema.md`, `08-workflow-engine.md`, `09-api-reference.md`, `04-security-threat-model.md`, both user guides | `tests/test_agent_studio_propose.py` (20 tests): a sentence cannot enable an ability or a permission; unknown fields are refused; an identifier from a model is ignored; injection in the sentence changes nothing outside the draft. `test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`. The browser journey proposes from a sentence, reads the questions, changes the draft and saves it | 4, 7 | See the S4 runs below. The summary a person reads is written by code from the draft, never by the model. The plain rules are deliberately timid: they suggest an ability only on two distinctive words of its title. Proposals are not rate-limited beyond what the model's own route is. An agent's result still reaches every editor through the approval that asks somebody to read it; who may review is S8 |
 | S5 | Five templates that run (receivables, duplicate payments, cash flow, expense review, month-end), and a synthetic data set with results written independently | Not started | | Each template's scenarios against the expected results; hostile text in descriptions changes nothing | 8, 10, 11, 18 | The duplicate-payments template reads the ledger (assessment, finding 8) |
 | S6 | The test run: a read-only policy on the server, sample and past data, what it found, what would wait for approval, how firm the result is | Not started | | A test run cannot send, cannot change live data, cannot change memory; data dated later is not read | 3, 16, 22 | "How firm" starts with the one choice the engine already marks as assumed: a statement's date order |
 | S7 | Scheduling: presets, one key for each slot, one run at a time, a deadline, cancelling, the missed-run rule, daylight-saving changes | Not started | | A disabled owner's agent does not run; a revoked role stops a sensitive step; a retry does not repeat an approved side effect; a slot does not run twice | 6, 21, 33, 35, 38, 39, 40 | Must not change when existing workflows fire |
@@ -97,6 +98,19 @@ Numbers in this file come from these runs and from no other.
   `app.js` 1,347,266 bytes (353,345 gzipped) before and 1,475,716 (384,990) after; `app.css` 48,292 (9,728) before
   and 51,567 (10,314) after. Most of the growth is the 204 new strings, each kept in three dictionaries.
 
+- **S4, local run of 11 December 2026**, same machine. Engine suite: 1,008 tests passed in 179 s (986 before, 22
+  new); ruff S and F clean. Translations: 2,297 of 2,297 in each language (22 new). `npm test` in `ui/`: 29 passed
+  (1 new). `python e2e/agent_studio.py` passed with the new journey (a draft from a sentence, read, changed and
+  saved) and with a name made of markup shown as words. Each of 23 single changes that break one rule of the
+  proposal (take every field, tick an ability that sends, read a cron expression or a time zone from a reply, keep
+  a refused text, give the model tools, write the sentence into the instructions, save the draft, keep the sentence
+  in the audit log, let a viewer propose, and so on) was applied in turn to a working copy and at least one test
+  failed for each. The first run caught 21 of 24: two tests were strengthened, and one change turned out to alter
+  nothing (a guard that cannot be reached) and was dropped from the list.
+- **S4, found and corrected:** until this step `GET /api/w/{ws}/workflow-runs/{id}` served an agent's run whole to
+  any member, and so did the agent's own run route. Nothing had been released. Both are covered now by
+  `test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -144,6 +158,17 @@ Found while reading for S1; they decided how an agent is connected to the engine
 - Not part of this work: moving agents between workspaces in one action, governance across several workspaces,
   accepting a proposal without a person, and anything that moves money.
 
+Decided while building S4 (`07-agent-configuration-schema.md`, `08-workflow-engine.md`):
+
+- A proposal fills in seven fields and nothing else; what else a reply holds is left out and counted for the person.
+- A proposal ticks only abilities that read or calculate, at most twelve. What creates, changes, sends or reads
+  from outside is a question for the person.
+- A proposal cannot turn off the reading before delivery, and its timetable is one of the builder's shapes in the
+  workspace's time zone.
+- Without a model, or where the workspace may not reach its model, plain rules fill in the form and the page says so.
+- What a run produced is read by its owner, by admins, and by the people it was delivered to once it has been
+  delivered. Everybody else sees that it ran and how it went.
+
 Decided while building S3 (each is in `12-user-guide.md`):
 
 - The rail shows the section in the Accounting view, beside Workflows, and in the Finance view, which is the view an
@@ -178,6 +203,10 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
   and the word for an ability ("قدرة", "capacidad", "capacité"). They are the first translations written and have
   not been read by the owner.
 - Whether the Executive view should show the section, for a reader who only reads what agents produce.
+- Who may read a result before it is delivered. Today the review is an approval of the workflow engine, which any
+  editor may open and decide; S8 is where this is settled.
+- Whether an admin should be able to read the runs of an agent that was deleted. Today they are kept and no route
+  serves them.
 - Whether a viewer should read an agent's instructions. Today every member reads them, as every member reads a
   workflow's steps.
 - Whether an agent can be handed to another owner. Today it cannot; another member copies it.

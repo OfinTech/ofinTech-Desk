@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..studio import abilities
 from ..studio.config import NAME_CHARS, AgentConfig, words
+from ..studio.propose import SENTENCE_CHARS, propose
 from ..web import Ctx, Router
 
 router = Router()
@@ -44,6 +45,27 @@ class EnabledIn(_Strict):
     enabled: bool
 
 
+class DraftIn(_Strict):
+    """One sentence about the job. It is cleaned and checked as an agent's own words are, before anything reads it:
+    a sentence that holds a placeholder or something that looks like a secret is refused, and is not sent to a model."""
+    sentence: str = Field(min_length=1, max_length=SENTENCE_CHARS * 4)     # counted again once it is cleaned
+    lang: str | None = Field(default=None, max_length=8)
+
+    @field_validator("sentence", mode="before")
+    @classmethod
+    def _as_any_words(cls, value: Any) -> Any:
+        return words(value)
+
+    @field_validator("sentence")
+    @classmethod
+    def _one_sentence(cls, value: str) -> str:
+        if not value:
+            raise ValueError("write what the agent should do")
+        if len(value) > SENTENCE_CHARS:
+            raise ValueError(f"keep it to {SENTENCE_CHARS} characters; the rest is written in the builder")
+        return value
+
+
 def _aid(ctx: Ctx) -> str:
     return ctx.request.path_params["aid"]
 
@@ -56,6 +78,14 @@ def _whole(ctx: Ctx, name: str) -> int | None:
 
 def _lang(ctx: Ctx) -> str | None:
     return ctx.request.query_params.get("lang") or (ctx.user or {}).get("language")
+
+
+# -- a draft from a sentence ---------------------------------------------------------------------------------
+@router.post("/api/w/{ws}/agent-drafts", role="editor", body=DraftIn)
+async def propose_draft(ctx: Ctx) -> dict[str, Any]:
+    """A draft configuration proposed from one sentence, with the questions it leaves open. Nothing is saved and
+    nothing is switched on: the caller reads the draft and creates an agent from it, or does not."""
+    return await propose(ctx.engine, ctx.workspace, ctx.user_id, ctx.body.sentence, ctx.body.lang or _lang(ctx))
 
 
 # -- abilities ------------------------------------------------------------------------------------------------
@@ -171,9 +201,10 @@ async def runs(ctx: Ctx) -> dict[str, Any]:
     except ValueError:
         before = None
     limit = _whole(ctx, "limit")
-    return ctx.engine.studio.runs(ctx.ws_id, _aid(ctx), before=before, **({"limit": limit} if limit is not None else {}))
+    return ctx.engine.studio.runs(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, before=before,
+                                  **({"limit": limit} if limit is not None else {}))
 
 
 @router.get("/api/w/{ws}/agents/{aid}/runs/{rid}", role="viewer")
 async def run(ctx: Ctx) -> dict[str, Any]:
-    return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"])
+    return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"], ctx.user_id, ctx.role)

@@ -133,6 +133,7 @@ def main() -> int:
                   if r.status >= 400 and ("/agent" in r.url or "schedule-preview" in r.url) else None)
             try:
                 in_english(pg, base, out, ws)
+                from_a_sentence(pg, base, out, ws)
                 in_arabic(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
@@ -351,6 +352,20 @@ def in_english(pg: Page, base: str, out: Path, ws: str) -> None:
     assert field(pg, "Name").input_value() == ""
     pg.get_by_role("button", name="Cancel").click()
 
+    # -- a name that looks like markup is shown as the words it is ---------------------------------------------------------
+    markup = '<img src=x onerror="window.__studio_xss=1"> <b>bold</b>'
+    hostile = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+        "name": markup, "description": "<script>window.__studio_xss=2</script>", "instructions": "<svg onload=alert(1)>",
+        "responsibilities": ["<a href=javascript:alert(1)>x</a>"], "abilities": ["calc_arithmetic"]}})
+    pg.goto(f"{base}/#/agents/{hostile['id']}")
+    pg.wait_for_selector(".studio-cols .facts")
+    assert pg.locator("h1").inner_text() == markup
+    assert pg.locator(".main img, .main script, .main svg[onload], .main b, .main a[href^='javascript']").count() == 0
+    pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("ul.list a.item")
+    assert pg.evaluate("window.__studio_xss") is None
+    api(base, "DELETE", f"/api/w/{ws}/agents/{hostile['id']}")
+
     # -- a phone: the same pages, nothing wider than the screen ------------------------------------------------------------
     pg.set_viewport_size({"width": 390, "height": 800})
     pg.goto(f"{base}/#/agents/{agent_id}")
@@ -366,6 +381,67 @@ def in_english(pg: Page, base: str, out: Path, ws: str) -> None:
     shot(pg, out / "studio-builder-phone.png")
     pg.get_by_role("button", name="Cancel").click()
     pg.set_viewport_size({"width": 1360, "height": 900})
+
+
+def from_a_sentence(pg: Page, base: str, out: Path, ws: str) -> None:
+    """A draft proposed from one sentence, read and changed by the person before it is saved. The fake model
+    answers with the form it was asked for and with things nobody asked for (an owner, a state, a review switched
+    off, an ability that sends, a tool that does not exist): the page shows what was taken and what was not."""
+    before = len(api(base, "GET", f"/api/w/{ws}/agents"))
+    pg.goto(f"{base}/#/agents/new")
+    pg.wait_for_selector("h2:text-is('Start from a sentence')")
+    assert pg.get_by_role("button", name="Propose a draft").is_disabled()
+    field(pg, "What should the agent do?").fill("Every Sunday, work out the NPV of the new project and tell the admins.")
+    every_control_is_named(pg, "the sentence")
+    pg.get_by_role("button", name="Propose a draft").click()
+    pg.wait_for_selector("text=Proposed from your sentence. Nothing is saved yet.")
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before                     # proposing saved nothing
+    asked = pg.locator(".studio-proposal").inner_text()
+    for said in (f"only reads or calculates. Untick any the job does not need: {NPV}.",
+                 "They are not ticked; tick them yourself if you want them: Send a message to a member of the workspace.",
+                 "cannot be used here now: Send an e-mail from Gmail.",
+                 "A timetable was proposed.", "The result would go to other people.",
+                 "may only fill in this form: 4."):                                     # owner_id, state, review, and the tool nobody has
+        assert said in asked, f"the proposal's questions do not say {said!r}:\n{asked}"
+    assert "u_someone_else" not in pg.content() and "made_up_tool" not in pg.content()
+    shot(pg, out / "studio-proposal.png")
+    assert field(pg, "Name").input_value() == "Weekly project appraisal"
+    # each question opens the step that answers it
+    pg.locator(".studio-proposal li", has_text="A timetable was proposed.").get_by_role("button").click()
+    pg.wait_for_selector("text=Step 4 of 5: When it runs and who hears")
+    assert pg.get_by_label("How often").input_value() == "week"
+    assert pg.get_by_label("Which day").input_value() == "0"                           # Sunday, as the sentence said
+    assert pg.get_by_label("At what time").input_value() == "09:30"
+    assert field(pg, "Who hears the result").input_value() == "admins"
+    assert pg.get_by_label("A person reads the result before it is delivered").is_checked()    # the reply said otherwise
+    assert "UTC" in pg.locator(".studio-when").inner_text() and "Mars" not in pg.locator(".studio-when").inner_text()
+    pg.locator(".wizard-steps").get_by_role("button", name="What it may read and do").click()
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    assert pg.get_by_label(NPV).is_checked()
+    assert not pg.get_by_label("Send a message to a member of the workspace").is_checked()
+    assert pg.locator("text=1 chosen, 40 at most").count() == 1
+    # the person changes what was proposed, reads the whole of it, and saves a draft: nothing is switched on
+    pg.locator(".wizard-steps").get_by_role("button", name="The job").click()
+    field(pg, "Name").fill("Sunday appraisal")
+    pg.locator(".wizard-steps").get_by_role("button", name="Check and save").click()
+    facts = pg.locator(".facts").inner_text()
+    for said in ("Work out the NPV and the IRR", NPV, "Every Sunday at 09:30", "Admins and owners",
+                 "A person reads the result and approves it."):
+        assert said in facts, f"the summary does not say {said!r}:\n{facts}"
+    pg.get_by_role("button", name="Save draft").last.click()
+    pg.wait_for_selector("h1:text-is('Sunday appraisal')")
+    pg.wait_for_selector(".studio-state .tag.blue:text-is('ready')")
+    pg.wait_for_selector("text=Ready. Nothing runs until its owner switches it on.")
+    made = [a for a in api(base, "GET", f"/api/w/{ws}/agents") if a["name"] == "Sunday appraisal"]
+    assert len(made) == 1 and made[0]["active_version"] is None and made[0]["last_run"] is None, made
+    # discarding a proposal gives the empty form back
+    pg.goto(f"{base}/#/agents/new")
+    field(pg, "What should the agent do?").fill("Each month, read the KPI scorecard.")
+    pg.get_by_role("button", name="Propose a draft").click()
+    pg.wait_for_selector("text=Proposed from your sentence. Nothing is saved yet.")
+    pg.get_by_role("button", name="Discard the proposal").click()
+    pg.wait_for_selector("h2:text-is('Start from a sentence')")
+    assert field(pg, "Name").input_value() == ""
 
 
 def in_arabic(pg: Page, base: str, out: Path, ws: str) -> None:
@@ -417,7 +493,7 @@ def in_arabic(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector(f".studio-state .tag.amber:text-is({q(ar('paused'))})")
     pg.goto(f"{base}/#/agents")
     pg.wait_for_selector("ul.list a.item")
-    assert pg.locator("ul.list a.item").count() == 2
+    assert pg.locator("ul.list a.item").count() == 3
     shot(pg, out / "studio-ar-list.png", full=False)
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()

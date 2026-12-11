@@ -33,6 +33,15 @@ migrations are applied automatically on start-up and are never rewritten once re
     switching on is asked for by itself and says when the agent will run and as whom. In English, Arabic, Spanish
     and French, right to left in Arabic, and usable on a phone. `docs/agent-studio/12-user-guide.md` and
     `13-user-guide.ar.md` are the guides.
+  - *From a sentence.* `POST /api/w/{ws}/agent-drafts` takes one sentence and answers with a filled-in draft and
+    the questions it leaves open; the builder opens with it. Nothing is saved or switched on by a proposal. Neither
+    the sentence nor the model that reads it writes a configuration: seven fields are taken and everything else is
+    left out and counted, an ability that creates, changes or sends is never ticked, the reading before delivery
+    cannot be turned off, and the model is given no tools. With no model, or in a workspace that keeps its data
+    inside the organization and whose model is outside it, the sentence is sent nowhere and plain rules fill in the
+    form.
+  - *Who reads a run.* Every member sees that an agent ran and how it went. What it produced is shown to its owner,
+    to admins and to the people the result was delivered to, once it has been delivered.
   - Adds migrations 27 (`agents`, `agent_versions`) and 28 (an agent's runs, `agent_ability_settings`). What is
     built and what is not is in `docs/agent-studio/`.
 

@@ -1,8 +1,8 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step S3: by hand, through the five steps of the
-builder. It describes what the screens do today. Later steps add to it in the pull request that builds each part
-(an agent from a sentence, templates, the test run, teams). The Arabic guide is `13-user-guide.ar.md`.
+**What this file is.** How to use Agent Studio as it stands after step S4: from a sentence or by hand, through the
+five steps of the builder. It describes what the screens do today. Later steps add to it in the pull request that
+builds each part (templates, the test run, teams). The Arabic guide is `13-user-guide.ar.md`.
 
 ## What an agent is
 
@@ -26,9 +26,30 @@ The first time anybody opens it, the page says what an agent is and offers **Cre
 it lists the agents of the workspace under **My agents**, **All agents** and, once there is something in it, **In
 the archive**. Each row shows the agent's state, when it runs, whose it is and how its last run went.
 
+## Starting from a sentence
+
+**New agent** opens with one box: *What should the agent do?* Write it as you would say it to a colleague ("Every
+Monday, list the invoices that are more than 30 days overdue and tell the finance team") and press **Propose a
+draft**. The Desk fills in the five steps from your sentence and lists what is left for you to decide, each with a
+link to the step that decides it. You can also leave the box empty and fill in the steps yourself.
+
+What a proposal can and cannot do:
+
+- It saves nothing and switches nothing on. It is a filled-in form, and you read every step before you save it.
+  **Discard the proposal** gives the empty form back.
+- It ticks only abilities that read or calculate, and never more than twelve. An ability that creates, changes or
+  sends something is listed for you to tick yourself, if you want it. One you cannot use here is listed as that.
+- It cannot switch off the reading before delivery, choose an owner, or set anything that is not in the form. If
+  the proposal held such things, the page says how many were not taken.
+- A timetable is proposed only when your sentence names one. "On working days" is not guessed, because the working
+  week is not the same everywhere.
+- The sentence is read by the workspace's own model, which is given no tools for this. With no model set up, or in
+  a workspace that keeps its data inside the organization and whose model is outside it, the sentence is sent
+  nowhere and is sorted into the form by plain rules; the page says which of the two happened.
+
 ## Creating an agent
 
-**New agent** opens the builder. It has five steps. You can move between them in any order from the list of steps,
+The builder has five steps. You can move between them in any order from the list of steps,
 and **Save draft** is available at every step once the agent has a name. Nothing runs until you switch the agent on.
 
 | Step | What it asks | Needed before the agent can be switched on |
@@ -72,7 +93,9 @@ with a button to start again from what is saved. Nothing of an agent's words is 
 - **What this agent does**: the same plain-words description as the last step of the builder, with the next run of
   a timetable on the timetable's own clock.
 - **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. Opening
-  one shows its steps and what the agent produced. A run that is under way is read again by itself.
+  one shows its steps and what the agent produced. A run that is under way is read again by itself. Everybody in
+  the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
+  admins, and to the people the result was delivered to.
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
 
 What you can do there:
@@ -103,8 +126,9 @@ engine on every step and not by the screens; `05-permissions-and-governance.md` 
 
 ## Limits today
 
-- An agent is made by hand. Making one from a sentence, from a template or from something the Desk already repeats
-  comes with later steps, and so do the test run and teams of agents.
+- An agent is made from a sentence or by hand. Making one from a template or from something the Desk already
+  repeats comes with later steps, and so do the test run and teams of agents.
 - The engine's own messages (for example why a field was refused) are in English in every language of the
   interface. What the Studio's own pages say is in English, Arabic, Spanish and French.
-- A run can be read by every member of the workspace, with what the agent produced.
+- Every member of the workspace can read an agent's own words (its responsibilities and rules).
+- The runs of an agent that has been deleted are kept as a record and are not shown anywhere in the interface.

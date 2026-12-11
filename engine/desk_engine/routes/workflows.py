@@ -94,7 +94,11 @@ async def run(ctx: Ctx) -> dict[str, Any]:
 
 @router.get("/api/w/{ws}/workflow-runs/{rid}", role="viewer")
 async def get_run(ctx: Ctx) -> dict[str, Any]:
-    return ctx.engine.workflows.run_out(ctx.ws_id, ctx.request.path_params["rid"])
+    out = ctx.engine.workflows.run_out(ctx.ws_id, ctx.request.path_params["rid"])
+    if out.get("agent_id"):
+        # a Studio agent's run is read through its agent, which decides who sees what it produced
+        raise NotFound("Run not found.")
+    return out
 
 
 @router.get("/api/w/{ws}/tools", role="viewer")

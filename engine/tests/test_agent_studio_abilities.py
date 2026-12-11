@@ -10,9 +10,11 @@ for a call the agent must not be allowed. Every person, company and figure is in
 from __future__ import annotations
 
 import json
+import socket
 import time
 import unittest
 from typing import Any
+from unittest import mock
 
 from starlette.testclient import TestClient
 
@@ -148,8 +150,24 @@ class Runs(unittest.TestCase):
     def start(self, agent_id: str) -> str:
         return self.h.api("POST", f"/api/w/{self.ws}/agents/{agent_id}/run")["run_id"]
 
+    def wait(self, run_id: str, statuses: set[str] | None = None, timeout: float = 10) -> dict[str, Any]:
+        """An agent's run once it has reached one of ``statuses``, as its owner reads it. A run whose agent has
+        been deleted is served by no route, so it is read where it is kept."""
+        statuses = statuses or {"done", "failed", "stopped", "rejected", "waiting_approval"}
+        agent_id = self.h.engine.db.scalar("SELECT agent_id FROM workflow_runs WHERE id = ?", (run_id,))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.h.engine.db.scalar("SELECT COUNT(*) FROM agents WHERE id = ?", (agent_id,)):
+                run = self.h.api("GET", f"/api/w/{self.ws}/agents/{agent_id}/runs/{run_id}")
+            else:
+                run = self.h.engine.workflows.run_out(self.ws, run_id)
+            if run["status"] in statuses:
+                return run
+            time.sleep(0.05)
+        raise AssertionError(f"the agent's run did not reach {statuses}")
+
     def run_to(self, agent_id: str, *statuses: str) -> dict[str, Any]:
-        return self.h.wait_workflow(self.start(agent_id), set(statuses) or None)
+        return self.wait(self.start(agent_id), set(statuses) or None)
 
     def messages(self, run: dict[str, Any]) -> list[dict[str, Any]]:
         thread = next(t["thread_id"] for t in run["timeline"] if t["id"] == "work")
@@ -280,12 +298,12 @@ class Runs(unittest.TestCase):
         aid = self.agent(abilities=["calc_arithmetic", "message_colleague"])
         self.h.llm.script = [[("message_colleague", {"member": self.me["email"], "message": "1,500.00 is overdue."})],
                              [("list_datasets", {})], "I told them."]
-        run = self.h.wait_workflow(self.start(aid), {"waiting_approval"})
+        run = self.wait(self.start(aid), {"waiting_approval"})
         approval = self.pending()[0]
         self.assertEqual((approval["tool"], approval["agent_id"] if "agent_id" in approval else None), ("message_colleague", None))
         self.assertEqual(self.notices(), [n for n in self.notices() if "Approval needed" in n])   # nothing was sent yet
         self.decide(approval["id"])
-        run = self.h.wait_workflow(run["id"], {"done"})
+        run = self.wait(run["id"], {"done"})
         # after the pause the turn went on under the same list: the call for a tool outside it was still refused
         self.assertEqual([offered(c) for c in self.h.llm.calls], [["calc_arithmetic", "message_colleague"]] * 3)
         results = [(m["payload"]["name"], m["payload"]["status"]) for m in self.messages(run) if m["role"] == "tool"]
@@ -326,10 +344,10 @@ class Runs(unittest.TestCase):
     def test_switching_an_ability_off_reaches_a_turn_that_is_waiting(self) -> None:
         aid = self.agent(abilities=["calc_arithmetic", "message_colleague"])
         self.h.llm.script = [[("message_colleague", {"member": self.me["email"], "message": "First."})], [SUM], "Done."]
-        run = self.h.wait_workflow(self.start(aid), {"waiting_approval"})
+        run = self.wait(self.start(aid), {"waiting_approval"})
         self.h.api("PUT", f"/api/w/{self.ws}/agent-abilities/calc_arithmetic", json={"enabled": False})
         self.decide(self.pending()[0]["id"])
-        run = self.h.wait_workflow(run["id"], {"done"})
+        run = self.wait(run["id"], {"done"})
         self.assertEqual([offered(c) for c in self.h.llm.calls],
                          [["calc_arithmetic", "message_colleague"], ["message_colleague"], ["message_colleague"]])
         self.assertEqual([m["payload"]["status"] for m in self.messages(run) if m["role"] == "tool"], ["ok", "error"])
@@ -347,7 +365,7 @@ class Runs(unittest.TestCase):
             header = {"agent_id": aid, "agent_version": 1, "mode": "real", "definition": {"trigger": {"type": "manual"}, "steps": [step]}}
             with mock.patch.object(self.h.engine.studio, "run_header", return_value=header):
                 run_id = self.h.client.portal.call(lambda: self.h.engine.workflows.start(workspace, wf, {"type": "manual"}, self.me["id"]))
-            return self.h.wait_workflow(run_id, {"done", "failed"})
+            return self.wait(run_id, {"done", "failed"})
 
         allowed = run_with({"id": "sum", "name": "Add", "type": "tool", "tool": SUM[0], "arguments": SUM[1]})
         self.assertEqual((allowed["status"], "1,500" in allowed["timeline"][0]["output"]), ("done", True))
@@ -364,7 +382,7 @@ class Runs(unittest.TestCase):
         header = {"agent_id": aid, "agent_version": 1, "mode": "real", "definition": block}
         with mock.patch.object(self.h.engine.studio, "run_header", return_value=header):
             run_id = self.h.client.portal.call(lambda: self.h.engine.workflows.start(workspace, wf, {"type": "manual"}, self.me["id"]))
-        beside = self.h.wait_workflow(run_id, {"done", "failed"})
+        beside = self.wait(run_id, {"done", "failed"})
         self.assertEqual(beside["status"], "failed")
         self.assertIn("Tool 'list_datasets' is not available", beside["error"])
 
@@ -387,10 +405,10 @@ class Runs(unittest.TestCase):
         # a result that waits to be read: paused before anybody approves, it is never delivered
         reviewed = self.agent(name="Reviewed", output={"recipients": "everyone"})
         self.h.llm.script = ["Overdue: nothing this week."]
-        run = self.h.wait_workflow(self.start(reviewed), {"waiting_approval"})
+        run = self.wait(self.start(reviewed), {"waiting_approval"})
         self.h.api("POST", f"/api/w/{self.ws}/agents/{reviewed}/pause")
         self.decide(self.pending()[0]["id"])
-        run = self.h.wait_workflow(run["id"], {"stopped"})
+        run = self.wait(run["id"], {"stopped"})
         self.assertEqual((run["status"], run["error"]), ("stopped", "This agent was paused, so its run stopped."))
         self.assertEqual([(t["id"], t["status"]) for t in run["timeline"]][-1][0], "deliver")
         self.assertFalse([n for n in self.notices() if "nothing this week" in n and not n.startswith("Approval needed")])
@@ -399,10 +417,10 @@ class Runs(unittest.TestCase):
         # a call a person approved: the agent was paused in between, so the call is not carried out
         sender = self.agent(name="Sender", abilities=["message_colleague"])
         self.h.llm.script = [[("message_colleague", {"member": self.me["email"], "message": "Pay invoice 204 today."})], "Sent."]
-        run = self.h.wait_workflow(self.start(sender), {"waiting_approval"})
+        run = self.wait(self.start(sender), {"waiting_approval"})
         self.h.api("POST", f"/api/w/{self.ws}/agents/{sender}/pause")
         self.decide(self.pending()[0]["id"])
-        run = self.h.wait_workflow(run["id"], {"stopped"})
+        run = self.wait(run["id"], {"stopped"})
         self.assertEqual(run["error"], "This agent was paused, so its run stopped.")
         self.assertFalse([n for n in self.notices() if "Pay invoice 204" in n and n.startswith("From ")])
         self.assertEqual(len(self.h.llm.calls), 2)                            # the model was not asked again either
@@ -410,23 +428,23 @@ class Runs(unittest.TestCase):
         for how, said in (("archive", "put in the archive"), ("delete", "deleted")):
             aid = self.agent(name=how.title(), output={"recipients": "everyone"})
             self.h.llm.script = ["A result."]
-            run = self.h.wait_workflow(self.start(aid), {"waiting_approval"})
+            run = self.wait(self.start(aid), {"waiting_approval"})
             if how == "delete":
                 self.h.api("DELETE", f"/api/w/{self.ws}/agents/{aid}", expect=204)
             else:
                 self.h.api("POST", f"/api/w/{self.ws}/agents/{aid}/archive")
             self.decide(self.pending()[0]["id"])
-            self.assertIn(said, self.h.wait_workflow(run["id"], {"stopped"})["error"])
+            self.assertIn(said, self.wait(run["id"], {"stopped"})["error"])
 
     def test_a_run_keeps_the_version_it_started_with(self) -> None:
         aid = self.agent(output={"recipients": "everyone"})                   # version 1: read first, then to everyone
         self.assertIsNone(self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}")["last_run"])
         self.h.llm.script = ["Version one's result.", "Version two's result."]
-        waiting = self.h.wait_workflow(self.start(aid), {"waiting_approval"})
+        waiting = self.wait(self.start(aid), {"waiting_approval"})
         self.h.api("PUT", f"/api/w/{self.ws}/agents/{aid}", json={"config": cfg(instructions="Round nothing.")})
         self.assertEqual(self.h.api("POST", f"/api/w/{self.ws}/agents/{aid}/activate")["active_version"], 2)
         self.decide(self.pending()[0]["id"])
-        first = self.h.wait_workflow(waiting["id"], {"done"})
+        first = self.wait(waiting["id"], {"done"})
         self.assertEqual((first["agent_version"], [t["id"] for t in first["timeline"]]), (1, ["work", "review", "deliver"]))
         self.assertEqual(first["definition"]["steps"][2]["recipients"], "everyone")
         second = self.run_to(aid, "done")                                     # version 2: straight to its owner
@@ -455,7 +473,7 @@ class Runs(unittest.TestCase):
         self.h.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ?", (time.time() - 5, row["id"]))
         self.h.client.portal.call(self.h.engine.workflows.tick)
         started = self.h.engine.db.one("SELECT * FROM workflow_runs WHERE agent_id = ?", (aid,))
-        run = self.h.wait_workflow(started["id"], {"done"})
+        run = self.wait(started["id"], {"done"})
         self.assertEqual((json.loads(started["trigger"])["type"], started["started_by"], run["agent_version"]),
                          ("schedule", self.me["id"], 1))
         self.assertGreater(self.h.engine.db.scalar("SELECT next_run_at FROM workflows WHERE id = ?", (row["id"],)), time.time())
@@ -480,8 +498,10 @@ class Runs(unittest.TestCase):
         self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}", expect=404)
         self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}/runs", expect=404)
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM agent_versions WHERE agent_id = ?", (aid,)), 0)
-        # the run is still there, whole: what it ran, what it said, the conversation behind it
-        kept = self.h.api("GET", f"/api/w/{self.ws}/workflow-runs/{run['id']}")
+        # the run is still kept, whole: what it ran, what it said, the conversation behind it. It was read through
+        # its agent, so with the agent gone no route serves it any more; it is the record, and the audit log names it
+        self.h.api("GET", f"/api/w/{self.ws}/workflow-runs/{run['id']}", expect=404)
+        kept = self.h.engine.workflows.run_out(self.ws, run["id"])
         self.assertEqual((kept["agent_id"], kept["status"], [t["status"] for t in kept["timeline"]]), (aid, "done", ["done", "done"]))
         self.assertIn("Northwind", kept["definition"]["steps"][0]["prompt"])
         self.assertEqual(len(self.h.api("GET", f"/api/w/{self.ws}/threads/{thread}")["messages"]), 2)
@@ -540,6 +560,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.h.api("GET", f"/api/w/{self.ws}/agents/{first}/runs/{a['id']}")["id"], a["id"])
         self.h.api("GET", f"/api/w/{self.ws}/agents/{first}/runs/{b['id']}", expect=404)
         self.h.api("GET", f"/api/w/{self.ws}/agents/{first}/runs/wr_nothing", expect=404)
+        self.h.api("GET", f"/api/w/{self.ws}/workflow-runs/{a['id']}", expect=404)       # nor as a workflow's run
         self.assertEqual([r["id"] for r in self.h.api("GET", f"/api/w/{self.ws}/agents/{first}/runs")["runs"]], [a["id"]])
         # paging by the time a run started
         self.h.llm.script = ["Three.", "Four."]
@@ -600,6 +621,87 @@ class WhoMayRun(unittest.TestCase):
         self.call("owner", "PUT", f"/workflows/{row['id']}", 404, json={"name": "x", "enabled": True, "definition": {
             "trigger": {"type": "manual"}, "steps": [{"id": "n", "name": "N", "type": "notify", "recipients": "everyone", "message": "hi"}]}})
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM workflows WHERE agent_id = ?", (aid,)), 1)
+
+    def finished(self, aid: str, run_id: str, statuses: set[str]) -> dict[str, Any]:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            run = self.call("editor", "GET", f"/agents/{aid}/runs/{run_id}", 200)
+            if run["status"] in statuses:
+                return run
+            time.sleep(0.05)
+        raise AssertionError(f"the run did not reach {statuses}")
+
+    def test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to(self) -> None:
+        public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]      # the fake model has a public address
+        for target in ("desk_engine.security.socket.getaddrinfo", "desk_engine.egress.socket.getaddrinfo"):
+            patcher = mock.patch(target, return_value=public)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.call("owner", "POST", "/providers", 200, json={"kind": "openai_compatible", "label": "Fake",
+                                                            "base_url": "https://llm.test/v1", "api_key": "sk-test"})
+        figure = "Northwind owes 48,211.07"
+
+        def made(recipients: str) -> str:
+            aid = self.call("editor", "POST", "/agents", 200, json={"config": cfg(output={"recipients": recipients})})["id"]
+            self.call("editor", "POST", f"/agents/{aid}/activate", 200)
+            return aid
+
+        def reads(who: str, aid: str, rid: str) -> bool:
+            run = self.call(who, "GET", f"/agents/{aid}/runs/{rid}", 200)
+            text = json.dumps(run)
+            self.assertEqual(run["result_hidden"], figure not in text, who)       # it is said when something is held back
+            if run["result_hidden"]:
+                self.assertEqual(set(run), {"id", "status", "agent_id", "agent_version", "mode", "started_by", "started_at",
+                                            "finished_at", "trigger", "timeline", "error", "result_hidden"})
+                self.assertEqual({k for step in run["timeline"] for k in step},
+                                 {"id", "name", "type", "status", "started_at", "finished_at", "ms"})
+                self.assertEqual((run["status"], run["agent_version"], run["error"]), (self.finished(aid, rid, {run["status"]})["status"], 1, None))
+            return not run["result_hidden"]
+
+        # for its owner only: the owner and the workspace's admin read it, and nobody else does
+        private = made("me")
+        self.h.llm.script = [f"{figure}."]
+        rid = self.call("editor", "POST", f"/agents/{private}/run", 200)["run_id"]
+        self.assertEqual(self.finished(private, rid, {"done"})["context"]["steps"]["work"]["output"], f"{figure}.")
+        self.assertEqual({who: reads(who, private, rid) for who in ("editor", "owner", "second", "viewer")},
+                         {"editor": True, "owner": True, "second": False, "viewer": False})
+        # the list of runs says that it ran and how it went to everybody, and why it failed only to those two
+        self.h.engine.db.execute("UPDATE workflow_runs SET status = 'failed', error = ? WHERE id = ?", (f"Could not post: {figure}", rid))
+        for who, sees in (("editor", True), ("owner", True), ("second", False), ("viewer", False)):
+            row = self.call(who, "GET", f"/agents/{private}/runs", 200)["runs"][0]
+            self.assertEqual((row["status"], row["error"] is not None), ("failed", sees), who)
+        # an agent's run is not a workflow's run for anybody, its owner included
+        for who in ("editor", "owner", "second", "viewer"):
+            self.call(who, "GET", f"/workflow-runs/{rid}", 404)
+
+        # for everyone, after somebody read it: nobody but the owner and the admin before it is delivered, everybody after
+        shared = made("everyone")
+        self.h.llm.script = [f"{figure}."]
+        rid = self.call("editor", "POST", f"/agents/{shared}/run", 200)["run_id"]
+        self.finished(shared, rid, {"waiting_approval"})
+        self.assertEqual({who: reads(who, shared, rid) for who in ("editor", "owner", "second", "viewer")},
+                         {"editor": True, "owner": True, "second": False, "viewer": False})
+        waiting = [a for a in self.call("owner", "GET", "/approvals", 200) if a["status"] == "pending"]
+        self.call("owner", "POST", f"/approvals/{waiting[0]['id']}/decide", 200, json={"approve": True})
+        self.finished(shared, rid, {"done"})
+        self.assertEqual({who: reads(who, shared, rid) for who in ("editor", "owner", "second", "viewer")},
+                         {"editor": True, "owner": True, "second": True, "viewer": True})
+
+        # for editors and above: a viewer is not among them, delivered or not; a result that was rejected reaches nobody
+        for_editors = made("editors")
+        self.h.llm.script = [f"{figure}.", f"{figure}."]
+        rid = self.call("editor", "POST", f"/agents/{for_editors}/run", 200)["run_id"]
+        self.finished(for_editors, rid, {"waiting_approval"})
+        waiting = [a for a in self.call("owner", "GET", "/approvals", 200) if a["status"] == "pending"]
+        self.call("owner", "POST", f"/approvals/{waiting[0]['id']}/decide", 200, json={"approve": True})
+        self.finished(for_editors, rid, {"done"})
+        self.assertEqual({who: reads(who, for_editors, rid) for who in ("second", "viewer")}, {"second": True, "viewer": False})
+        rid = self.call("editor", "POST", f"/agents/{for_editors}/run", 200)["run_id"]
+        self.finished(for_editors, rid, {"waiting_approval"})
+        waiting = [a for a in self.call("owner", "GET", "/approvals", 200) if a["status"] == "pending"]
+        self.call("owner", "POST", f"/approvals/{waiting[0]['id']}/decide", 200, json={"approve": False})
+        self.finished(for_editors, rid, {"rejected"})
+        self.assertEqual({who: reads(who, for_editors, rid) for who in ("second", "viewer")}, {"second": False, "viewer": False})
 
 
 if __name__ == "__main__":

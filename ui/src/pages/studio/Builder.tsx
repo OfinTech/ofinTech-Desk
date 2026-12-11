@@ -5,12 +5,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post, put } from "../../lib/api";
 import { can, useApp, wsPath } from "../../lib/app";
 import { formatLocale } from "../../lib/format";
-import { N, tr } from "../../lib/i18n";
+import { N, lang, tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad } from "../../components/ui";
 import {
-  CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, channelWord, choiceOf, clock, cronOf, draftProblems,
-  emptyConfig, grouped, matches, readConfig, reasonWords, recipientsWords, reviewedFirst, sameConfig, toSave, weekdayName,
-  type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Recipients, type Schedule,
+  CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
+  draftProblems, emptyConfig, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst, rulesWords,
+  sameConfig, toSave, weekdayName,
+  type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Proposal, type Recipients, type Schedule,
 } from "../../lib/studio";
 import { Facts, Problems, translated, useCatalog } from "./parts";
 
@@ -33,6 +34,8 @@ export function Builder({ id }: { id?: string }): ReactNode {
   const [brought, setBrought] = useState(Boolean(unsaved.get(key)));    // whether the form holds what was left unsaved
   const [step, setStep] = useState(0);
   const [note, setNote] = useState("");
+  const [sentence, setSentence] = useState("");
+  const [proposal, setProposal] = useState<Proposal | null>(null);       // the draft on the page came from a sentence
   const { busy, run } = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -79,6 +82,16 @@ export function Builder({ id }: { id?: string }): ReactNode {
   };
   const back = () => go(agent ? `agents/${agent.id}` : "agents");
 
+  /** A draft from the sentence. It replaces what is in the form and saves nothing: the person reads every step. */
+  async function propose() {
+    const out = await run(() => translated(post<Proposal>(wsPath(ws, "/agent-drafts"), { sentence: sentence.trim(), lang: lang() })));
+    if (!out) return;
+    const proposed = readConfig(out.config);
+    set({ ...proposed, responsibilities: proposed.responsibilities.length ? proposed.responsibilities : [""] });
+    setProposal(out);
+    setStep(0);
+  }
+
   async function save(switchOn: boolean) {
     const config = toSave(draft as AgentConfig);
     const path = wsPath(ws, "/agents");
@@ -113,6 +126,38 @@ export function Builder({ id }: { id?: string }): ReactNode {
             setDraft(original ? { ...original, responsibilities: original.responsibilities.length ? original.responsibilities : [""] } : emptyConfig());
           }}>{agent ? tr("Go back to what is saved") : tr("Start again")}</button>
         </div>
+      )}
+      {!agent && !proposal && !dirty && (
+        <section className="panel panel-pad stack studio-sentence" aria-labelledby="sentence-heading">
+          <h2 className="h3" id="sentence-heading">{tr("Start from a sentence")}</h2>
+          <Field label={tr("What should the agent do?")} hint={<>{tr("The Desk fills in the five steps from it. Nothing is saved, and you read every step before you save. You can also skip this and fill in the steps yourself.")}{" "}
+            <Room used={sentence.length} max={SENTENCE_CHARS} /></>}>
+            <textarea className="textarea" rows={2} maxLength={SENTENCE_CHARS} value={sentence} dir="auto" onChange={(e) => setSentence(e.target.value)}
+              placeholder={tr("For example: Every Monday, list the invoices that are more than 30 days overdue and tell the finance team.")} />
+          </Field>
+          <div><button className="btn primary" disabled={busy || !sentence.trim()} onClick={propose}>{tr("Propose a draft")}</button></div>
+        </section>
+      )}
+      {proposal && (
+        <section className="notice studio-proposal" aria-labelledby="proposal-heading">
+          <div className="spread">
+            <strong id="proposal-heading">{tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
+            <button className="btn small" onClick={() => { unsaved.delete(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
+              {tr("Discard the proposal")}</button>
+          </div>
+          {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
+          <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>
+          <ul className="to-finish">
+            {proposal.questions.map((q) => {
+              const at = Math.min(Math.max(q.step, 0), STEPS.length - 1);
+              return (
+                <li key={q.code}>{questionWords(q, new Map(abilities.map((a) => [a.id, a.title])), tr, formatLocale())}{" "}
+                  <button type="button" className="linklike small" onClick={() => setStep(at)}
+                    aria-label={tr("Open step {n}: {name}", { n: at + 1, name: tr(STEPS[at]) })}>{tr("Open step {n}", { n: at + 1 })}</button></li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       <div className="wizard">
         <ol className="wizard-steps" aria-label={tr("Steps")}>

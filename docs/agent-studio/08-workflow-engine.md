@@ -1,6 +1,6 @@
 # Agent Studio: how an agent runs
 
-**What this file is.** What the workflow engine does with an agent, as the code stands after step S2
+**What this file is.** What the workflow engine does with an agent, as the code stands after step S4
 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
 `engine/desk_engine/studio/service.py` and `scope.py`, migration 28). There is no second engine: an agent runs
 through the one that runs workflows.
@@ -71,12 +71,27 @@ version (`05-permissions-and-governance.md`).
 A call for a tool outside the list is answered `Unknown tool`, exactly as a call for a tool that does not exist,
 and is written to the audit log as `tool.denied`.
 
+## Who reads what a run produced
+
+Every member of the workspace sees that an agent ran: when, with which version, how each step went. What it
+produced is another matter, because it was read with its owner's rights. `GET agents/{id}/runs/{run}` gives the
+whole run to the agent's owner, to the workspace's admins, and to the people the owner had the result delivered
+to, once it has been delivered: everyone when the audience is everyone, editors and above when it is editors. So a
+result that still waits for somebody to read it, or that was rejected, has reached nobody else. Any other member
+gets the run with `result_hidden: true` and none of its words: no output, no error text, no log, no conversation
+(`test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`). The list of runs
+gives a run's error text to the owner and to admins only.
+
+An agent's run is not served as a workflow's run: `GET workflow-runs/{id}` answers 404 for it, for everybody. This
+was found while writing S4 and corrected there; until then that route gave any member the whole run.
+
 ## Deleting an agent that has run
 
 A run hangs on its row of `workflows` and is deleted with it, so deleting an agent does not delete that row when
 the agent has runs. The agent and its versions are removed; the row is switched off and emptied of the agent's
 words and stays unreachable; the runs, their conversations and the audit entries stay
-(`test_deleting_an_agent_keeps_its_runs`). An agent that never ran leaves nothing.
+(`test_deleting_an_agent_keeps_its_runs`). An agent that never ran leaves nothing. A kept run is a record: it was
+read through its agent, so once the agent is gone no route serves it.
 
 ## Not yet
 

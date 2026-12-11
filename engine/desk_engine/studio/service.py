@@ -36,7 +36,7 @@ from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
-from .compile import compile_agent
+from .compile import DELIVER, compile_agent
 from .config import NAME_CHARS, AgentConfig
 from .scope import REAL, TEST, AgentScope
 
@@ -616,21 +616,55 @@ class Studio:
         wf = self.engine.workflows.get(ws_id, row["workflow_id"], agents=True)
         return {"run_id": self.engine.workflows.start(workspace, wf, {"type": "manual"}, user_id)}
 
-    def runs(self, ws_id: str, agent_id: str, *, before: float | None = None, limit: int = RUNS_PAGE) -> dict[str, Any]:
-        self._row(ws_id, agent_id)
+    # -- who reads what a run produced -------------------------------------------------------------------
+    # Every member sees that an agent ran, when, with which version and how it went. What it produced is another
+    # matter: it was read with its owner's rights, so it is shown to its owner, to the workspace's admins, and to
+    # the people its owner had it delivered to, once it has been delivered (and so after a person read it first,
+    # where the version asks for that). Nobody else gets the words, the errors or the conversation.
+    @staticmethod
+    def _oversees(row: dict[str, Any], user_id: str, role: str) -> bool:
+        return row["owner_id"] == user_id or role_at_least(role, "admin")
+
+    @classmethod
+    def _reads_result(cls, row: dict[str, Any], run: dict[str, Any], user_id: str, role: str) -> bool:
+        if cls._oversees(row, user_id, role):
+            return True
+        delivered = any(s["id"] == DELIVER and s["status"] == "done" for s in run.get("timeline") or [])
+        steps = (run.get("definition") or {}).get("steps") or []
+        audience = next((s.get("recipients") for s in steps if s.get("id") == DELIVER), None)
+        return delivered and (audience == "everyone" or (audience == "editors" and role_at_least(role, "editor")))
+
+    @staticmethod
+    def _without_result(run: dict[str, Any]) -> dict[str, Any]:
+        """The run as anybody in the workspace may see it: that it happened and how each step went, and no words."""
+        shown = {k: run.get(k) for k in ("id", "status", "agent_id", "agent_version", "mode", "started_by", "started_at",
+                                         "finished_at")}
+        shown["trigger"] = {"type": (run.get("trigger") or {}).get("type")}
+        shown["timeline"] = [{k: s.get(k) for k in ("id", "name", "type", "status", "started_at", "finished_at", "ms")}
+                             for s in run.get("timeline") or []]
+        return shown | {"error": None, "result_hidden": True}
+
+    def runs(self, ws_id: str, agent_id: str, user_id: str, role: str, *, before: float | None = None,
+             limit: int = RUNS_PAGE) -> dict[str, Any]:
+        agent = self._row(ws_id, agent_id)
         limit = max(1, min(limit, RUNS_PAGE_MAX))
         rows = self.engine.db.all(
             "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at FROM "
             "workflow_runs WHERE agent_id = ? AND workspace_id = ? AND started_at < ? ORDER BY started_at DESC LIMIT ?",
             (agent_id, ws_id, before if before is not None else now() + 1, limit + 1))
+        overseen = self._oversees(agent, user_id, role)
         for r in rows:
             r["trigger"] = (loads(r["trigger"], {}) or {}).get("type")
+            if not overseen:
+                r["error"] = None          # an error can quote what the run was reading
         more = len(rows) > limit
         return {"runs": rows[:limit], "next_before": rows[limit - 1]["started_at"] if more else None}
 
-    def run(self, ws_id: str, agent_id: str, run_id: str) -> dict[str, Any]:
-        self._row(ws_id, agent_id)
+    def run(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str) -> dict[str, Any]:
+        agent = self._row(ws_id, agent_id)
         out = self.engine.workflows.run_out(ws_id, run_id)
         if out.get("agent_id") != agent_id:
             raise NotFound("Run not found.")
-        return out
+        if self._reads_result(agent, out, user_id, role):
+            return out | {"result_hidden": False}
+        return self._without_result(out)

@@ -866,6 +866,8 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-when { display: grid; gap: var(--s2); padding-inline-start: 26px; }
 .studio-when .select { width: auto; }
 .studio-when p { margin: 0; }
+.studio-sentence, .studio-proposal { margin-bottom: var(--s4); }
+.studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */
 .studio-notice { flex-wrap: wrap; }
 .studio-notice > .row { flex-wrap: wrap; }

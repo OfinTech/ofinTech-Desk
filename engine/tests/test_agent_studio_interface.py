@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, config, service
+from desk_engine.studio import abilities, config, propose, service
 from desk_engine.studio.config import Output
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +73,19 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(channels, list(config.CHANNELS))
         recipients = re.findall(r'"([a-z_]+)"', self.block("export const RECIPIENTS: Recipients[] = [", "]"))
         self.assertEqual(recipients, list(get_args(Output.model_fields["recipients"].annotation)))
+
+    def test_every_question_of_a_proposed_draft_has_words(self) -> None:
+        source = inspect.getsource(propose.from_fields)
+        asked = set(re.findall(r'"code": "([a-z_]+)"', source))
+        self.assertEqual(asked, set(propose.QUESTION_CODES))
+        worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function questionWords(", "\n}\n")))
+        self.assertEqual(worded, set(propose.QUESTION_CODES))
+        reasons = set(re.findall(r'why === "([a-z_]+)"', self.block("export function rulesWords(", "\n}\n")))
+        self.assertLessEqual(reasons, set(propose.RULES_REASONS))
+        self.assertEqual(int(re.search(r"export const SENTENCE_CHARS = (\d+);", self.ts).group(1)), propose.SENTENCE_CHARS)
+        # the shapes a proposal's timetable may take are the builder's own
+        self.assertEqual(set(propose.EVERY) | {"custom"}, set(re.findall(r'\["([a-z_]+)", N\(', self.block("export const EVERY: [Every, string][] = [", "];"))))
+        self.assertEqual(list(propose.MINUTES), [int(n) for n in re.findall(r"\d+", self.block("export const MINUTES = [", "]"))])
 
     def test_a_timetable_the_form_writes_is_one_the_engine_reads(self) -> None:
         # the five shapes of ui/src/lib/studio.ts `cronOf`, at the edges of what the form offers

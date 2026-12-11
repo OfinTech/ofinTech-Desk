@@ -330,6 +330,34 @@ export function refusalWords(code: string, tr: Tr): string | null {
   }
 }
 
+// ---- a draft proposed from a sentence (desk_engine/studio/propose.py) ------------------------------------------
+export type Question = { code: string; step: number; names?: string[]; count?: number };
+export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules"; why_rules: string | null };
+export const SENTENCE_CHARS = 600;
+
+/** One thing a proposed draft leaves for the person to decide. `titles` gives the catalog's name for an ability. */
+export function questionWords(q: Question, titles: Map<string, string>, tr: Tr, locale: string): string {
+  const names = listed((q.names || []).map((n) => titles.get(n) || n), locale);
+  switch (q.code) {
+    case "check_abilities": return tr("These were ticked for it, and each one only reads or calculates. Untick any the job does not need: {names}.", { names });
+    case "choose_abilities": return tr("Nothing was ticked for it. Choose what it may read and do.");
+    case "abilities_to_choose": return tr("The job may also need these, which create, change or send something. They are not ticked; tick them yourself if you want them: {names}.", { names });
+    case "abilities_not_usable": return tr("These fit the job but cannot be used here now: {names}.", { names });
+    case "check_timetable": return tr("A timetable was proposed. Check when it runs.");
+    case "no_timetable": return tr("No timetable was proposed, so it runs only when you start it.");
+    case "result_for_others": return tr("The result would go to other people. A person reads it first unless you change that.");
+    case "not_taken": return tr("Parts of the proposal were not taken, because a proposal may only fill in this form: {n}.", { n: q.count ?? 0 });
+    default: return q.code;
+  }
+}
+
+/** Why the form was filled in by plain rules and not by a model. */
+export function rulesWords(why: string | null, tr: Tr): string {
+  return why === "no_model" || why === "no_api_key" ? tr("No model is set up, so your sentence was sorted into the form by plain rules.")
+    : why === "sealed" ? tr("This workspace keeps its data inside the organization and its model is outside it, so your sentence was sent nowhere. It was sorted into the form by plain rules.")
+      : tr("The model did not answer in a form the Desk could read, so your sentence was sorted into the form by plain rules.");
+}
+
 /** The steps of an agent's run, by the id the engine gives each. */
 export const STEP_WORDS: Record<string, string> = {
   work: N("The agent does the work"), review: N("A person reads the result first"), deliver: N("The result is delivered"),

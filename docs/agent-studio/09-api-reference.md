@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S3. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S4. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -31,7 +31,8 @@ translates from.
 | `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
 | `POST agents/{id}/run` | editor | owner; the agent is switched on | | `{"run_id"}` |
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=` |
-| `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its steps one by one with what each produced, and its own definition |
+| `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
+| `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 
@@ -81,6 +82,24 @@ Each problem is `{"field", "code", "message"}`, with `name` when it is about one
 `unreadable`, `owner_cannot_act`, `no_work`, `no_abilities`, `unknown_ability`, `role_too_low`, `ability_off`,
 `sealed`, `not_available` and `skill_off` (`PROBLEM_CODES` in `desk_engine/studio/service.py`). The interface has a
 sentence for each in its four languages, and `tests/test_agent_studio_interface.py` fails when a code has none.
+
+## A proposed draft
+
+```json
+{"config": {"schema_version": 1, "name": "Overdue invoices", "…": "…"},
+ "questions": [{"code": "check_abilities", "step": 2, "names": ["ageing_report"]},
+               {"code": "abilities_to_choose", "step": 2, "names": ["message_colleague"]},
+               {"code": "check_timetable", "step": 3},
+               {"code": "not_taken", "step": 0, "names": ["owner_id", "state"], "count": 2}],
+ "ignored": ["owner_id", "state"], "source": "model", "why_rules": null}
+```
+
+`config` is a whole configuration, ready for `POST agents`. `questions` are what the person should decide, each
+with the step of the builder that answers it (0 to 3); the codes are `check_abilities`, `choose_abilities`,
+`abilities_to_choose`, `abilities_not_usable`, `check_timetable`, `no_timetable`, `result_for_others` and
+`not_taken`. `source` is `model` or `rules`, and `why_rules` says why the rules filled in the form: `no_model`,
+`no_api_key`, `sealed`, `model_failed` or `unreadable_reply`. What is taken from a sentence and from a reply is in
+`07-agent-configuration-schema.md`.
 
 ## An ability
 

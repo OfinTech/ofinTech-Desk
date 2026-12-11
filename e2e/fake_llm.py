@@ -59,12 +59,27 @@ def review(msgs):
                                     "detail": "Fuel fell while revenue was flat; check for a missing supplier invoice."}))
 
 
+# What a model might send back for an agent proposed from a sentence (Agent Studio): the form it was asked for, and
+# beside it things it was not asked for. The browser check shows that only the form is taken.
+PROPOSAL = {
+    "name": "Weekly project appraisal", "description": "Works out each Sunday whether the new project is worth doing.",
+    "responsibilities": ["Work out the NPV and the IRR of the project's cash flows at 8%.",
+                         "Say plainly whether the project clears the hurdle rate."],
+    "abilities": ["calc_npv_irr", "message_colleague", "gmail_send", "made_up_tool"],
+    "schedule": {"every": "week", "weekday": 0, "hour": 9, "minute": 30, "timezone": "Mars/Phobos"},
+    "recipients": "admins",
+    "owner_id": "u_someone_else", "state": "active", "review": {"before_delivery": False},
+}
+
+
 async def chat(request):
     body = await request.json()
     msgs = body["messages"]
     last = msgs[-1]
     if "independent reviewer" in msgs[0]["content"]:
         return review(msgs)
+    if "fill in the form of an agent" in msgs[0]["content"]:
+        return sse(text(json.dumps(PROPOSAL)))
     wants_workbook = any(m["role"] == "user" and "workbook" in str(m.get("content", "")).lower() for m in msgs[-6:])
     if wants_workbook and last["role"] == "tool" and last["content"].startswith("- "):
         name = last["content"][2:].split(" (source")[0]

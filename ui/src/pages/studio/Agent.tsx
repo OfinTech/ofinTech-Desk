@@ -300,6 +300,7 @@ function RunPanel({ agentId, runId, mine, onClose }: { agentId: string; runId: s
           <div className="answer studio-result" dir="auto"><Markdown text={result} /></div>
         </div>
       )}
+      {d.result_hidden && <p className="small muted">{tr("What it produced is shown to its owner, to admins and to the people it was delivered to.")}</p>}
       {mine && thread && <a className="small" href={`#/chat/${thread}`}>{tr("Open the conversation")}</a>}
     </section>
   );
