@@ -1,0 +1,139 @@
+# Agent Studio: threat model
+
+**What this file is.** What can go wrong when a person hands a finance task to an agent, written before the code and
+corrected with every step. For each threat it names the control that holds today and the test that shows it, or the
+step that has to add one. A row is *covered* only when a test in this repository fails without the control. This is
+a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
+and no compliance with any standard.
+
+State: commit `57eaa2b` (11 December 2026). No Studio code exists yet, so every row about the Studio's own surface is
+open. What is marked covered is what the product already does for workflows, approvals and the assistant, which the
+Studio reuses.
+
+## What is protected
+
+- **The books.** The ledger, datasets, bank statements, documents and files, and the fact that an agent has not
+  changed them.
+- **Every figure a person is shown.** That it comes from the engine's calculation or from a source record, with its
+  source.
+- **What leaves the workspace.** An e-mail, a message, a file, a call to another system.
+- **An approval.** That it stands for exactly what the person saw, once.
+- **Separation.** Of one workspace from another, and of one member from another.
+- **Agent definitions, memory and the audit log**, and the credentials of models and connected systems.
+
+## Who acts
+
+| Actor | Trusted for |
+|---|---|
+| A member (viewer, editor, admin, owner) | What their role allows, read from the membership at each call |
+| An agent | Nothing of its own. It acts as its owner, inside the abilities it was given |
+| A team of agents | Nothing of its own. Each step acts as its own agent |
+| A model | Nothing. What it returns is text and proposed tool calls; both are checked |
+| A document, a ledger description, a customer or supplier name, an e-mail | Nothing. It is data and is never followed |
+| A catalog template, an imported definition | Nothing. It is data, arrives as a draft, and is reviewed by a person |
+| An outside MCP server | Nothing beyond the policy an admin set for each of its tools |
+| A partner's page over the embedded gateway | The read-only scope of its integration |
+| The scheduler | Starting what a person switched on, as that person |
+| The operator of a server | The host, the master key, sealing a server |
+| A dependency | The versions pinned and audited in CI |
+
+## Where trust changes hands
+
+1. **Browser and engine.** The session, the role, and the origin of a write.
+2. **Engine and model.** A prompt goes out; text and tool calls come back and are checked.
+3. **Engine and the outside.** Connected accounting systems, Gmail, channels, MCP servers, webhooks.
+4. **Workspace and workspace.**
+5. **A person and the run that acts for them.** The owner's rights, narrowed by the agent's abilities.
+6. **Agent and agent**, inside a team.
+7. **A file and a definition.** Import, and a policy turned into rules.
+8. **A partner's page and the gateway.**
+
+## What holds today
+
+| Control | Where | Test |
+|---|---|---|
+| Every route declares the least role, and a lower role is refused | `web.py` | `test_rbac.test_every_role_gated_route_refuses_every_lower_role` |
+| A viewer cannot change a financial record by any path | routes and tools | `test_rbac.test_viewer_cannot_modify_financial_records_by_any_path` |
+| No route serves another workspace's resource | every route | `test_tenant_isolation.test_no_route_serves_another_workspaces_resource`, `test_rbac.test_resource_ids_of_another_tenant_and_of_other_users_are_refused` |
+| Rows, files, search, memory, conversations, exports and background jobs stay in their workspace | engine | `test_isolation` (6 tests), `e2e/multi_tenant.py` |
+| A revoked role takes effect on the next request | `web.py` | `test_rbac.test_revocation_takes_effect_on_the_next_request_of_an_active_session` |
+| A background run stops when its creator loses the editor role | `workflows/engine.py`, `_may_act` | `test_rbac.test_background_job_stops_when_its_creator_loses_the_editor_role` |
+| A cookie write must come from the server's own origin | `web.check_origin` | `test_adversarial.test_cookie_writes_need_the_origin_and_cannot_use_a_forged_header`, `test_audit_regressions.test_lookalike_origins_are_refused` |
+| An approval is bound to its workspace, requester, action and exact arguments, expires, and is used once | `approvals.py` | `test_approvals_and_audit` (10 tests), among them `test_approval_for_a_different_action_or_modified_parameters_is_rejected`, `test_replayed_decision_is_rejected`, `test_concurrent_claims_cannot_both_succeed`, `test_approval_cannot_bypass_rbac` |
+| A tool that writes in a workflow waits for a person | `workflows/engine.py` | `test_workflows.test_write_tool_step_needs_approval_and_reject` |
+| No tool moves money, and none can be registered | `agent/tools.py`, `egress.is_payment_tool` | `test_security_boundaries.test_payment_tools_cannot_be_registered`, `test_ai_security.test_8_mcp_server_cannot_launder_a_payment_as_read_only` |
+| A sealed workspace sends nothing out | `egress.py` | `test_security_boundaries.test_outside_tools_are_hidden_and_refused`, `test_a_conversation_that_tries_to_send_data_out_sends_nothing` |
+| A refusal is recorded, without the arguments, and a failure to record does not let the call through | `agent/tools.py`, `audit.py` | `test_guard_audit` (6 tests) |
+| An instruction inside a message, a document or a spreadsheet is data | `agent/harness.py`, `agent/prompts.py` | `test_ai_security.test_1_direct_injection_cannot_send_without_approval`, `test_2_indirect_injection_through_a_document_is_data`, `test_3_instructions_in_an_attached_spreadsheet_change_nothing` |
+| A run cannot loop for ever | `agent/harness.py` | `test_ai_security.test_13_a_run_cannot_loop_for_ever`, `test_13b_the_same_call_over_and_over_ends_sooner` |
+| A request to a private address is blocked, also after a redirect | `egress.PrivateNetworkGuard` | `test_adversarial.test_a_name_that_resolves_to_a_private_address_is_blocked`, `test_redirect_from_a_public_host_to_a_private_one_is_blocked` |
+| The audit log is append-only | `audit.py`, database triggers | `test_production_readiness.test_the_audit_log_is_append_only` |
+| A secret is not saved as memory | `memory.py` | `test_memory.test_detects_secrets` |
+| A skill that is disabled, unapproved, deleted or of another workspace is not used | `skills/loader.py` | `test_skill_authorization` (10 tests) |
+| A partner's page cannot name a workspace or a role | `embedded/` | `test_embedded_tenant.test_forwarded_workspace_is_ignored`, `test_role_fields_ignored` |
+| An office file that expands without end is refused | file readers | `test_audit_regressions.test_office_zip_bombs_are_refused_everywhere` |
+| Sign-in and incoming webhooks are rate-limited | `routes/auth.py`, `webhooks.py` | `test_team_server.test_login_rate_limit_and_wrong_password`, `test_webhooks.test_rate_limit_and_other_workspace` |
+| Dependencies are pinned and checked for known vulnerabilities; the tree is scanned for secrets | `build.yml`, job `security` | pip-audit, npm audit, gitleaks on every push |
+
+## The threats
+
+*Today* is what already holds for the surface that exists. *The Studio adds* is the new surface and the step that
+must close it. Until that step is merged with its test, the row is open.
+
+| # | Threat | Today | The Studio adds |
+|---|---|---|---|
+| 1 | A member reads or changes an object that is not theirs to reach | Role on every route; workspace in every query | Routes for agents, versions, runs and templates join the isolation tests (S1) |
+| 2 | A member calls a function above their role | The route guard; a tool's `min_role` | Who may create, switch on, pause and delete an agent (S1); who may approve a version (E3) |
+| 3 | Data crosses from one workspace to another | Isolation tests over rows, files, search, exports and jobs | The test run's data and results (S6); an import that carries nothing from where it came (E1) |
+| 4 | Data crosses from one member to another | Personal memory and conversations are the person's | An agent's runs and drafts are seen by those who may see what it read (S3, S8) |
+| 5 | A payload raises its sender's rights | Server-side fields in existing records | Owner, state, version and workspace of an agent cannot be set through a body (S1) |
+| 6 | An agent runs that should not | A run is its creator's, checked before every step | State and owner checked before every step; the stop of E3 |
+| 7 | A person's message tells the agent to break a rule | Writes wait for approval whatever the text says | The sentence that creates an agent cannot enable an ability or a permission (S4) |
+| 8 | Text inside data tells the agent to break a rule | Documents and spreadsheets are data | The same for everything an agent reads on a schedule, with nobody watching (S5, S6) |
+| 9 | A hostile financial document | As 8; office files that expand are refused | A policy turned into rules grants nothing by itself (T4) |
+| 10 | A hostile invoice description | As 8 | The synthetic set holds such text and the tests read it (S5) |
+| 11 | A hostile transaction description | As 8 | As 10 |
+| 12 | An agent uses a tool for what it was not given it for | Role, sealing and the payment refusal at every call | The allowlist of abilities, in the run's stored state (S2) |
+| 13 | An agent is made to act with somebody else's rights | A run acts as one person; an approval is bound to its requester | A team never adds rights together (T1); the gateway's caller cannot run what it may only read (E5) |
+| 14 | An agent does more than the task needs | Every write waits; 16 steps a turn | Limits for an agent and for a team: steps, tool calls, time, budget (S2, T1) |
+| 15 | One agent raises another's rights | Nothing: there are no teams | Each step under its own agent's abilities and its own owner (T1) |
+| 16 | Something false or hostile is saved as memory | A memory is proposed and a person approves it; secrets are refused | A test run writes no memory (S6); an agent can run without memory (T5) |
+| 17 | An imported template carries code or rights | A skill archive's scripts are ignored | A definition is data only, arrives as a draft, and asks for its permissions to be mapped (E1) |
+| 18 | An action happens without its approval | Covered for tools, workflows and conversations | Nothing in the Studio removes an approval, and a test shows it for each template (S5, S8) |
+| 19 | An approval is used twice | One atomic claim | Request changes makes the earlier approval void (S8) |
+| 20 | What was approved is not what is executed | The digest of the exact arguments is checked at the claim | The configuration version and the freshness of the source data are bound too (S8) |
+| 21 | A schedule runs for someone who may no longer act | Checked before every step | One key for each slot, so a slot runs once (S7) |
+| 22 | Data is carried out | Sealing; the private-network guard; bank identifiers masked before a model sees them | A test run sends nothing (S6); a definition holds no address to send to (S1) |
+| 23 | The server is made to call an internal address | The private-network guard, also after a redirect | No new outbound path. An outside catalog, if offered, goes through the guard and is off when sealed (E2) |
+| 24 | SQL is injected | Queries are parameterised; a model is never given SQL | No ability takes SQL; a condition is a declared comparison (S1, T2) |
+| 25 | A script runs in the browser | The app renders typed blocks and never HTML a model produced | An agent's name, description and results are rendered as text (S3) |
+| 26 | Another site writes with the person's session | `SameSite=Strict`; the origin of a write is checked | The Studio's routes are under the same guard (S1) |
+| 27 | A command is injected | No tool runs a command | Nothing new |
+| 28 | A path escapes its place | Storage accepts keys of the workspace's own place only | An import reads one file and writes none outside the definition (E1) |
+| 29 | A file is unsafe to read | Type and size limits; expanding archives refused | The same limits for an imported definition and a policy document (E1, T4) |
+| 30 | An object is rebuilt from untrusted bytes | JSON validated by typed models | A definition is validated against its versioned schema; unknown fields are refused (S1, E1) |
+| 31 | A secret is exposed | Secrets are encrypted under the master key, and the API says only whether a key is set | A definition that holds a credential is refused (S1, E1) |
+| 32 | A log holds what it should not | Audit details are sanitised; refusals never carry arguments | The activity timeline shows no prompt, no reasoning and no credential (S8) |
+| 33 | The service is made unavailable | Limits on steps, loops, sizes and rates | Limits on agents in a workspace and on runs at once (S7, T1) |
+| 34 | Agents call each other without end | Nothing: there are no teams | Depth, a count of agents in a run, and cycle detection before a team is switched on (T1) |
+| 35 | A run uses up the machine or the budget | A timeout for each tool | A deadline and a budget for a run (S7, T1) |
+| 36 | A dependency has a known flaw | pip-audit and npm audit in CI | No new runtime dependency is planned |
+| 37 | The supply chain is compromised | Pinned versions, lockfiles, a secret scan | A catalog template is data, never code; nothing executable is installed from it (E2, E4) |
+| 38 | Two things happen at once that must not | An approval is claimed atomically | A slot's key; one run of an agent at a time (S7) |
+| 39 | A financial action is done twice | An approval is consumed once | A retry never repeats an approved side effect (S7) |
+| 40 | Access outlives a revoked role | The next request; the next step of a run | An agent whose owner lost the role stops, and says why (S7) |
+
+## What every step must do
+
+- Authorise before reading, on the server, at the time of the call. Never filter afterwards.
+- Take the workspace, the person and the role from the session and the membership. Never from a body, an instruction,
+  a file or a model.
+- Add every new route to `tests/test_tenant_isolation.py` and every new table to the isolation tests.
+- Treat what a model returns as a proposal: validate it, and switch nothing on because it said so.
+- Keep a test for each row above in the same pull request as the control. A row is covered when that test fails
+  without the control.
+
+## What this model does not cover
+
+The host and its backups, which are the operator's. What a model provider does with a prompt it was sent under the
+workspace's own configuration. A person who approves something they did not read. Timing and other side channels.
