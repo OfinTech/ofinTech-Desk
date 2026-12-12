@@ -354,6 +354,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A message to a colleague no longer links into a conversation its reader cannot open.** The assistant's
+  `message_colleague` leaves a notice for the colleague, and the notice linked to the conversation the message was
+  sent from, whatever that conversation was. From a private conversation, which only its creator can open, the link
+  led the colleague to "not found". The notice now carries the link only when the conversation is the workspace's
+  or the colleague's own; otherwise the message arrives without one. (`tests/test_approvals_and_audit.py`.)
 - **A query that asks for nothing is refused with the reason.** A dataset query with an empty list of measures and
   no column to group by was sent to the database as `SELECT  FROM …`: the page got a server error, and the assistant
   was told that `query_dataset` "failed unexpectedly", with a traceback in the server log each time. It is now
