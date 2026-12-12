@@ -28,10 +28,11 @@ class AgentScope:
     agent_version: int
     allow: frozenset[str]
     mode: str = REAL
+    team_run: str | None = None        # for a step of a team's plan: the team's run, whose limits and end it shares
 
     def to_state(self) -> dict[str, Any]:
         return {"version": 1, "agent_id": self.agent_id, "agent_version": self.agent_version,
-                "allow": sorted(self.allow), "mode": self.mode}
+                "allow": sorted(self.allow), "mode": self.mode} | ({"team_run": self.team_run} if self.team_run else {})
 
     @classmethod
     def nothing(cls) -> AgentScope:
@@ -46,7 +47,9 @@ class AgentScope:
         if not isinstance(allow, list) or not all(isinstance(a, str) for a in allow) or not isinstance(agent_id, str) \
                 or not isinstance(number, int):
             return cls.nothing()
-        return cls(agent_id, number, frozenset(allow), TEST if raw.get("mode") == TEST else REAL)
+        team_run = raw.get("team_run")
+        return cls(agent_id, number, frozenset(allow), TEST if raw.get("mode") == TEST else REAL,
+                   team_run if isinstance(team_run, str) and team_run else None)
 
     def allows(self, tool: Tool) -> bool:
         # a tool of an outside server and the assistant's own plumbing are never an agent's, whatever the list says

@@ -44,6 +44,15 @@ LIFECYCLE = {"agent.create": "created", "agent.update": "changed", "agent.restor
 NEVER_RAN = (schedule.SKIPPED, schedule.SCHEDULED)
 EVENTS = ("started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "held", "delivered", "retry",
           "ended")
+# What an approval was asked for, as an event tells it: a result read before it is delivered, a reading in the
+# middle of a team's plan (after which the plan goes on and nothing is delivered), or an action the agent proposed.
+ASKED = ("review", "reading", "action")
+
+
+def asked_for(kind: str, arguments: Any) -> str:
+    """Which of the three an approval is, from what is written beside it and what it was asked with."""
+    asked_with = arguments if isinstance(arguments, dict) else loads(arguments, {}) or {}
+    return "reading" if kind == "review" and asked_with.get("checkpoint") else kind
 
 
 def _short(value: Any, limit: int = ARGUMENT_CHARS) -> Any:
@@ -62,8 +71,11 @@ def _names(engine: Engine, ids: set[str | None]) -> dict[str, str]:
 
 
 def _how(run: dict[str, Any]) -> str:
-    """How a run came to start: on its timetable, as another try of a time of its timetable, or by a person."""
+    """How a run came to start: on its timetable, as another try of a time of its timetable, by a person, or as a
+    step of a team's plan."""
     trigger = run["trigger"] if isinstance(run.get("trigger"), dict) else loads(run.get("trigger"), {}) or {}
+    if trigger.get("type") == "team":
+        return "team"
     if int(run.get("attempt") or 1) > 1:
         return "try"
     return "timetable" if run.get("slot") or trigger.get("type") == "schedule" else "hand"
@@ -72,8 +84,8 @@ def _how(run: dict[str, Any]) -> str:
 def approvals_of(engine: Engine, run: dict[str, Any]) -> list[dict[str, Any]]:
     """The approvals asked for in this run, oldest first, each with what was written on it."""
     rows = engine.db.all(
-        "SELECT a.id, a.tool, a.status, a.created_at, a.decided_at, a.decided_by, a.expires_at, a.result, b.kind, "
-        "b.void, b.round FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE b.run_id = ? AND "
+        "SELECT a.id, a.tool, a.status, a.created_at, a.decided_at, a.decided_by, a.expires_at, a.result, a.arguments, "
+        "b.kind, b.void, b.round FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE b.run_id = ? AND "
         "a.workspace_id = ? ORDER BY a.created_at, a.rowid", (run["id"], run["workspace_id"]))
     notes = engine.db.all(
         "SELECT n.approval_id, n.kind, n.text, n.created_at, n.user_id FROM approval_notes n JOIN agent_approvals b ON "
@@ -82,6 +94,7 @@ def approvals_of(engine: Engine, run: dict[str, Any]) -> list[dict[str, Any]]:
     for r in rows:
         r["result"] = loads(r["result"], None)
         r["notes"] = [n for n in notes if n["approval_id"] == r["id"]]
+        r["what"] = asked_for(r["kind"], r.pop("arguments"))       # what it was asked with is not part of the account
     return rows
 
 
@@ -138,7 +151,7 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
                        "late": trigger.get("late"), "by": names.get(run.get("started_by") or "")})
     decisions = []
     for a in asked:
-        what = {"approval_id": a["id"], "what": a["kind"],
+        what = {"approval_id": a["id"], "what": a["what"],
                 "title": None if a["kind"] == "review" else abilities.title(a["tool"], lang)}
         events.append({"at": a["created_at"], "kind": "asked"} | what)
         # what was written with the decision is one of the notes (``result`` is written over at execution)
@@ -226,8 +239,8 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
     runs = engine.db.all("SELECT id, agent_id, status, reason, trigger, slot, attempt, started_at, finished_at, started_by "
                          "FROM workflow_runs WHERE workspace_id = ? AND agent_id IS NOT NULL AND mode = ? AND "
                          "started_at < ? ORDER BY started_at DESC LIMIT ?", (ws_id, REAL, top, limit + 1))
-    asked = engine.db.all("SELECT a.id, a.tool, a.status, a.created_at, a.decided_by, a.result, b.kind, b.void, b.agent_id, "
-                          "b.run_id FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE "
+    asked = engine.db.all("SELECT a.id, a.tool, a.status, a.created_at, a.decided_by, a.result, a.arguments, b.kind, b.void, "
+                          "b.agent_id, b.run_id FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE "
                           "a.workspace_id = ? AND a.created_at < ? ORDER BY a.created_at DESC LIMIT ?", (ws_id, top, limit + 1))
     marks = ", ".join("?" for _ in LIFECYCLE)
     done = engine.db.all(f"SELECT action, target, user_id, created_at FROM audit_log WHERE workspace_id = ? AND action IN "  # noqa: S608
@@ -242,7 +255,7 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
         result = loads(a["result"], None)
         changes = isinstance(result, dict) and bool(result.get("changes"))
         items.append({"at": a["created_at"], "kind": "approval", "agent": agent(a["agent_id"]), "run_id": a["run_id"],
-                      "approval_id": a["id"], "what": a["kind"],
+                      "approval_id": a["id"], "what": asked_for(a["kind"], a["arguments"]),
                       "title": None if a["kind"] == "review" else abilities.title(a["tool"], lang),
                       "status": "changes" if a["status"] == "rejected" and changes else a["status"], "void": a["void"],
                       "by": names.get(a["decided_by"] or "")})

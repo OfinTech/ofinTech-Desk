@@ -140,8 +140,16 @@ class ParallelStep(StepBase):
     body: int = Field(default=2, ge=2, le=10, description="how many of the following steps run together")
 
 
+class TeamWork(StepBase):
+    """The plan of a team of Agent Studio, as the first step of the team's own run. The engine carries nothing of it
+    out itself: ``desk_engine.studio.teams`` does, by having each step's agent run as its own owner. A workflow a
+    person writes cannot hold one (``Workflows.save``), and a run that is not a team's stops at one."""
+    type: Literal["team"]
+    plan: dict[str, Any] = Field(default_factory=dict)
+
+
 Step = Annotated[AgentStep | ToolStep | ApprovalStep | ConditionStep | NotifyStep | FileStep | LoopStep
-                 | ParallelStep, Field(discriminator="type")]
+                 | ParallelStep | TeamWork, Field(discriminator="type")]
 
 BLOCKS = ("loop", "parallel")
 BESIDE = ("tool", "file", "notify")   # the step types a parallel block may hold
@@ -333,6 +341,10 @@ class Workflows:
     def _validate_tools(self, definition: WorkflowDef) -> None:
         static = {t.name for t in self.engine.tools.static_tools()}
         for s in definition.steps:
+            if isinstance(s, TeamWork):
+                # a plan runs other people's agents as those people; only the Studio compiles one, from a team
+                # whose every agent its owner may put to work
+                raise Invalid(f"Step '{s.name}': a team's plan is made in Agent Studio, not in a workflow.")
             if isinstance(s, ToolStep) and s.tool and s.tool not in static and not s.tool.startswith("mcp_"):
                 raise Invalid(f"Step '{s.name}': unknown tool '{s.tool}'.")
 
@@ -358,6 +370,10 @@ class Workflows:
         if agent and agent.get("today"):
             # an agent's day is its workspace's, as the assistant's own is; a test stands on the day its data ends
             context["today"] = agent["today"]
+        if agent and agent.get("team_run_id"):
+            # What a step of a team's plan is handed is kept once, with the run's own context, where the step's
+            # placeholder for it is filled in when the step starts. The run's trigger says where it came from only.
+            trigger = {k: v for k, v in trigger.items() if k != "handed"}
         ts = now()
         values = {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"], "trigger": dumps(trigger),
                   "status": "running", "step_index": 0, "context": dumps(context), "log": "[]",
@@ -368,6 +384,9 @@ class Workflows:
                        "definition": dumps(agent["definition"]), "slot": slot, "attempt": attempt,
                        "retry_of": waiting["retry_of"] if waiting else None,
                        "deadline_at": ts + self.engine.studio.run_seconds(agent["mode"])}
+            if agent.get("team_run_id"):
+                # a step of a team's plan: the team's run it is part of, and which step of it
+                values |= {"team_run_id": agent["team_run_id"], "team_step": agent.get("team_step")}
             # one run of an agent at a time, and a time of its timetable once: refused here, before anything starts
             self.engine.studio.admit(values, waiting=run_id if waiting else None, advance=advance)
             # a test is not a run of record: it is written down under a name of its own, so that nobody counting
@@ -376,6 +395,8 @@ class Workflows:
                               agent["agent_id"], {"run_id": run_id, "trigger": trigger.get("type"),
                                                   "version": agent["agent_version"], "mode": agent["mode"]}
                               | ({"slot": slot, "attempt": attempt} if slot else {})
+                              | ({"team_run_id": agent["team_run_id"], "step": agent.get("team_step")}
+                                 if agent.get("team_run_id") else {})
                               | ({"data": (trigger.get("test") or {}).get("kind"),
                                   "to": (trigger.get("test") or {}).get("to")} if agent["mode"] == "test" else {}),
                               resource_type="agent")
@@ -466,8 +487,12 @@ class Workflows:
         else:
             self.engine.audit(run["workspace_id"], run.get("started_by"), f"workflow.run.{status}", run["workflow_id"],
                               {"run_id": run["id"], "name": wf["name"] if wf else None, "error": error})
-        # a test's owner is looking at it, and a run that is tried again has not failed yet: nothing is sent
-        if wf and status in {"failed"} and not test and not again:
+        if agent_id and not test:
+            # a step of a team's plan has its team's plan looked at again; a team's run that ended stops its steps
+            self.engine.studio.teams.run_ended(run)
+        # a test's owner is looking at it, and a run that is tried again has not failed yet: nothing is sent. A
+        # step of a team's plan is the team's to report on
+        if wf and status in {"failed"} and not test and not again and not run.get("team_run_id"):
             if agent_id:
                 tries = int(run.get("attempt") or 1)
                 self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
@@ -513,7 +538,8 @@ class Workflows:
         if not self._may_act(workspace["id"], owner):
             if run.get("agent_id"):
                 # for an agent this is not a failure of its work: it is stopped, and says in whose name it ran
-                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real")
+                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real",
+                                                 team_run=run.get("team_run_id"))
                 reason, why = cause or ("owner_cannot_act", "The agent's owner can no longer act in this workspace, "
                                                              "so its run stopped.")
                 self._log(run, "-", why, "error")
@@ -533,7 +559,8 @@ class Workflows:
                 break
             if run.get("agent_id"):
                 # an agent that was paused, archived or deleted while this run was under way goes no further
-                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real")
+                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real",
+                                                 team_run=run.get("team_run_id"))
                 if cause:
                     engine.db.execute("UPDATE workflow_runs SET step_index = ?, context = ? WHERE id = ?",
                                       (index, dumps(context), run_id))
@@ -548,6 +575,14 @@ class Workflows:
                 # people, write a file or call a tool are never part of one; if its stored steps ever held one,
                 # the test stops here rather than do it.
                 raise Invalid("A test run does the agent's own step and nothing else.", code="test_step")
+            if step.type == "team":
+                if not run.get("agent_id"):
+                    raise Invalid("A team's plan runs only as a team of Agent Studio.")
+                engine.db.execute("UPDATE workflow_runs SET status = 'waiting', step_index = ?, context = ? WHERE id = ?",
+                                  (index, dumps(context), run_id))
+                self._log(run, step.id, "The plan started.")
+                engine.studio.teams.begin(engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)), index)
+                return
             if step.type == "agent":
                 thread_id = new_id("t_")
                 ts = now()
@@ -858,7 +893,8 @@ class Workflows:
             if code == "agent_stopped":
                 # its agent was paused, archived or deleted, or its owner can no longer act: stopped, which is not
                 # a failure of its work
-                cause = self.engine.studio.stop_cause(run["workspace_id"], run.get("agent_id"), run.get("mode") or "real")
+                cause = self.engine.studio.stop_cause(run["workspace_id"], run.get("agent_id"), run.get("mode") or "real",
+                                                      team_run=run.get("team_run_id"))
                 self._finish(run, "stopped", agent_run.get("error"), reason=cause[0] if cause else None)
                 return
             if run.get("agent_id") and self.engine.studio.void_code(code):
@@ -901,10 +937,37 @@ class Workflows:
                                    (parent["step"] + 1, dumps(context), run["id"]))
         self._spawn(run["id"])
 
+    def on_team_done(self, run_id: str, index: int, report: str, found: dict[str, Any] | None) -> None:
+        """Every step of a team's plan has ended. The report put together from them is the run's result, and the
+        run goes on as an agent's does: read first where the team says so, or where a step's figures ask for it,
+        then delivered."""
+        run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (run_id,))
+        if run is None or run["finished_at"] is not None or run["status"] not in {"waiting", "waiting_approval"}:
+            return
+        context = loads(run["context"], {})
+        context["steps"]["work"] = {"output": report, "figures": found, "checked": True}
+        self._log(run, "work", "Every step of the plan has ended.", "ok")
+        held = self.engine.studio.reading_needed(run | {"context": dumps(context)}, index, None)
+        if held:
+            context["held"] = held["why"]
+            self._log(run, held["step"], held["words"])
+            self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ?, "
+                                   "definition = ? WHERE id = ?",
+                                   (index + 1, dumps(context), dumps(held["definition"]), run_id))
+        else:
+            self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ? WHERE id = ?",
+                                   (index + 1, dumps(context), run_id))
+        self._spawn(run_id)
+
     async def on_approval(self, approval: dict[str, Any], approved: bool, *, changes: str | None = None,
                           by: str | None = None) -> None:
         run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (approval["source_id"],))
         if run is None or run["status"] != "waiting_approval":
+            return
+        if approval["tool"] == "workflow.approval" and run.get("agent_id") and \
+                (loads(approval["arguments"], {}) or {}).get("checkpoint"):
+            # a reading in the middle of a team's plan: the plan goes on or the run ends; nothing is delivered here
+            self.engine.studio.teams.decided(run, approval, approved)
             return
         index = int(loads(approval["arguments"], {}).get("step", run["step_index"])) \
             if approval["tool"] == "workflow.approval" else run["step_index"]
@@ -921,7 +984,8 @@ class Workflows:
         if run.get("agent_id"):
             # an agent that was paused, archived or deleted while its run waited, or whose owner can no longer act,
             # goes no further whatever was decided: the approval is closed unused and the run stops
-            cause = self.engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real")
+            cause = self.engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real",
+                                           team_run=run.get("team_run_id"))
             if cause:
                 self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'approved'",
                                        (approval["id"],))
@@ -981,7 +1045,8 @@ class Workflows:
         if work is None or not thread_id or workspace is None or \
                 engine.db.one("SELECT 1 FROM threads WHERE id = ? AND workspace_id = ?", (thread_id, run["workspace_id"])) is None:
             return False
-        cause = engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real")
+        cause = engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real",
+                                           team_run=run.get("team_run_id"))
         if cause:
             self._log(run, definition.steps[review].id, cause[1], "error")
             self._finish(run, "stopped", cause[1], reason=cause[0])
@@ -1050,6 +1115,7 @@ class Workflows:
                 log.warning("scheduled start of %s refused: %s", wf["id"], exc.message)
         # and last an agent's tries whose time has come: a time of its timetable that came just now is the newer run
         await self.engine.studio.tries(ts)
+        await self.engine.studio.teams.round()  # plans that wait for an agent that was busy, or have reached a limit
 
     async def poll_email(self) -> None:
         from ..connectors.google import GoogleClient

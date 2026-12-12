@@ -1,9 +1,9 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step S7: from a sentence, from a template or by
-hand, through the five steps of the builder, with a test before it is switched on and a timetable after. It
-describes what the screens do today. Later steps add to it in the pull request that builds each part (approvals
-and activity, teams). The Arabic guide is `13-user-guide.ar.md`.
+**What this file is.** How to use Agent Studio as it stands after step T1: an agent made from a sentence, from a
+template or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
+after; approvals and activity; and a team of agents with a plan. It describes what the screens do today. Later
+steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
 
 ## What an agent is
 
@@ -143,7 +143,8 @@ with a button to start again from what is saved. Nothing of an agent's words is 
 - **To finish**: what stands between the agent and being switched on, when there is anything.
 - **What this agent does**: the same plain-words description as the last step of the builder, with the next run of
   a timetable on the timetable's own clock.
-- **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. A time
+- **Runs**: each run with how it started (by hand, on its timetable, or as a step of a team's plan), the version it
+  ran and how it went. A time
   of the timetable that did not run is in the list too, marked *did not run*, and so is a try that is waiting for
   its time, marked *will try again*. Opening one shows its steps and what the agent produced, and for a run on
   its timetable the time it was for, whether it started late, and why it was passed over or ended when the Desk
@@ -330,6 +331,68 @@ stands today less the later rows, not your data as it stood on that day.
 The newest twenty tests of an agent are kept. One test of an agent runs at a time. A test that is under way has a
 **Stop the test** button, for the owner and for admins, and a test that has not finished after an hour is ended.
 
+## A team of agents
+
+A team does a job that takes several agents. For a month-end: one agent reconciles the bank, one reviews
+expenses, one writes the closing note. You write the plan once. The Desk carries it out step by step and puts what
+the agents produced into one report.
+
+Three things hold for every team, whatever its plan says:
+
+- **It is made of your own agents.** A step hands its agent words to work on, so a plan may name only agents that
+  are yours and switched on. To use a colleague's agent, make a copy of it: the copy is yours and works as you.
+- **A step can do what its agent can do, and no more.** A team has no abilities of its own. A step that sends or
+  changes something waits for approval exactly as it does when that agent runs alone.
+- **A step is handed what the steps it waits for produced, and nothing else**, marked as data. Nothing an agent
+  writes decides where the plan goes next.
+
+**Making one.** **New team** is on the Agents page once you have an agent of your own. There are four steps:
+
+1. **The team.** Its name, and what it is for in one sentence. A team does no work of its own.
+2. **The plan.** The steps, in a list. **Add a step an agent does** and choose the agent, or **Add a reading by a
+   person** where somebody should read what has been produced before the plan goes on. For each step you say:
+   - **Waits for**: the steps above it that must have ended first. A step that waits for nothing starts when the
+     run starts. Steps that do not wait for each other work side by side, three at a time at most.
+   - **When it runs**: whenever the steps it waits for have ended, or only on a condition about one of them: it
+     finished, it did not finish, one of its calls failed or was refused, none did, or it wrote a figure that was
+     not found in what it read. The Desk answers this from what it recorded of that step.
+   - **If it does not finish**: the plan stops there and nothing is delivered, or the plan goes on without it and
+     the report says so.
+   - **Try it again**: not at all, once more or twice more. Only after a failure that may pass, such as a model
+     that did not answer, and never when the step had already sent or changed something.
+   - **Heading in the report**: left empty, the step's result stands under its agent's name.
+
+   Under the list is **What one run may use**: calls of abilities, tokens of the model and minutes, over every
+   step together. A run that reaches one of them is stopped, and every step that is under way with it.
+3. **When it runs and who hears.** As for an agent: by hand or on a timetable, who is told, and whether a person
+   reads the report before it goes to others.
+4. **Check and save.** The plan in plain words, and what is left to finish.
+
+A plan has at most twelve steps, eight different agents and six steps in a row that each wait for the one before.
+A team cannot be a step of a team.
+
+**A run of a team.** The run's panel shows **The plan, step by step**: each step with how it stands, a link to the
+step's own run, and why a step was not run or did not finish. The team's owner and admins also see what the run has
+used of what the plan allows. A step whose agent is busy with a run of its own waits for it; and while a step has
+an agent, that agent's own **Run now** is refused and a time of its own timetable is passed over.
+
+**A reading in the plan** arrives under **Approvals** like any other request. You read what the steps before it
+produced, with the calls each of them made. Approving lets the plan go on and delivers nothing. Rejecting ends the
+run. Changes cannot be asked of a team's work, because it is the work of several agents: to have one agent do its
+part differently, change that agent.
+
+**The report** begins with how many steps finished and which did not. Then it has a section for each step, in the
+order of the plan, as its agent wrote it. The Desk puts it together; no model rewrites it. A figure in any step
+that was found in nothing that step read holds the whole report for a person before it reaches others.
+
+**Stopping.** **Stop this run** on the team's run, or pausing the team, stops every step that is under way.
+Pausing an agent whose step is working stops that step, and the plan then does what it says for a step that does
+not finish. A step that is carrying out something a person approved at that moment finishes it and does nothing
+after it.
+
+A team has no **Test**: test each of its agents. An agent's page says which teams name it, because pausing,
+changing or deleting the agent is felt by each of them.
+
 ## Changing an agent that is switched on
 
 Saving a change never switches anything on by itself. While a newer version is saved and not switched on, the page
@@ -347,7 +410,10 @@ people as if it had been checked. These are enforced by the engine on every step
 ## Limits today
 
 - An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
-  already repeats comes with later steps, and so do teams of agents.
+  already repeats comes with a later step.
+- A team's plan is written as a list. There is no drawing of it yet, and a condition is about how a step went,
+  not about an amount or a date in the books.
+- A team is made of its owner's agents only, and has no test of its own.
 - A workspace whose datasets hold more than two million rows up to the last day cannot be copied for a test; the
   sample company can still be used.
 - An agent whose runs keep failing is not paused by the Desk. Each time of its timetable is tried, and you are

@@ -121,7 +121,8 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
       <div className="spread">
         <h2 className="h3" style={{ margin: 0 }}>
           {a.agent.deleted ? <bdi>{name}</bdi> : <a href={`#/agents/${a.agent.id}?run=${a.run_id}`}><bdi>{name}</bdi></a>}
-          <span className="muted">{" · "}{a.kind === "review" ? tr("its result waits to be read before it is delivered") : <bdi>{a.action.title}</bdi>}</span>
+          <span className="muted">{" · "}{a.action.does === "continues" ? tr("what its plan has produced so far waits to be read before it goes on")
+            : a.kind === "review" ? tr("its result waits to be read before it is delivered") : <bdi>{a.action.title}</bdi>}</span>
         </h2>
         <span className={`tag ${tagClass}`}>{tagWord}</span>
       </div>
@@ -176,10 +177,11 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
           <details className="small" onToggle={(e) => {
             if ((e.target as HTMLDetailsElement).open && !whole) get<ApprovalCard>(`${path}?lang=${lang()}`).then(setWhole).catch(() => undefined);
           }} open={open || undefined}>
-            <summary>{tr("What the agent did to get here")}</summary>
+            <summary>{a.team ? tr("What its agents did to get here") : tr("What the agent did to get here")}</summary>
             {!a.evidence ? <Loading /> : (
               <div style={{ marginTop: 6 }}>
-                {a.evidence.calls.length === 0 ? <p className="muted" style={{ margin: 0 }}>{tr("It used none of its abilities before it asked.")}</p>
+                {a.evidence.calls.length === 0 ? <p className="muted" style={{ margin: 0 }}>{a.team
+                  ? tr("The agents of these steps used none of their abilities.") : tr("It used none of its abilities before it asked.")}</p>
                   : <CallsSeen items={a.evidence.calls} />}
                 <FiguresLine found={a.evidence.figures || undefined} style={{ margin: "6px 0 0" }} />
               </div>
@@ -222,6 +224,9 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
                   <button className="btn danger" disabled={busy} onClick={() => decide(false)}>{tr("Reject")}</button>
                 </div>
               )}
+              {a.team && <p className="xs muted" style={{ margin: 0 }}>{a.action.does === "continues"
+                ? tr("Rejecting ends the run: the steps that wait for this reading never start, and nothing is delivered.")
+                : tr("This is a team's report, the work of several agents, so changes cannot be asked of it. To have one agent do its part differently, change that agent and run the team again.")}</p>}
             </div>
           )}
           {a.can.comment && (

@@ -13,6 +13,8 @@ import {
   APPROVAL_NOTE_CHARS, APPROVAL_ROUNDS, CONSEQUENCE_CODES, LIFECYCLE, RUN_EVENTS, VOID_REASONS, approvalEventWords,
   approvalStandsWords, approvalTag, callSeenWords, consequenceWords, feedWords, partWords, roleWord, runEventWords, stillWords,
   HELD_REASONS, figuresWords, heldWords,
+  OUTCOMES, PLAN_STEP_WORDS, TEAM_LIMITS, TEAM_RUN_LIMITS, TEAM_STEP_REASONS, TEAM_STEP_STATES, emptyTeam, newStepId, outcomeWords,
+  planDepth, readPlan, stepName, stepsBefore, teamProblems, teamStepReasonWords, teamStepWords, usualLimits, whenWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -277,7 +279,8 @@ test("every reason a run was ended or passed over has words, and a test says an 
   assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
   assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
     "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
-    "content_changed", "unverifiable"]);
+    "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
+    "team_limit_time", "team_path"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
   assert.ok(runReasonWords("deadline", tr).includes("a day"));
   assert.ok(testReasonWords("deadline", tr).includes("an hour"));
@@ -382,6 +385,7 @@ test("the feed says who did what to which agent, and how an approval stands", ()
   assert.equal(ran({ how: "try", attempt: 3 }), "{agent} was started again: try 3.");
   assert.equal(ran({ how: "hand", by: "Sara" }), "{name} ran {agent}.");
   assert.equal(ran({ how: "hand", by: null }), "{agent} ran.");
+  assert.equal(ran({ how: "team", by: "Sara" }), "{agent} ran as a step of a team's plan.");      // nobody started it by hand
   assert.ok(feedWords({ at: 1, kind: "approval", agent, what: "review" }, tr).includes("read before delivery"));
   assert.equal(feedWords({ at: 1, kind: "approval", agent, what: "action", title: "Send an e-mail" }, tr), "{agent} asked for approval: {title}.");
   assert.deepEqual(["pending", "approved", "executed", "rejected", "changes", "expired"].map((s) => approvalStandsWords(s, tr)),
@@ -414,4 +418,98 @@ test("a figure found in nothing the agent read is named wherever the result is r
   // and the account of the run says it in the past, differently for the two
   const told = HELD_REASONS.map((reason) => runEventWords({ at: 1, kind: "held", reason }, tr));
   assert.ok(told[0].includes("were not found in what it read") && told[1].includes("could not be checked"));
+});
+
+// ---- a team: a plan of steps, each done by one of its owner's own agents ------------------------------------------
+const AG = (n) => `ag_${String(n).padStart(20, "0")}`;
+const step = (id, agent, over = {}) => ({ id, kind: agent ? "agent" : "review", agent_id: agent || null, title: "", needs: [], when: null,
+  on_error: "stop", retries: 0, ...over });
+const team = (steps, over = {}) => ({ ...emptyTeam(), name: "Month end", team: { steps, limits: usualLimits() }, ...over });
+const listed_ = (id, over = {}) => ({ id, name: `Agent ${id.slice(-1)}`, description: "", state: "active", kind: "agent",
+  owner: { id: "u_me", name: "Me" }, current_version: 1, active_version: 1, pending_changes: false, schedule: null, next_run_at: null,
+  last_run: null, problems_count: 0, created_at: 0, updated_at: 0, ...over });
+
+test("a stored plan is read as carefully as the rest of a document, and a team is saved with a plan and nothing else", () => {
+  assert.equal(readPlan(undefined), null);
+  assert.equal(readPlan({ steps: "all of them" }), null);
+  assert.equal(readConfig({ name: "An agent" }).team, undefined);               // an agent has no plan, not an empty one
+  const read = readPlan({ steps: [{ id: "a", agent_id: AG(1), needs: ["x", 7], when: { step: "x", is: "the model says so" }, retries: 9,
+    on_error: "ask" }, { id: "r", kind: "review", agent_id: AG(2), title: 4, when: { step: "a", is: "failed" } }, "nonsense", { kind: "agent" }],
+  limits: { calls: 100000, tokens: "many", minutes: 1 } });
+  assert.deepEqual(read.steps, [
+    { id: "a", kind: "agent", agent_id: AG(1), title: "", needs: ["x"], when: null, on_error: "stop", retries: TEAM_LIMITS.retries },
+    { id: "r", kind: "review", agent_id: null, title: "", needs: [], when: { step: "a", is: "failed" }, on_error: "stop", retries: 0 }]);
+  assert.deepEqual(read.limits, { calls: TEAM_RUN_LIMITS.calls[1], tokens: TEAM_RUN_LIMITS.tokens[2], minutes: TEAM_RUN_LIMITS.minutes[0] });
+  assert.deepEqual(usualLimits(), { calls: 120, tokens: 1500000, minutes: 240 });
+  // what is sent: no work of its own, a reading without an agent or tries, and no wait for a step that is gone
+  const draft = team([step("a", AG(1), { title: "  Bank   reconciliation " }),
+    step("r", null, { agent_id: AG(9), needs: ["a", "a", "gone", "r"], retries: 2, on_error: "continue", when: { step: "gone", is: "done" } })],
+  { responsibilities: ["Do it all"], instructions: "Deliver.", abilities: ["send_email"], knowledge: ["closing"] });
+  const sent = toSave(draft);
+  assert.deepEqual([sent.responsibilities, sent.instructions, sent.abilities, sent.knowledge], [[], "", [], []]);
+  assert.deepEqual(sent.team.steps, [
+    { id: "a", kind: "agent", agent_id: AG(1), title: "Bank reconciliation", needs: [], when: null, on_error: "stop", retries: 0 },
+    { id: "r", kind: "review", agent_id: null, title: "", needs: ["a"], when: null, on_error: "stop", retries: 0 }]);
+  assert.equal("team" in toSave({ ...emptyConfig(), name: "An agent" }), false);
+  assert.ok(sameConfig(readConfig(JSON.parse(JSON.stringify(sent))), sent));    // what is saved is read back as the same thing
+  assert.equal(sameConfig(sent, { ...sent, team: { ...sent.team, limits: { ...sent.team.limits, calls: 5 } } }), false);
+});
+
+test("the form says what is wrong with a plan before anything is sent, by the step it is about", () => {
+  const agents = [listed_(AG(1)), listed_(AG(2), { state: "paused" }), listed_(AG(3), { owner: { id: "u_other", name: "Other" } }),
+    listed_(AG(4), { kind: "team" })];
+  const found = (draft, known = agents) => teamProblems(draft, known, "u_me").map((p) => [p.code, p.name]);
+  assert.deepEqual(found({ ...emptyTeam() }), [["no_name", undefined], ["team_no_agent_step", undefined]]);
+  assert.deepEqual(found(team([step("a", AG(1)), step("b", AG(1), { needs: ["a"] })])), []);
+  // the agents a plan names, as the workspace has them now
+  assert.deepEqual(found(team([step("a", AG(1)), step("b", null, { kind: "agent" }), step("c", AG(2)), step("d", AG(3)), step("e", AG(4)),
+    step("f", AG(9))])), [["team_step_no_agent", "b"], ["team_agent_not_active", "c"], ["team_agent_not_yours", "d"],
+    ["team_agent_is_a_team", "e"], ["team_agent_missing", "f"]]);
+  assert.deepEqual(found(team([step("a", AG(9))]), []), []);                    // the list has not loaded: nothing is called gone
+  // the plan as a plan
+  assert.deepEqual(found(team([step("a", AG(1), { needs: ["z"] })])), [["team_unknown_step", "a"]]);
+  assert.deepEqual(found(team([step("a", AG(1)), step("r", null)])), [["team_reading_needs_nothing", "r"]]);
+  assert.deepEqual(found(team([step("r", null, { needs: ["r"] })])), [["team_no_agent_step", undefined], ["team_unknown_step", "r"]]);
+  assert.deepEqual(found(team([step("a", AG(1), { needs: ["b"] }), step("b", AG(1), { needs: ["a"] })])), [["team_cycle", undefined]]);
+  const chain = (n) => Array.from({ length: n }, (_, i) => step(`s${i}`, AG(1), { needs: i ? [`s${i - 1}`] : [] }));
+  assert.deepEqual(found(team(chain(TEAM_LIMITS.depth))), []);
+  assert.deepEqual(found(team(chain(TEAM_LIMITS.depth + 1))), [["team_too_deep", undefined]]);
+  const many = Array.from({ length: TEAM_LIMITS.agents + 1 }, (_, i) => listed_(AG(10 + i)));
+  assert.deepEqual(found(team(many.map((a, i) => step(`s${i}`, a.id))), many), [["team_too_many_agents", undefined]]);
+  assert.deepEqual(found(team([step("a", AG(1)), step("b", AG(1), { when: { step: "a", is: "done" } })])), [["team_condition_not_before", "b"]]);
+  assert.deepEqual(found(team([step("a", AG(1)), step("b", AG(1), { needs: ["a"], when: { step: "a", is: "done" } })])), []);
+  assert.deepEqual(found(team([step("a", AG(1), { title: "Use {{today}}" })])), [["placeholder", undefined]]);
+  // what the checks stand on
+  const steps = [step("a", AG(1)), step("b", AG(1), { needs: ["a"] }), step("c", AG(1), { needs: ["b"] }), step("d", AG(1))];
+  assert.deepEqual([...stepsBefore(steps, "c")].sort(), ["a", "b"]);
+  assert.deepEqual([[...stepsBefore(steps, "d")], stepsBefore(steps, "nowhere"), planDepth(steps), planDepth([])], [[], null, 3, 0]);
+  const round = [step("a", AG(1), { needs: ["b"] }), step("b", AG(1), { needs: ["a"] })];
+  assert.deepEqual([stepsBefore(round, "a"), planDepth(round)], [null, 0]);
+  assert.deepEqual([newStepId([]), newStepId([{ id: "s1" }, { id: "s3" }]), newStepId([{ id: "s2" }, { id: "s3" }, { id: "a" }])], ["s1", "s4", "s4"]);
+});
+
+test("a plan, a condition, a step of a run and why it did not finish are said in the reader's words", () => {
+  assert.deepEqual([...OUTCOMES], ["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"]);
+  const options = OUTCOMES.map((o) => outcomeWords(o, tr));
+  const sentences = OUTCOMES.map((o) => whenWords({ step: "a", is: o }, tr));
+  assert.equal(new Set([...options, ...sentences]).size, 2 * OUTCOMES.length);
+  assert.ok(sentences.every((s) => s.startsWith("Only if ") && s.includes("“{name}”")));      // the step's name is the page's to fill
+  assert.deepEqual([...TEAM_STEP_STATES], ["pending", "running", "asking", "done", "failed", "stopped", "skipped"]);
+  assert.equal(new Set(TEAM_STEP_STATES.map((st) => teamStepWords(st, tr))).size, TEAM_STEP_STATES.length);
+  assert.equal(teamStepWords("something_new", tr), "something_new");
+  // why a step was not run or did not finish: the plan's own reasons, a reason a run ends for, a refusal at its start
+  for (const code of TEAM_STEP_REASONS) assert.ok(teamStepReasonWords(code, tr), code);
+  assert.equal(teamStepReasonWords("cancelled", tr), runReasonWords("cancelled", tr));
+  assert.equal(teamStepReasonWords("agent_not_active", tr), refusalWords("agent_not_active", tr));
+  assert.equal(teamStepReasonWords("team_in_team", tr), "A team is not a step of a team.");
+  for (const none of [null, undefined, "", "llm_unavailable"]) assert.equal(teamStepReasonWords(none, tr), null);   // its own run says that
+  for (const code of ["team_not_ready", "team_in_team", "test_team", "approval_no_changes"]) assert.ok(refusalWords(code, tr), code);
+  assert.ok(consequenceWords("continues", 0, tr).includes("Nothing is delivered"));
+  assert.equal(runEventWords({ at: 1, kind: "started", how: "team", by: "Sara" }, tr), "Started as a step of a team's plan.");
+  assert.equal(tr(PLAN_STEP_WORDS), "Its agents carry out the plan");
+  // the name a step goes by: its own, its agent's, or its place
+  const known = new Map([[AG(1), "Bank agent"]]);
+  assert.deepEqual([stepName(step("a", AG(1), { title: "Reconcile" }), 0, known, tr), stepName(step("a", AG(1)), 0, known, tr),
+    stepName(step("a", AG(2)), 2, known, tr), stepName(step("r", null), 3, known, tr)], ["Reconcile", "Bank agent", "Step 3", "Reading 4"]);
+  assert.deepEqual(TEAM_LIMITS, { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8, at_once: 3 });
 });

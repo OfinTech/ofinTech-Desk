@@ -1,12 +1,13 @@
 # Agent Studio: regression test report
 
 **What this file is.** The Studio was added on top of a product that already worked. This file says what was run
-of that product after phase 1 of the Studio was in place, area by area as the plan names them, what it showed,
+of that product with the Studio in place as far as it is built, area by area as the plan names them, what it showed,
 which tests that existed before were changed and why, where the product itself now behaves differently, and what
 was not run on this machine. It says what was measured, with the run. It is written by the people who wrote the
 code and is not an independent review.
 
-State: step S9, the end of phase 1, on top of commit `57eaa2b` (12 December 2026).
+State: step T1 (teams), on top of commit `57eaa2b` (12 December 2026). It was first written at S9, the end of phase
+1, and every number in it was measured again for this step.
 
 ## What "as before" is measured against
 
@@ -29,10 +30,10 @@ belongs to:
 | Documents, search, memory and skills | `knowledge`, `knowledge_cache`, `search`, `memory` | 28 | 28 |
 | The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 13 | 13 |
 | Running a server: health, metrics, shutdown | `health`, `observability`, `shutdown_race` | 30 | 30 |
-| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_security`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 219 | 219 |
-| **All** | | **1,166** | **1,166** |
+| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 259 | 259 |
+| **All** | | **1,206** | **1,206** |
 
-947 of these are outside the Studio's own nine files and 219 are in them. The 947 are the 922 of the starting commit and 25 added since to the areas above by the corrections listed below. None failed, none was skipped, and none is marked as expected to fail.
+947 of these are outside the Studio's own ten files and 259 are in them. At S9 the two numbers were 947 and 219: teams added 40 tests to the Studio's files and none to any other. The 947 are the 922 of the starting commit and 25 added since to the areas above by the corrections listed below. None failed, none was skipped, and none is marked as expected to fail.
 
 ## Tests that existed before and were changed
 
@@ -41,7 +42,7 @@ is added.
 
 | File | What changed | Why |
 |---|---|---|
-| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 30 | The Studio added migrations 27 to 30 |
+| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 31 | The Studio added migrations 27 to 31 |
 | `engine/tests/test_tenant_isolation.py` | `version` was added to the path parameters that are not a resource of their own, and three families of routes were registered (`agents/{aid}`, a run of an agent, `agent-approvals/{approval}`) | The sweep refuses a route it does not know; every Studio route had to be put in it |
 | `e2e/ui_smoke.py` | The number of entries in the navigation rail: 19 + 2 became 20 + 2 | The rail has one more entry, Agent Studio |
 | `engine/tests/test_data.py` | Added: a quote written twice inside a CSV field is one quote and does not move the row's columns; a query that asks for nothing is refused | Two defects found while building the Studio, each corrected with its test (below) |
@@ -76,7 +77,11 @@ so that it can be merged without the Studio.
 
 Nothing else of the existing product was changed on purpose. The workflow engine gained calls into the Studio at
 the points where a run of an agent differs from a workflow's run (its abilities, its owner, its approvals, its
-delivery); each of those is behind `run.get("agent_id")`, and a workflow's run takes none of them.
+delivery); each of those is behind `run.get("agent_id")`, and a workflow's run takes none of them. Teams added one
+kind of step to the engine, `team`, which a workflow a person writes is refused and which a run that is not a
+team's does not carry out (`test_agent_studio_teams.py`: `test_a_workflow_cannot_hold_a_plan`), and one more
+question to the scheduler's round, asked from the read pool like the others (`test_loop_reads.py` is unchanged and
+passes).
 
 ## In a browser
 
@@ -116,14 +121,17 @@ their result.
 
 Every number in this file is from these runs and from no other, all of 12 December 2026 on one machine (Python
 3.13.18 with library versions older than the pins; Node for the interface; headless Chromium through Playwright),
-on commit `c04b2d0` with this step's changes on top. CI has not run on any commit of this branch.
+on commit `f18d949` with the changes of T1 on top. CI has not run on any commit of this branch.
 
-- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,166 tests passed and 400 subtests, in 217 s. The table
-  by area is counted from that file's test cases. (CI runs the same tests with `python -m unittest discover`.)
+- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,206 tests passed and 400 subtests, in 243 s. The table
+  by area is counted from that file's test cases.
+- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,206 tests, none
+  failed, in 238 s. The two are both run since T1, because a test that asserted something the engine does a moment
+  later passed under the first and failed under the second.
 - `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine`, and `ruff check --select F` over `engine`,
   `e2e` and `fixtures`: clean.
-- In `ui/`: translations 2,569 of 2,569 in each of three languages; `npm test`: 39 passed; the build: `app.js`
-  1,671,972 bytes (429,994 with `gzip -9`) and `app.css` 54,012 (10,719). At the starting commit the Studio's pages
+- In `ui/`: translations 2,711 of 2,711 in each of three languages; `npm test`: 42 passed; the build: `app.js`
+  1,771,868 bytes (452,402 with `gzip -9`) and `app.css` 54,756 (10,813). At the starting commit the Studio's pages
   did not exist; what they add to the bundle is in `20-implementation-progress.md`, step by step.
 - The eleven checks of the table above, one after another, each with exit code 0: `multi_tenant` (41 of 41),
   `ui_smoke`, `agent_studio`, `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` (21 of 21),

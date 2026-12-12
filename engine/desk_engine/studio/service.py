@@ -50,6 +50,8 @@ from .compile import DELIVER, WORK, compile_agent
 from .config import NAME_CHARS, AgentConfig, Timetable
 from .schedule import SCHEDULED, SKIPPED, UNDER_WAY
 from .scope import REAL, TEST, AgentScope
+from . import teams
+from .teams import Teams
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
 # it cannot go stale when a skill is switched off or a connection is removed.
 DRAFT, ACTIVE, PAUSED, ARCHIVED = "draft", "active", "paused", "archived"
 READY = "ready"
+AGENT, TEAM = "agent", "team"          # what a record is: an agent that does work, or a team whose plan its agents do
 
 OWNER, OWNER_OR_ADMIN = "owner", "owner_or_admin"
 VERSIONS_PAGE, VERSIONS_PAGE_MAX = 50, 100
@@ -96,6 +99,7 @@ class Live:
     owner_acts: bool
     abilities: dict[str, str | None]      # name -> None when usable now, or the reason it is not
     skills: frozenset[str]
+    team: Any = None                      # for a team: its plan -> what stands in the plan's way now (``teams``)
 
 
 def problems(stored: Any, live: Live) -> list[dict[str, str]]:
@@ -112,6 +116,10 @@ def problems(stored: Any, live: Live) -> list[dict[str, str]]:
         return out
     if not live.owner_acts:
         add("owner", "owner_cannot_act", "The agent's owner can no longer act in this workspace.")
+    if config.team is not None:
+        # a team does no work of its own: what can be wrong with it is wrong with its plan
+        out.extend(live.team(config.team) if live.team is not None else [])
+        return out
     if not config.responsibilities and not config.instructions:
         add("responsibilities", "no_work", "Say what the agent is responsible for.")
     if not config.abilities:
@@ -138,6 +146,7 @@ def problems(stored: Any, live: Live) -> list[dict[str, str]]:
 class Studio:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
+        self.teams = Teams(engine)                               # a team's plan, and the carrying out of it
         self._sandboxes: dict[str, sandboxes.Sandbox] = {}       # the copy each test under way reads, by its id
         self._starting: set[str] = set()                         # the agents whose test is being set up right now
 
@@ -164,7 +173,8 @@ class Studio:
                 abilities[name] = None
         skills = frozenset(s["name"] for s in enabled_index(engine, workspace["id"]))
         # an agent needs what a workflow needs of its creator: an active member with the editor role or higher
-        return Live(owner_acts=member is not None and role != "viewer", abilities=abilities, skills=skills)
+        return Live(owner_acts=member is not None and role != "viewer", abilities=abilities, skills=skills,
+                    team=lambda plan: self.teams.problems(workspace["id"], owner_id, plan))
 
     # -- reading ----------------------------------------------------------------------------------------
     def _row(self, ws_id: str, agent_id: str) -> dict[str, Any]:
@@ -248,6 +258,7 @@ class Studio:
                  last_run: dict[str, Any] | None = None) -> dict[str, Any]:
         state = READY if row["state"] == DRAFT and not issues else row["state"]
         return {"id": row["id"], "name": row["name"], "description": row["description"], "state": state,
+                "kind": TEAM if isinstance(stored, dict) and stored.get("team") else AGENT,
                 "owner": {"id": row["owner_id"], "name": row.get("owner_name")},
                 "current_version": row["current_version"], "active_version": row["active_version"],
                 "pending_changes": row["state"] in (ACTIVE, PAUSED) and row["active_version"] != row["current_version"],
@@ -281,8 +292,11 @@ class Studio:
         stored = self._stored(workspace["id"], agent_id, row["current_version"])
         issues = problems(stored, self.live(workspace, row["owner_id"]))
         last = self._last_runs(workspace["id"], agent_id).get(agent_id)
-        return self._summary(row, stored, issues, last) | {"config": stored, "problems": issues,
-                                                           "can": self._can(row, user_id, role)}
+        can = self._can(row, user_id, role)
+        if isinstance(stored, dict) and stored.get("team"):
+            can["test"] = False             # a team has no test of its own: each of its agents has
+        return self._summary(row, stored, issues, last) | {"config": stored, "problems": issues, "can": can,
+                                                           "in_teams": self.teams.naming(workspace["id"], agent_id)}
 
     def versions(self, ws_id: str, agent_id: str, *, before: int | None = None,
                  limit: int = VERSIONS_PAGE) -> dict[str, Any]:
@@ -636,6 +650,16 @@ class Studio:
         if row["state"] != ACTIVE or row["active_version"] is None:
             raise Conflict("This agent is not switched on.", code="agent_not_active")
         config = self._config(ws_id, row["id"], row["active_version"])
+        step_of = trigger if (trigger or {}).get("type") == "team" else None
+        if config.team is not None:
+            if step_of is not None:
+                raise Conflict("A team is not a step of a team.", code="team_in_team")
+            # a team runs only while every step of its plan could run: the same question as at switching on,
+            # asked of the workspace as it is now
+            wrong = self.teams.problems(ws_id, row["owner_id"], config.team)
+            if wrong:
+                raise Conflict("This team cannot run now. " + " ".join(p["message"] for p in wrong[:3]),
+                               code="team_not_ready", details=wrong)
         # An agent runs only while what its abilities work on is there. One of them that has nothing to work with
         # now (the ledger was removed, a connection was taken away) is not offered to the model at all, so the run
         # could only end in a model's account of why it did nothing. The engine says it instead, and nothing starts:
@@ -646,9 +670,21 @@ class Studio:
                            + ", ".join(p["name"] for p in missing[:10]) + ".", code="agent_missing_data", details=missing)
         # "today" in what the agent is asked is the workspace's day, the same day the assistant is told in its own
         # instructions; the engine's default is the day in UTC, which is another day for part of every night
-        return {"agent_id": row["id"], "agent_version": row["active_version"], "mode": mode,
-                "definition": compile_agent(config).model_dump(mode="json"),
-                "today": self._today(workspace).isoformat()}
+        definition = compile_agent(config).model_dump(mode="json")
+        header = {"agent_id": row["id"], "agent_version": row["active_version"], "mode": mode,
+                  "today": self._today(workspace).isoformat()}
+        if step_of is not None:
+            # A step of a team's plan: the agent does its own work and nothing else. What it produces is the
+            # team's to put into its report, so the agent's own reading and delivery are not part of this run.
+            # What the steps before it produced is added to what it is asked, as data: the place for it is
+            # written here, and the engine fills it in once, when the step starts, from the run's own context.
+            # What is filled in is not read again for placeholders, so none in another agent's words is followed.
+            work = [dict(step) for step in definition["steps"] if step["id"] == WORK]
+            if step_of.get("handed"):
+                work[0]["prompt"] += "\n\n" + teams.HANDED_HERE
+            return header | {"definition": {"trigger": {"type": "manual"}, "steps": work},
+                             "team_run_id": step_of.get("team_run_id"), "team_step": step_of.get("step")}
+        return header | {"definition": definition}
 
     def scope_for(self, run: dict[str, Any]) -> AgentScope:
         """What this run may call: the abilities of the version it started with, as long as each is still an
@@ -662,15 +698,16 @@ class Studio:
         known, off = ability_tools(self.engine), switched_off(self.engine, ws_id)
         return AgentScope(run["agent_id"], run["agent_version"],
                           frozenset(n for n in config.abilities if n in known and n not in off),
-                          TEST if run.get("mode") == TEST else REAL)
+                          TEST if run.get("mode") == TEST else REAL, run.get("team_run_id") or None)
 
     def narrowed(self, ws_id: str, scope: AgentScope) -> AgentScope:
         """A scope taken from a run's stored state, less what has been switched off since it was stored."""
         known, off = ability_tools(self.engine), switched_off(self.engine, ws_id)
         return AgentScope(scope.agent_id, scope.agent_version,
-                          frozenset(n for n in scope.allow if n in known and n not in off), scope.mode)
+                          frozenset(n for n in scope.allow if n in known and n not in off), scope.mode, scope.team_run)
 
-    def stop_cause(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> tuple[str, str] | None:
+    def stop_cause(self, ws_id: str, agent_id: str | None, mode: str = REAL, *,
+                   team_run: str | None = None) -> tuple[str, str] | None:
         """Why a run of this agent may go no further, as a code and a sentence, or None. Asked before every step,
         before the assistant does anything in a turn and before a decision on the run is acted on, so pausing an
         agent stops what it has under way and not only what it would start.
@@ -687,11 +724,14 @@ class Studio:
             return schedule.NOT_ACTIVE, f"This agent was {what}, so its run stopped."
         if not self.engine.workflows._may_act(ws_id, row["owner_id"]):  # noqa: SLF001 -- the engine's rule for who a run acts as
             return schedule.OWNER, schedule.WORDS[schedule.OWNER]
+        if team_run:
+            # a step of a team's plan goes no further once the team's run has ended or reached a limit of its plan
+            return self.teams.child_stop_cause(ws_id, team_run)
         return None
 
-    def stop_reason(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> str | None:
+    def stop_reason(self, ws_id: str, agent_id: str | None, mode: str = REAL, *, team_run: str | None = None) -> str | None:
         """The sentence of ``stop_cause``, for the assistant's loop, which only needs the words."""
-        cause = self.stop_cause(ws_id, agent_id, mode)
+        cause = self.stop_cause(ws_id, agent_id, mode, team_run=team_run)
         return cause[1] if cause else None
 
     def run_now(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
@@ -824,6 +864,10 @@ class Studio:
             self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'",
                                    (approval_id,))
         else:
+            if tool is None and arguments is None:
+                # what the step itself asked with: a reading in the middle of a team's plan says which
+                asked_with = self.engine.db.one("SELECT arguments FROM approvals WHERE id = ?", (approval_id,))
+                arguments = loads((asked_with or {}).get("arguments"), None)
             why = review.bind(self.engine, approval_id, run, review.REVIEW if tool is None else review.ACTION,
                               tool=tool or review.REVIEW_TOOL, arguments=arguments)
         return (why, schedule.WORDS[why]) if why else None
@@ -876,7 +920,9 @@ class Studio:
         reading: this run's steps with the reading put in, and why. None when nothing has to change."""
         if (run.get("mode") or REAL) != REAL:
             return None
-        why = figures.why_read(figures.of_thread(self.engine, thread_id))
+        # a team's report carries what the checks of its steps found; an agent's result has its own conversation
+        why = figures.why_read(figures.of_run(self.engine, run) if thread_id is None
+                               else figures.of_thread(self.engine, thread_id))
         if why is None:
             return None
         stored = loads(run.get("definition"), None)
@@ -998,7 +1044,7 @@ class Studio:
         limit = max(1, min(limit, RUNS_PAGE_MAX))
         rows = self.engine.db.all(
             "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at, slot, attempt, "
-            "retry_of, start_after, reason FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
+            "retry_of, start_after, reason, team_run_id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
             "started_at < ? ORDER BY started_at DESC LIMIT ?",
             (agent_id, ws_id, REAL, before if before is not None else now() + 1, limit + 1))
         overseen = self._oversees(agent, user_id, role)
@@ -1018,16 +1064,24 @@ class Studio:
             raise NotFound("Run not found.")
         if out["status"] in (SKIPPED, SCHEDULED):
             out["timeline"] = []            # nothing of it has run: there are no steps to show
+        # how a team's plan stands, step by step, and for a step's own run which team's run it is part of: no word
+        # of any result, so every member is given it. What the plan has used is for those who oversee, like a cost
+        overseen = self._oversees(agent, user_id, role)
+        plan: dict[str, Any] = {"team": self.teams.progress(out, used=overseen), "part_of": None}
+        if out.get("team_run_id"):
+            plan["part_of"] = {"run_id": out["team_run_id"], "step": out.get("team_step"), "team": self.engine.db.one(
+                "SELECT a.id, a.name FROM workflow_runs r JOIN agents a ON a.id = r.agent_id AND a.workspace_id = "
+                "r.workspace_id WHERE r.id = ? AND r.workspace_id = ?", (out["team_run_id"], ws_id))}
         if not self._reads_result(agent, out, user_id, role):
-            return self._without_result(out)
+            return self._without_result(out) | plan
         # whoever is given the result is given what the check of its figures found, with it (None beside a result
         # says that no check is kept with it)
         produced = WORK in ((out.get("context") or {}).get("steps") or {})
         found = {"figures": figures.of_run(self.engine, out) if produced else None}
-        if self._oversees(agent, user_id, role):
+        if overseen:
             whole = out if agent["owner_id"] == user_id else self._without_the_conversation(out)
-            return whole | self._timing(out, out.get("trigger") or {}) | {"result_hidden": False} | found
-        return self._for_a_reader(out) | found
+            return whole | self._timing(out, out.get("trigger") or {}) | {"result_hidden": False} | found | plan
+        return self._for_a_reader(out) | found | plan
 
     # -- tests ------------------------------------------------------------------------------------------------
     # What a test may read and do is decided in ``trial`` and ``sandbox``. Here: who may start one, on what, and
@@ -1083,6 +1137,8 @@ class Studio:
         if row["state"] == ARCHIVED:
             raise Conflict("An archived agent cannot be tested. Take it out of the archive first.", code="agent_archived")
         config = self._config(ws_id, agent_id, row["current_version"])
+        if config.team is not None:
+            raise Conflict("A team has no test of its own. Test each of its agents.", code="test_team")
         # a test of an agent with nothing to do or nothing to do it with would show nothing
         missing = [p for p in problems(config.stored(), self.live(workspace, row["owner_id"]))
                    if p["code"] in ("no_work", "no_abilities", "unknown_ability")]

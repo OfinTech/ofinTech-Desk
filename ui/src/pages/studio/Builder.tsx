@@ -1,6 +1,7 @@
 // Agent Studio: the guided builder. Five steps, each one question, and at the end the agent in plain words before
 // anything is saved. The same pages open an agent again to change it; every save is a new version, and saving never
-// switches anything on by itself.
+// switches anything on by itself. A team is built the same way in four steps: its plan takes the place of the
+// agent's own work.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post, put } from "../../lib/api";
 import { can, useApp, wsPath } from "../../lib/app";
@@ -9,14 +10,19 @@ import { N, lang, tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad } from "../../components/ui";
 import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
-  draftProblems, emptyConfig, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst, rulesWords,
-  sameConfig, scheduleWords, toSave, weekdayName,
+  draftProblems, emptyConfig, emptyTeam, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst,
+  rulesWords, sameConfig, scheduleWords, teamProblems, toSave, weekdayName,
   type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Missed, type Proposal, type Recipients,
   type Schedule, type Template,
 } from "../../lib/studio";
-import { Facts, Problems, translated, useCatalog } from "./parts";
+import { PlanEditor, limitsFit, planNames } from "./Plan";
+import { Facts, Problems, translated, useAgents, useCatalog } from "./parts";
 
-const STEPS = [N("The job"), N("How it works"), N("What it may read and do"), N("When it runs and who hears"), N("Check and save")];
+type StepKey = "job" | "how" | "abilities" | "plan" | "when" | "check";
+const AGENT_STEPS: [StepKey, string][] = [["job", N("The job")], ["how", N("How it works")], ["abilities", N("What it may read and do")],
+  ["when", N("When it runs and who hears")], ["check", N("Check and save")]];
+const TEAM_STEPS: [StepKey, string][] = [["job", N("The team")], ["plan", N("The plan")], ["when", N("When it runs and who hears")],
+  ["check", N("Check and save")]];
 
 // What a person had typed when they left the builder without saving, so that coming back does not lose it. It is
 // kept in this tab's memory only: an agent's words are the workspace's business and are not written to the browser.
@@ -25,15 +31,16 @@ const unsaved = new Map<string, AgentConfig>();
 type Skill = { name: string; description: string; enabled: boolean };
 type Show = "all" | "chosen" | AbilityKind;
 
-export function Builder({ id }: { id?: string }): ReactNode {
-  const { ws } = useApp();
-  const key = `${ws.id}:${id || "new"}`;
+export function Builder({ id, team = false }: { id?: string; team?: boolean }): ReactNode {
+  const { ws, session } = useApp();
+  const key = `${ws.id}:${id || (team ? "new-team" : "new")}`;
+  const blank = team ? emptyTeam : emptyConfig;
   const loaded = useLoad<Agent | null>(() => (id ? get<Agent>(wsPath(ws, `/agents/${id}`)) : Promise.resolve(null)), [ws.id, id]);
   const catalog = useCatalog();
   const skills = useLoad(() => get<Skill[]>(wsPath(ws, "/skills")), [ws.id]);
   // the agents a person can start from, in the language of the interface; asked for only where a new agent begins
-  const templates = useLoad<Template[]>(() => (id ? Promise.resolve([]) : get<Template[]>(wsPath(ws, `/agent-templates?lang=${lang()}`))), [ws.id, id]);
-  const [draft, setDraft] = useState<AgentConfig | null>(id ? null : unsaved.get(key) || emptyConfig());
+  const templates = useLoad<Template[]>(() => (id || team ? Promise.resolve([]) : get<Template[]>(wsPath(ws, `/agent-templates?lang=${lang()}`))), [ws.id, id, team]);
+  const [draft, setDraft] = useState<AgentConfig | null>(id ? null : unsaved.get(key) || blank());
   const [brought, setBrought] = useState(Boolean(unsaved.get(key)));    // whether the form holds what was left unsaved
   const [step, setStep] = useState(0);
   const [note, setNote] = useState("");
@@ -52,7 +59,9 @@ export function Builder({ id }: { id?: string }): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded.data]);
 
-  const original = id ? (loaded.data ? readConfig(loaded.data.config) : null) : emptyConfig();
+  const original = id ? (loaded.data ? readConfig(loaded.data.config) : null) : blank();
+  const isTeam = Boolean(draft?.team);
+  const agents = useAgents(isTeam);                 // a plan names agents of the workspace
   const dirty = Boolean(draft && original && !sameConfig(draft, original));
   useEffect(() => {
     if (!dirty) return undefined;
@@ -73,12 +82,20 @@ export function Builder({ id }: { id?: string }): ReactNode {
       : tr("Only the agent's owner changes it. You can make a copy, and the copy is yours.")}</Empty></div></div>;
 
   const abilities = catalog.data || [];
-  const issues = draftProblems(draft, abilities);
+  const STEPS = isTeam ? TEAM_STEPS : AGENT_STEPS;
+  const at = STEPS[Math.min(step, STEPS.length - 1)][0];
+  const issues = isTeam ? teamProblems(draft, agents.data || [], session.user?.id) : draftProblems(draft, abilities);
   const has = (field: string) => issues.some((p) => p.field === field);
   const braces = (...words: string[]) => words.some((w) => w.includes("{{"));
   // which steps still have something to finish, so the list of steps can say so
-  const marks = [has("name") || has("responsibilities") || braces(draft.name, draft.description, ...draft.responsibilities),
-    braces(draft.instructions), has("abilities"), false, false];
+  const unfinished: Record<StepKey, boolean> = {
+    job: has("name") || has("responsibilities") || braces(draft.name, draft.description, ...draft.responsibilities),
+    how: braces(draft.instructions), abilities: has("abilities"), plan: has("team") || !limitsFit(draft.team?.limits || { calls: 1, tokens: 10000, minutes: 5 }),
+    when: false, check: false };
+  // what the engine would not keep even as a draft: a team with no step, a step with no agent, a limit out of its range
+  const keepable = !draft.team || (draft.team.steps.length > 0 && limitsFit(draft.team.limits)
+    && draft.team.steps.every((s) => s.kind === "review" || Boolean(s.agent_id)));
+  const stepNames = planNames(draft.team, agents.data || []);
   const set = (patch: Partial<AgentConfig>) => {
     const next = { ...draft, ...patch };
     unsaved.set(key, next);
@@ -123,14 +140,17 @@ export function Builder({ id }: { id?: string }): ReactNode {
       <nav className="crumbs" aria-label={tr("You are here")}>
         <span className="crumb"><a href="#/agents">{tr("Agent Studio")}</a></span>
         {agent && <span className="crumb"><span className="crumb-sep" aria-hidden="true">›</span><a href={`#/agents/${agent.id}`}><bdi>{agent.name}</bdi></a></span>}
-        <span className="crumb"><span className="crumb-sep" aria-hidden="true">›</span><span aria-current="page">{agent ? tr("Edit") : tr("New agent")}</span></span>
+        <span className="crumb"><span className="crumb-sep" aria-hidden="true">›</span><span aria-current="page">
+          {agent ? tr("Edit") : isTeam ? tr("New team") : tr("New agent")}</span></span>
       </nav>
-      <PageHead title={agent ? tr("Edit “{name}”", { name: agent.name }) : tr("New agent")}
-        sub={agent ? tr("Saving makes a new version. The agent goes on working as before until you switch the new version on.")
-          : tr("Five short steps. Nothing runs until you switch the agent on, and you can save a draft at any step.")}
+      <PageHead title={agent ? tr("Edit “{name}”", { name: agent.name }) : isTeam ? tr("New team") : tr("New agent")}
+        sub={agent ? (isTeam ? tr("Saving makes a new version. The team goes on working as before until you switch the new version on.")
+          : tr("Saving makes a new version. The agent goes on working as before until you switch the new version on."))
+          : isTeam ? tr("Four short steps. A team is a plan of steps, each done by one of your own agents, with one report at the end. Nothing runs until you switch the team on.")
+            : tr("Five short steps. Nothing runs until you switch the agent on, and you can save a draft at any step.")}
         actions={<>
           <button className="btn" onClick={() => { unsaved.delete(key); back(); }}>{tr("Cancel")}</button>
-          <button className="btn" disabled={busy || !draft.name.trim() || (Boolean(agent) && !dirty)} onClick={() => save(false)}>
+          <button className="btn" disabled={busy || !draft.name.trim() || !keepable || (Boolean(agent) && !dirty)} onClick={() => save(false)}>
             {agent ? tr("Save") : tr("Save draft")}</button>
         </>} />
       {brought && (
@@ -138,11 +158,11 @@ export function Builder({ id }: { id?: string }): ReactNode {
           <span>{tr("This is what you had typed and not saved.")}</span>
           <button className="btn small" onClick={() => {
             unsaved.delete(key); setBrought(false);
-            setDraft(original ? { ...original, responsibilities: original.responsibilities.length ? original.responsibilities : [""] } : emptyConfig());
+            setDraft(original ? { ...original, responsibilities: original.responsibilities.length || original.team ? original.responsibilities : [""] } : blank());
           }}>{agent ? tr("Go back to what is saved") : tr("Start again")}</button>
         </div>
       )}
-      {!agent && !proposal && !dirty && (
+      {!agent && !isTeam && !proposal && !dirty && (
         <section className="panel panel-pad stack studio-sentence" aria-labelledby="sentence-heading">
           <h2 className="h3" id="sentence-heading">{tr("Start from a sentence")}</h2>
           <Field label={tr("What should the agent do?")} hint={<>{tr("The Desk fills in the five steps from it. Nothing is saved, and you read every step before you save. You can also skip this and fill in the steps yourself.")}{" "}
@@ -153,7 +173,7 @@ export function Builder({ id }: { id?: string }): ReactNode {
           <div><button className="btn primary" disabled={busy || !sentence.trim()} onClick={propose}>{tr("Propose a draft")}</button></div>
         </section>
       )}
-      {!agent && !proposal && !dirty && Boolean(templates.data?.length) && (
+      {!agent && !isTeam && !proposal && !dirty && Boolean(templates.data?.length) && (
         <section className="panel panel-pad stack studio-sentence" aria-labelledby="templates-heading">
           <h2 className="h3" id="templates-heading">{tr("Start from a template")}</h2>
           <p className="small muted" style={{ margin: 0 }}>{tr("Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.")}</p>
@@ -187,11 +207,11 @@ export function Builder({ id }: { id?: string }): ReactNode {
           <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>
           <ul className="to-finish">
             {proposal.questions.map((q) => {
-              const at = Math.min(Math.max(q.step, 0), STEPS.length - 1);
+              const to = Math.min(Math.max(q.step, 0), STEPS.length - 1);
               return (
                 <li key={q.code}>{questionWords(q, new Map(abilities.map((a) => [a.id, a.title])), tr, formatLocale())}{" "}
-                  <button type="button" className="linklike small" onClick={() => setStep(at)}
-                    aria-label={tr("Open step {n}: {name}", { n: at + 1, name: tr(STEPS[at]) })}>{tr("Open step {n}", { n: at + 1 })}</button></li>
+                  <button type="button" className="linklike small" onClick={() => setStep(to)}
+                    aria-label={tr("Open step {n}: {name}", { n: to + 1, name: tr(STEPS[to][1]) })}>{tr("Open step {n}", { n: to + 1 })}</button></li>
               );
             })}
           </ul>
@@ -199,11 +219,11 @@ export function Builder({ id }: { id?: string }): ReactNode {
       )}
       <div className="wizard">
         <ol className="wizard-steps" aria-label={tr("Steps")}>
-          {STEPS.map((label, i) => (
-            <li key={label}>
+          {STEPS.map(([name, label], i) => (
+            <li key={name}>
               <button type="button" aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}>
                 <span className="n" aria-hidden="true">{i + 1}</span><span>{tr(label)}</span>
-                {marks[i] && <span className="tag amber">{tr("to finish")}</span>}
+                {unfinished[name] && <span className="tag amber">{tr("to finish")}</span>}
               </button>
             </li>
           ))}
@@ -211,20 +231,24 @@ export function Builder({ id }: { id?: string }): ReactNode {
         <div className="stack">
           <section className="panel panel-pad stack" aria-labelledby="wizard-heading">
             <h2 className="h3" id="wizard-heading" tabIndex={-1} ref={heading}>
-              {tr("Step {n} of {total}: {name}", { n: step + 1, total: STEPS.length, name: tr(STEPS[step]) })}</h2>
-            {step === 0 && <TheJob draft={draft} set={set} />}
-            {step === 1 && <HowItWorks draft={draft} set={set} skills={(skills.data || []).filter((s) => s.enabled || draft.knowledge.includes(s.name))} />}
-            {step === 2 && (catalog.loading ? <Loading /> : <><ErrorBox error={catalog.error} /><Abilities draft={draft} set={set} abilities={abilities} /></>)}
-            {step === 3 && <WhenAndWho draft={draft} set={set} />}
-            {step === 4 && (
+              {tr("Step {n} of {total}: {name}", { n: step + 1, total: STEPS.length, name: tr(STEPS[Math.min(step, STEPS.length - 1)][1]) })}</h2>
+            {at === "job" && <TheJob draft={draft} set={set} />}
+            {at === "how" && <HowItWorks draft={draft} set={set} skills={(skills.data || []).filter((s) => s.enabled || draft.knowledge.includes(s.name))} />}
+            {at === "abilities" && (catalog.loading ? <Loading /> : <><ErrorBox error={catalog.error} /><Abilities draft={draft} set={set} abilities={abilities} /></>)}
+            {at === "plan" && draft.team && (agents.loading && !agents.data ? <Loading /> : <><ErrorBox error={agents.error} />
+              <PlanEditor plan={draft.team} set={(plan) => set({ team: plan })} agents={agents.data || []} me={session.user?.id} /></>)}
+            {at === "when" && <WhenAndWho draft={draft} set={set} />}
+            {at === "check" && (
               <>
-                <p className="muted">{tr("Read it as a colleague would. This is everything the agent is, and it cannot do more than this says.")}</p>
-                <Problems items={issues} abilities={abilities} />
-                <Facts config={toSave(draft)} abilities={abilities} mine />
+                <p className="muted">{isTeam ? tr("Read it as a colleague would. This is everything the team does: each step is one of your agents, and no step can do more than its agent may.")
+                  : tr("Read it as a colleague would. This is everything the agent is, and it cannot do more than this says.")}</p>
+                <Problems items={issues} abilities={abilities} steps={stepNames} />
+                <Facts config={toSave(draft)} abilities={abilities} mine agents={agents.data || []} />
                 {agent && <Field label={tr("What changed (optional)")} hint={tr("Kept with the version, so that later you know why it was saved.")}>
                   <input className="input" maxLength={LIMITS.note} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" /></Field>}
-                {agent?.state === "active" && <p className="small muted">{tr("“Save” keeps the agent working as version {n} says. “Save and switch on” puts this version to work at once.",
-                  { n: agent.active_version ?? agent.current_version })}</p>}
+                {agent?.state === "active" && <p className="small muted">{isTeam
+                  ? tr("“Save” keeps the team working as version {n} says. “Save and switch on” puts this version to work at once.", { n: agent.active_version ?? agent.current_version })
+                  : tr("“Save” keeps the agent working as version {n} says. “Save and switch on” puts this version to work at once.", { n: agent.active_version ?? agent.current_version })}</p>}
               </>
             )}
           </section>
@@ -232,9 +256,9 @@ export function Builder({ id }: { id?: string }): ReactNode {
             <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>{tr("Back")}</button>
             {step < STEPS.length - 1 ? <button className="btn primary" onClick={() => setStep(step + 1)}>{tr("Next")}</button> : (
               <span className="row">
-                <button className="btn" disabled={busy || !draft.name.trim() || (Boolean(agent) && !dirty)} onClick={() => save(false)}>
+                <button className="btn" disabled={busy || !draft.name.trim() || !keepable || (Boolean(agent) && !dirty)} onClick={() => save(false)}>
                   {agent ? tr("Save") : tr("Save draft")}</button>
-                <button className="btn primary" disabled={busy || issues.length > 0} onClick={() => save(true)}>{tr("Save and switch on")}</button>
+                <button className="btn primary" disabled={busy || issues.length > 0 || !keepable} onClick={() => save(true)}>{tr("Save and switch on")}</button>
               </span>
             )}
           </div>
@@ -255,6 +279,19 @@ function Room({ used, max }: { used: number; max: number }): ReactNode {
 function TheJob({ draft, set }: StepProps): ReactNode {
   const rows = draft.responsibilities.length ? draft.responsibilities : [""];
   const setRow = (i: number, value: string) => set({ responsibilities: rows.map((r, j) => (j === i ? value : r)) });
+  if (draft.team) {
+    return (
+      <>
+        <Field label={tr("Name")} hint={tr("What you and your colleagues will call it.")}>
+          <input className="input" maxLength={LIMITS.name} value={draft.name} onChange={(e) => set({ name: e.target.value })} dir="auto"
+            placeholder={tr("For example: Month-end close")} /></Field>
+        <Field label={tr("What it is for, in one sentence")} hint={<>{tr("Shown next to its name wherever the team is listed.")}{" "}<Room used={draft.description.length} max={LIMITS.description} /></>}>
+          <input className="input" maxLength={LIMITS.description} value={draft.description} onChange={(e) => set({ description: e.target.value })} dir="auto"
+            placeholder={tr("For example: Reconciles the bank, reviews expenses and revenue, and writes the closing report.")} /></Field>
+        <p className="small muted">{tr("A team does no work of its own. What it does is its plan: the next step.")}</p>
+      </>
+    );
+  }
   return (
     <>
       <Field label={tr("Name")} hint={tr("What you and your colleagues will call it.")}>

@@ -77,7 +77,11 @@ def of_thread(engine: Engine, thread_id: str | None) -> dict[str, Any] | None:
 def of_run(engine: Engine, run: dict[str, Any]) -> dict[str, Any] | None:
     """The same for a run: the check of the result its own step last produced."""
     context = run["context"] if isinstance(run.get("context"), dict) else loads(run.get("context"), {}) or {}
-    return of_thread(engine, ((context.get("steps") or {}).get(WORK) or {}).get("thread_id"))
+    work = (context.get("steps") or {}).get(WORK) or {}
+    if work.get("checked"):
+        # a team's report: what the checks of its steps' results found, taken together (``teams.figures``)
+        return work.get("figures")
+    return of_thread(engine, work.get("thread_id"))
 
 
 def why_read(found: dict[str, Any] | None) -> str | None:

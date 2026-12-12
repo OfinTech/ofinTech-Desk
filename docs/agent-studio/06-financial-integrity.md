@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step S9: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T1: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -47,6 +47,15 @@ From S9 a run acts on what the check found (`studio/figures.py`), whatever the a
   (`test_a_message_that_leaves_the_app_says_which_figures_were_not_found`). A test's report says the same of a test.
 - **The result is never changed.** It is delivered as the model wrote it or not at all. Nothing is taken out of it
   and no figure is put in its place.
+
+**A team's report** (T1) is several agents' results under one first line. Each step's result is checked where it
+was written, against what that step's own agent read and what the step was handed, so a figure a later step
+repeats from what it was handed is not counted against that step: the step that made it up is the one that is
+named. The report carries what those checks found, taken together. One figure found in nothing in any step, or one
+step whose result has no check kept with it, holds the whole report for a person before it reaches anybody but
+the team's owner (`tests/test_agent_studio_teams.py`:
+`test_a_figure_nothing_supports_in_any_step_holds_the_whole_report`). The report itself is put together by code:
+the Desk's own first line counts steps, and no figure is added, taken out or worked out by it.
 
 What this does and does not mean. A figure that is named may be right: it may come from something the check does
 not read, or be a rounding the check does not recognise. A person decides, which is the point. And a figure that

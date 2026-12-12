@@ -28,7 +28,10 @@ export function AgentList(): ReactNode {
     <div className="page studio">
       <PageHead title={tr("Agent Studio")}
         sub={tr("Give the assistant a job of its own: what it is responsible for, what it may read and do, when it runs and who hears the result.")}
-        actions={editor && all.length > 0 && <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button>} />
+        actions={editor && all.length > 0 && <>
+          {/* a team is made of a person's own agents, so it is offered once they have one */}
+          {mine.some((a) => a.kind !== "team") && <button className="btn" onClick={() => go("agents/new-team")}><Icon name="team" />{tr("New team")}</button>}
+          <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button></>} />
       <SectionTabs at="agents" />
       <ErrorBox error={list.error} />
       {list.loading ? <Loading /> : all.length === 0 ? <FirstVisit editor={editor} /> : (
@@ -64,6 +67,7 @@ function Row({ agent: a, mine }: { agent: AgentSummary; mine: boolean }): ReactN
       <div className="spread">
         <strong><bdi>{a.name}</bdi></strong>
         <span className="row">
+          {a.kind === "team" && <span className="tag info">{tr("team")}</span>}
           {a.pending_changes && <span className="tag amber">{tr("changes not switched on")}</span>}
           <StateTag state={a.state} />
         </span>

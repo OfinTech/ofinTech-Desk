@@ -8,10 +8,12 @@ import { Markdown } from "../../lib/markdown";
 import { lang, tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
-  RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runEventWords, runReasonWords, scheduleWords,
-  slotWords, type Ability, type Agent, type AgentConfig, type RunActivity, type RunRow,
+  PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runEventWords, runReasonWords,
+  scheduleWords, slotWords, type Ability, type Agent, type AgentConfig, type AgentSummary, type PartOf, type RunActivity, type RunRow,
+  type TeamProgress,
 } from "../../lib/studio";
-import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, clockTime, filled, translated, useCatalog } from "./parts";
+import { PlanProgress, planNames } from "./Plan";
+import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, clockTime, filled, translated, useAgents, useCatalog } from "./parts";
 import { TestStart, Tests } from "./Test";
 
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
@@ -22,6 +24,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const { ws, session } = useApp();
   const agent = useLoad(() => get<Agent>(wsPath(ws, `/agents/${id}`)), [ws.id, id]);
   const catalog = useCatalog();
+  const others = useAgents(agent.data?.kind === "team");          // a team's plan names agents of the workspace
   const [runList, setRunList] = useState<{ rows: RunRow[]; older: number | null }>({ rows: [], older: null });
   const [versions, setVersions] = useState<VersionRow[]>([]);
   const [olderVersions, setOlderVersions] = useState<number | null>(null);
@@ -106,6 +109,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const config = readConfig(a.config);
   const abilities = catalog.data || [];
   const mine = a.owner.id === session.user?.id;
+  const isTeam = a.kind === "team";
+  const agents = others.data || [];
 
   async function act(verb: string, ok: string): Promise<boolean> {
     const done = await run(() => translated(post(`${base}/${verb}`)), ok);
@@ -141,7 +146,14 @@ export function AgentPage({ id }: { id: string }): ReactNode {
       </>} />
 
       <p className="row wrap studio-state"><StateTag state={a.state} /><span>{stateLine}</span>
-        <span className="muted">{mine ? tr("It is yours and works as you.") : filled(tr("It belongs to {name} and works as them."), { name: a.owner.name || "—" })}</span></p>
+        <span className="muted">{isTeam ? (mine ? tr("It is yours, and so is every agent of its plan.")
+          : filled(tr("It belongs to {name}, and so does every agent of its plan."), { name: a.owner.name || "—" }))
+          : mine ? tr("It is yours and works as you.") : filled(tr("It belongs to {name} and works as them."), { name: a.owner.name || "—" })}</span></p>
+      {(a.in_teams || []).length > 0 && (
+        <p className="small muted" style={{ marginTop: -8 }}>{tr("A step in the plan of:")}{" "}
+          {(a.in_teams || []).map((t, i) => <span key={t.id}>{i > 0 && "; "}<a href={`#/agents/${t.id}`}><bdi>{t.name}</bdi></a></span>)}
+          {". "}{tr("Pausing, changing or deleting this agent is felt by each of them.")}</p>
+      )}
 
       {a.pending_changes && (
         <div className="notice warn spread studio-notice" style={{ marginBottom: 12 }}>
@@ -154,11 +166,11 @@ export function AgentPage({ id }: { id: string }): ReactNode {
           </span>
         </div>
       )}
-      <Problems items={a.problems} abilities={abilities} />
+      <Problems items={a.problems} abilities={abilities} steps={planNames(config.team, agents)} />
 
       <div className="studio-cols">
         <div className="stack">
-          <Described agent={a} newest={config} abilities={abilities} mine={mine} />
+          <Described agent={a} newest={config} abilities={abilities} mine={mine} agents={agents} />
           <section className="panel">
             <div className="panel-pad spread"><h2 className="h3" style={{ margin: 0 }}>{tr("Versions")}</h2>
               <span className="xs muted">{tr("Every save is kept. An earlier one can be read and brought back.")}</span></div>
@@ -188,12 +200,13 @@ export function AgentPage({ id }: { id: string }): ReactNode {
           <section className="panel">
             <div className="panel-pad"><h2 className="h3" style={{ margin: 0 }}>{tr("Runs")}</h2></div>
             {runList.rows.length === 0 ? <p className="panel-pad small muted" style={{ paddingTop: 0 }}>{a.state === "active" ? tr("No runs yet.")
-              : tr("No runs yet. An agent runs only while it is switched on.")}</p> : (
+              : isTeam ? tr("No runs yet. A team runs only while it is switched on.") : tr("No runs yet. An agent runs only while it is switched on.")}</p> : (
               <ul className="list">
                 {runList.rows.map((r) => (
                   <li key={r.id}>
                     <button className="btn ghost studio-run" aria-pressed={runId === r.id} onClick={() => setRunId(r.id)}>
-                      <span className="small">{filled(r.trigger === "schedule" ? tr("{when}, on its timetable") : tr("{when}, started by hand"),
+                      <span className="small">{filled(r.trigger === "schedule" ? tr("{when}, on its timetable")
+                        : r.trigger === "team" ? tr("{when}, as a step of a team's plan") : tr("{when}, started by hand"),
                         { when: fmtRelative(r.started_at) })}
                         {r.agent_version !== null && <span className="muted">{" "}{tr("(version {n})", { n: r.agent_version })}</span>}
                         {r.attempt > 1 && <span className="muted">{" "}{tr("(try {n})", { n: r.attempt })}</span>}</span>
@@ -220,37 +233,45 @@ export function AgentPage({ id }: { id: string }): ReactNode {
         </div>
       )}
 
-      {ask === "on" && <SwitchOn agent={a} config={config} count={config.abilities.length} onClose={() => setAsk(null)}
+      {ask === "on" && <SwitchOn agent={a} config={config} count={config.team ? config.team.steps.length : config.abilities.length} onClose={() => setAsk(null)}
         onYes={async () => { setAsk(null); await act("activate", tr("Switched on")); }} />}
       {ask === "test" && <TestStart agent={a} onClose={() => setAsk(null)}
         onStarted={(started) => { setAsk(null); setTestId(started); setTested((n) => n + 1); }} />}
       {ask === "archive" && <Confirm yes="Put in the archive" onClose={() => setAsk(null)}
-        text={tr("Put this agent in the archive? It stops running, and a run that is under way stops at its next step. Its owner can take it out again.")}
+        text={isTeam ? tr("Put this team in the archive? It stops running, and a run that is under way stops with every step of it. Its owner can take it out again.")
+          : tr("Put this agent in the archive? It stops running, and a run that is under way stops at its next step. Its owner can take it out again.")}
         onYes={() => { void act("archive", tr("In the archive")); }} />}
       {ask === "delete" && <Confirm onClose={() => setAsk(null)}
-        text={tr("Delete this agent and all its versions? This cannot be undone. Its runs and what the audit log says about it are kept.")}
+        text={isTeam ? tr("Delete this team and all its versions? This cannot be undone. Its runs and what the audit log says about it are kept, and so are its agents.")
+          : tr("Delete this agent and all its versions? This cannot be undone. Its runs and what the audit log says about it are kept.")}
         onYes={async () => { const gone = await run(() => translated(del(base)), tr("Deleted")); if (gone !== undefined) go("agents"); }} />}
       {restore !== null && <Confirm yes="Restore" onClose={() => setRestore(null)}
-        text={tr("Bring back version {n}? It is saved as a new version, so nothing is lost. An agent that is switched on keeps working as before until you switch the new version on.", { n: restore })}
+        text={isTeam ? tr("Bring back version {n}? It is saved as a new version, so nothing is lost. A team that is switched on keeps working as before until you switch the new version on.", { n: restore })
+          : tr("Bring back version {n}? It is saved as a new version, so nothing is lost. An agent that is switched on keeps working as before until you switch the new version on.", { n: restore })}
         onYes={() => { void act(`versions/${restore}/restore`, tr("Brought back as a new version")); }} />}
-      {seen !== null && <VersionModal agentId={a.id} version={seen} mine={mine} onClose={() => setSeen(null)} />}
+      {seen !== null && <VersionModal agentId={a.id} version={seen} mine={mine} agents={agents} onClose={() => setSeen(null)} />}
     </div>
   );
 }
 
 /** What the agent does, in plain words. While a newer version waits to be switched on, this is the version that is
  *  at work, not the one that was saved last: the page must not describe something the agent is not yet doing. */
-function Described({ agent: a, newest, abilities, mine }: { agent: Agent; newest: AgentConfig; abilities: Ability[]; mine: boolean }): ReactNode {
+function Described({ agent: a, newest, abilities, mine, agents }: { agent: Agent; newest: AgentConfig; abilities: Ability[]; mine: boolean;
+  agents: AgentSummary[] }): ReactNode {
   const { ws } = useApp();
   const atWork = a.pending_changes && a.active_version ? a.active_version : null;
   const earlier = useLoad<{ config: unknown } | null>(
     () => (atWork ? get<{ config: unknown }>(wsPath(ws, `/agents/${a.id}/versions/${atWork}`)) : Promise.resolve(null)), [a.id, atWork]);
+  const heading = a.kind === "team"
+    ? (atWork ? tr("What this team does (version {n}, switched on)", { n: atWork }) : tr("What this team does"))
+    : (atWork ? tr("What this agent does (version {n}, switched on)", { n: atWork }) : tr("What this agent does"));
   return (
     <section className="panel panel-pad">
-      <h2 className="h3">{atWork ? tr("What this agent does (version {n}, switched on)", { n: atWork }) : tr("What this agent does")}</h2>
+      <h2 className="h3">{heading}</h2>
       <ErrorBox error={earlier.error} />
       {atWork && !earlier.data ? (earlier.error ? null : <Loading />)
-        : <Facts config={atWork && earlier.data ? readConfig(earlier.data.config) : newest} abilities={abilities} mine={mine} nextRun={a.next_run_at} />}
+        : <Facts config={atWork && earlier.data ? readConfig(earlier.data.config) : newest} abilities={abilities} mine={mine} nextRun={a.next_run_at}
+          agents={agents} />}
     </section>
   );
 }
@@ -271,21 +292,23 @@ function SwitchOn({ agent, config, count, onYes, onClose }: { agent: Agent; conf
     <Modal title={tr("Switch on “{name}”?", { name: agent.name })} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>{tr("Cancel")}</button>
       <button className="btn primary" onClick={onYes}>{tr("Switch on")}</button></>}>
-      <p>{tr("It works as you, and it may use only what you chose for it. Abilities chosen: {n}.", { n: count })}</p>
+      <p>{config.team ? tr("Each step is done by one of your agents, with that agent's abilities and no others. Steps: {n}.", { n: count })
+        : tr("It works as you, and it may use only what you chose for it. Abilities chosen: {n}.", { n: count })}</p>
       <p><span className="small muted">{tr("When it runs")}</span><br />{scheduleWords(config.schedule, tr, formatLocale())}</p>
       <p className="muted">{tr("You can pause it at any moment, and so can an admin.")}</p>
     </Modal>
   );
 }
 
-function VersionModal({ agentId, version, mine, onClose }: { agentId: string; version: number; mine: boolean; onClose: () => void }): ReactNode {
+function VersionModal({ agentId, version, mine, agents, onClose }: { agentId: string; version: number; mine: boolean; agents: AgentSummary[];
+  onClose: () => void }): ReactNode {
   const { ws } = useApp();
   const v = useLoad(() => get<{ config: unknown; note: string }>(wsPath(ws, `/agents/${agentId}/versions/${version}`)), [agentId, version]);
   const catalog = useCatalog();
   return (
     <Modal wide title={tr("Version {n}", { n: version })} onClose={onClose}>
       <ErrorBox error={v.error} />
-      {v.loading ? <Loading /> : v.data && <Facts config={readConfig(v.data.config)} abilities={catalog.data || []} mine={mine} />}
+      {v.loading ? <Loading /> : v.data && <Facts config={readConfig(v.data.config)} abilities={catalog.data || []} mine={mine} agents={agents} />}
     </Modal>
   );
 }
@@ -314,6 +337,8 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
   if (r.error) return <div className="panel panel-pad"><ErrorBox error={r.error} /></div>;
   if (!r.data) return <div className="panel panel-pad"><Loading /></div>;
   const d = r.data;
+  const plan: TeamProgress | null = d.team || null;
+  const partOf: PartOf | null = d.part_of || null;
   const result = String(d.context?.steps?.work?.output || "");
   const thread = (d.timeline || []).find((s: any) => s.thread_id)?.thread_id;
   const open = RUN_WORKING.includes(d.status) || d.status === RUN_WAITING;
@@ -341,6 +366,11 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
             : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
       {d.status === "waiting_approval" && <div className="notice warn small">{tr("It waits for a decision.")}{" "}
         <a href={waitsFor ? `#/agents/approvals?approval=${waitsFor}` : "#/agents/approvals"}>{tr("Open what it asks for")}</a></div>}
+      {partOf && <p className="small" style={{ margin: 0 }}>{partOf.team
+        ? filled(tr("This run is a step of a run of the team {name}."), { name: partOf.team.name })
+        : tr("This run was a step of a run of a team that has been deleted.")}{" "}
+        {tr("What it produced went into the team's report; it was not delivered by itself.")}
+        {partOf.team && <>{" "}<a href={`#/agents/${partOf.team.id}?run=${partOf.run_id}`}>{tr("Open the team's run")}</a></>}</p>}
       {(slot || d.attempt > 1 || d.status === RUN_WAITING) && (
         <ul className="studio-plain small">
           {slot && <li>{filled(tr("On its timetable, for {when}."), { when: slot })}</li>}
@@ -358,13 +388,14 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
         {(d.timeline || []).map((s: any) => (
           <li key={s.id} className={`tl tl-${String(s.status).replace(" ", "-")}`}>
             <div className="spread">
-              <strong className="small">{STEP_WORDS[s.id] ? tr(STEP_WORDS[s.id]) : s.name}</strong>
+              <strong className="small">{s.type === "team" ? tr(PLAN_STEP_WORDS) : STEP_WORDS[s.id] ? tr(STEP_WORDS[s.id]) : s.name}</strong>
               <span className="xs muted">{tr(RUN_STEP_WORD[s.status] || s.status)}</span>
             </div>
             {s.error && <div className="xs neg" dir="auto">{s.error}</div>}
           </li>
         ))}
       </ol>}
+      {plan && <PlanProgress team={plan} />}
       {a && !a.hidden && a.events.length > 0 && (
         <div>
           <h4 className="small studio-part">{tr("What happened")}</h4>
@@ -417,7 +448,8 @@ function RunDetails({ a }: { a: RunActivity }): ReactNode {
             <ul className="studio-plain">
               {(a.decisions || []).map((x) => (
                 <li key={x.approval_id}>
-                  <a href={`#/agents/approvals?approval=${x.approval_id}`}>{x.what === "review" ? tr("The result, before delivery") : <bdi>{x.title}</bdi>}</a>
+                  <a href={`#/agents/approvals?approval=${x.approval_id}`}>{x.what === "review" ? tr("The result, before delivery")
+                    : x.what === "reading" ? tr("What the plan had produced so far") : <bdi>{x.title}</bdi>}</a>
                   {": "}{x.outcome === "approved" ? filled(tr("approved by {name}"), { name: x.by || "—" })
                     : x.outcome === "rejected" ? filled(tr("rejected by {name}"), { name: x.by || "—" })
                       : x.outcome === "changes" ? filled(tr("{name} asked for changes"), { name: x.by || "—" })

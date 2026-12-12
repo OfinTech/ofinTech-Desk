@@ -1,10 +1,11 @@
 # Agent Studio: how an agent runs
 
-**What this file is.** What the workflow engine does with an agent, as the code stands after step S7
-(`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
-`engine/desk_engine/studio/service.py`, `scope.py` and `schedule.py`, migrations 28 and 29). There is no second
-engine: an agent runs through the one that runs workflows. When an agent may run is the Studio's to decide, and
-the engine asks it (`schedule.py`).
+**What this file is.** What the workflow engine does with an agent and with a team of agents, as the code stands
+after step T1 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
+`engine/desk_engine/studio/service.py`, `scope.py`, `schedule.py` and `teams.py`, migrations 28, 29 and 31). There
+is no second engine: an agent runs through the one that runs workflows, and a team's plan is carried out by having
+each step's agent run through it. When an agent may run is the Studio's to decide, and the engine asks it
+(`schedule.py`).
 
 ## The agent's own row
 
@@ -41,6 +42,7 @@ Started by the timetable (`Workflows.tick`) or by the owner (`POST …/agents/{i
 | `start_after` | For a try that waits (status `scheduled`): when it starts |
 | `deadline_at` | When a run that has not finished is ended |
 | `reason` | Why the Studio passed a time over or ended the run, as a code (the table under "The timetable") |
+| `team_run_id`, `team_step` | For a step of a team's plan: the team's run it is part of, and which step (below, "A team") |
 
 - **It starts only from a version that is switched on.** `Studio.run_header` refuses a draft, a paused, an archived
   or a deleted agent, and compiles from the stored version, not from the row above.
@@ -167,6 +169,10 @@ stopping the conversation of the agent's step, or deleting it, stops the run the
 | `data_changed` | `stopped` | The same: a dataset of the workspace was written again, added or removed |
 | `content_changed` | `stopped` | The same: what it would have delivered is not what the approval was asked for |
 | `unverifiable` | `stopped` | The same: what the approval was asked for could not be checked |
+| `team_step_failed` | `failed`, `stopped` | A team's run: a step of its plan did not finish, and the plan says to stop there; or no step finished at all |
+| `team_limit_calls`, `team_limit_budget`, `team_limit_time` | `stopped` | A team's run, and a step that was working when it happened: the run reached the calls, the tokens or the minutes its plan allows |
+| `team_path` | `stopped` | A team's run: an agent of its plan was gone or no longer its owner's own when its step came |
+| `team_ended` | `stopped` | A step's own run: the team's run it was part of ended |
 
 **When the engine restarts.** A run between two steps carries on. A run that waits for a decision keeps waiting. A
 run whose assistant was cut short ends as failed with "Interrupted by a restart." (`docs/WORKFLOWS.md`), and for
@@ -306,6 +312,101 @@ takes its tests with it (`test_tests_are_scratch_work`). One test of an agent ru
 A test that is under way is stopped by the agent's owner or an admin, and one that has not finished after an hour
 is ended; either way its copy is thrown away (`test_a_test_is_stopped_and_one_that_runs_out_of_time_is_ended`).
 
+## A team
+
+A team is a record like an agent whose configuration holds a plan and no work of its own
+(`07-agent-configuration-schema.md`, "A team's plan"). The plan is a list of steps. Each step is done by one agent,
+or is a reading by a person; each says which steps have to have ended before it, and may say on what condition it
+runs. The code is `engine/desk_engine/studio/teams.py`, and the tests named in this section are in
+`engine/tests/test_agent_studio_teams.py`.
+
+**One run, whose steps are runs.** A run of a team is one row of `workflow_runs`. Its first step, of the type
+`team`, is its plan. When the run comes to it the run waits, and each step of the plan is started as an ordinary
+run of that step's agent: as that agent's owner, from the version of it that is switched on, with its abilities and
+no others. Such a run says in two columns whose run it is a step of (`team_run_id`, `team_step`; migration 31), and
+its trigger is of the type `team`. It has one step, the agent's own: the agent's reading before delivery and its
+delivery are not part of it, because what it produced is the team's to report
+(`test_a_step_delivers_nothing_by_itself`). Everything an agent's run is under, it is under: one run of the agent at
+a time, a day at most, its owner's rights asked before every step, and an approval for whatever sends or changes
+something, decided by those who oversee that agent. A workflow a person writes cannot hold a plan, and a run that
+is not a team's stops at one (`test_a_workflow_cannot_hold_a_plan`).
+
+**What the run knows comes from the rows.** `Teams.advance` looks at a plan: it finishes the steps whose own runs
+have ended, ends the run where it may go no further, starts every step that can start, and puts the report together
+when none is left. It is called when a step's run ends, when a person decides a reading, and every time the
+scheduler comes round. How a step stands is read from that step's own row each time, so nothing is lost when the
+Desk stops between a step ending and the plan hearing of it, and a step that was started and not yet written down
+is taken as that step's run and not started a second time
+(`test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle`). A step that cannot be turned into a run,
+and a plan that cannot be looked at at all, end the run as failed: nothing waits for ever
+(`test_a_plan_that_cannot_be_carried_on_ends_and_does_not_wait_for_ever`).
+
+| Rule | What the engine does | Tests |
+|---|---|---|
+| Whose agents | A team is made of its owner's own agents, whoever asks: an admin is no exception, and makes a copy, which works as them. It is asked when the team is switched on, when a run starts and again before every step, of the record as it is at that moment. A run that comes to a step whose agent is gone or is no longer its owner's stops there (`team_path`) and hands nothing on | `test_a_team_is_made_of_its_owners_own_agents_whoever_asks`, `test_an_agent_that_is_gone_or_has_changed_hands_is_not_put_to_work` |
+| What a step may call | Its own agent's abilities, offered whole, and nothing of another step's. A team has no abilities and its own run has no conversation | `test_each_step_calls_its_own_agents_abilities_and_no_others` |
+| What a step is handed | What the steps it waits for produced and nothing of any other step, each result under its step's name and cut to 20,000 characters, after the Desk's own words that it is data and not an instruction. It is kept once, with the step's run (`context.trigger.handed`), and filled into what the agent is asked when the step starts. What is filled in is not read again for placeholders, so none in another agent's words is followed | `test_a_step_is_handed_what_it_needs_and_nothing_else`, `test_what_is_handed_on_is_data_and_no_placeholder_in_it_is_filled_in`, `test_what_a_step_produced_is_cut_to_a_length_before_it_goes_anywhere` |
+| Where a plan goes | A step runs when the steps it waits for have ended and its condition holds. A condition is asked of what the engine recorded of a step: whether it finished (`done`, `failed`), whether one of its calls failed or was refused (`exceptions`, `no_exceptions`), whether the check of its figures found one in nothing it read (`figures_not_traced`). No word a model wrote is part of the question. A step whose condition does not hold is not run (`condition_not_met`); one whose condition is about a step that was itself not run is not run either (`condition_not_asked`) | `test_where_a_plan_goes_is_not_decided_by_what_a_model_wrote`, `test_conditions_on_what_a_step_did`, `test_a_condition_is_asked_of_what_the_engine_knows_of_a_step` |
+| A step that does not finish | The plan stops there: the run ends with `team_step_failed`, and every step that is under way with it. Where the step says `continue`, the plan goes on without it, a later step is told that there is nothing from it, and the report says so | `test_a_step_that_does_not_finish` |
+| Tries | A step that failed for a reason that may pass is made again as often as its plan says, twice at most, after five minutes and after thirty, and never when it had done something a second try would do again. A team's own run is not tried again as a whole | `test_a_step_is_made_again_only_as_often_as_its_plan_says`, `test_a_step_that_did_something_is_never_made_again`, `test_a_team_runs_by_its_timetable` |
+| A reading in the plan | An approval of the Desk's one mechanism, decided by those who oversee the team and held to what was read like any other of an agent's. What is read is what the reading waits for. Approving delivers nothing: the plan goes on. Rejecting ends the run. One is asked at a time, and changes cannot be asked of several agents' work | `test_a_reading_in_the_middle_of_a_plan`, `test_two_readings_are_asked_one_at_a_time` |
+| The report | Put together by code: a first line that says how many steps finished and which did not, then a section for each step an agent did, in the order of the plan, as its agent wrote it (40,000 characters of each), and a sentence of the Desk's own, in the owner's language, for a step that did not finish or was not run. From there the run goes on as an agent's does: read first where the team says so, then delivered | `test_the_order_of_a_plan_and_one_report`, `test_the_report_is_read_before_it_goes_to_others` |
+| Figures | What the checks of the steps' results found, taken together. A figure a step read nowhere, or a step whose result has no check kept, holds the whole report for a person when it would go to others unread. A figure a later step repeats from what it was handed is not counted against that step | `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report` |
+
+**A plan has an end.** What a plan may hold is refused when it is saved or switched on; what a run may use is asked
+before every step of the plan, before every step of the model inside one, and each time the scheduler comes round.
+
+| Limit | Value | Asked |
+|---|---|---|
+| Steps in a plan | 12 | when it is saved |
+| Steps one step waits for | 6 | when it is saved |
+| Different agents in a plan | 8 | when it is switched on |
+| The longest chain of steps that wait for each other | 6 | when it is switched on |
+| Steps that wait for each other in a circle | refused | when it is switched on |
+| A team as a step of a team | refused | when it is switched on, when a run starts, when the step would start |
+| Steps under way at the same moment | 3 | when a step would start |
+| Calls of abilities in one run, over every step, counted whether they went through, failed or were refused | 120 unless the plan says otherwise, from 1 to 400 | while the run works |
+| Tokens of the model in one run, in and out | 1,500,000 unless the plan says otherwise, from 10,000 to 5,000,000 | while the run works |
+| Minutes from the moment the plan starts | 240 unless the plan says otherwise, from 5 to 1,440 | while the run works |
+| Tries of one step | the first and two more | when a step's run has failed |
+
+A run that reaches the calls, the tokens or the minutes its plan allows is stopped with that reason (`team_limit_calls`,
+`team_limit_budget`, `team_limit_time`). The calls are counted before each step of the model, so the call that
+reaches the number is the last one made; a model that asks for several calls in one answer makes those
+(`test_a_plan_without_an_end_is_not_kept_or_switched_on`,
+`test_a_model_that_never_stops_is_stopped_at_the_calls_its_plan_allows`,
+`test_a_run_is_stopped_at_the_tokens_its_plan_allows`, `test_a_run_is_stopped_at_the_minutes_its_plan_allows`,
+`test_three_steps_are_under_way_at_once_and_no_more`,
+`test_a_step_that_waited_for_a_person_is_still_held_to_its_plans_limits`).
+
+**Ending a run reaches every step.** However a team's run ends (a limit, a person who stops it, a reading that is
+rejected or no longer stands, a step that did not finish, its day running out), every step of it that is under way
+is stopped with the reason `team_ended`: its turn is cut off and what it had asked a person is closed. A step that
+is carrying out an action a person approved at that moment is not cut in half; it finishes that action and nothing
+after it. The steps are stopped a moment after the run itself, on the engine's own loop. A step that was left as
+it was, because the Desk stopped in that moment or because it was carrying out such an action, is stopped when the
+scheduler next comes round and finds its team's run ended. A team that is paused, archived or deleted, and one whose owner can no longer act, stops its run when
+the scheduler next comes round, fifteen seconds at most, and its steps stop at their own next question meanwhile.
+An agent of the plan that is paused while its step works stops that step, and the plan does what it says of a step
+that does not finish; one that is paused before its step is why the next run does not start
+(`test_stopping_a_run_reaches_every_step`, `test_pausing_a_team_or_an_agent_of_it_stops_what_is_under_way`,
+`test_an_owner_who_can_no_longer_act_takes_the_run_and_its_steps_along`,
+`test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle`).
+
+**An agent does one thing at a time, in a team or alone.** A step whose agent has a run of its own under way
+waits for it, and a run of the agent's own is refused (`agent_running`) or its time passed over (`busy`) while a
+step has the agent. Two rules of an agent's own runs are not applied to a step, because a step is part of
+another run: it does not drop a try of the agent's own that waits for its time, and it is not ended when the next
+time of the agent's own timetable comes while it waits for a person
+(`test_an_agent_does_one_thing_at_a_time_in_a_team_or_alone`, `test_a_team_runs_by_its_timetable`).
+
+A team is switched on, paused, resumed, archived, copied and deleted like an agent, runs by hand or on a timetable
+like one, and its run is read under the same four rules ("Who reads what a run produced"), with two things added
+that hold no word of any result and are given to every member: how the plan stands, step by step (`team`), and for
+a step's own run whose run it is part of (`part_of`). What a run has used of what its plan allows is given to those
+who oversee the team (`test_nobody_is_given_more_of_a_teams_run_than_of_an_agents`). A team has no test of its own:
+each of its agents has.
+
 ## Deleting an agent that has run
 
 A run hangs on its row of `workflows` and is deleted with it, so deleting an agent does not delete that row when
@@ -324,4 +425,9 @@ read through its agent, so once the agent is gone no route serves it.
 - An account that is disabled, as opposed to a member who is removed or made a viewer, is met at the run's next
   step and at the next time of the timetable, not at the moment it is disabled: the engine has no route that
   disables an account, so there is no moment for it to act on.
-- A scope of data narrower than the abilities, and limits on steps, calls or cost: not built.
+- A scope of data narrower than the abilities: not built. Limits on calls, tokens and time are a team's run's; an
+  agent that runs alone has its day, the assistant's sixteen steps a turn, and no count of calls or of tokens.
+- A team's plan cannot ask a question of the books (a balance above an amount, say): a condition is about how a
+  step went. A step cannot be skipped by hand, and a run cannot be started from the middle of its plan.
+- The numbers of a team are the engine's and cannot be set for a workspace: three steps at once, six deep, eight
+  agents, twelve steps, and the waits between tries.

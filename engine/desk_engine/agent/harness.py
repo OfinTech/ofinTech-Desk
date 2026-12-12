@@ -685,7 +685,7 @@ class Agent:
     def _agent_may_go_on(self, ws_id: str, scope: Any) -> None:
         """A Studio agent that was paused, archived or deleted stops what it has under way, including a call a
         person approved before that happened."""
-        why = self.engine.studio.stop_reason(ws_id, scope.agent_id, scope.mode)
+        why = self.engine.studio.stop_reason(ws_id, scope.agent_id, scope.mode, team_run=scope.team_run)
         if why:
             raise AppError(why, code="agent_stopped")
 

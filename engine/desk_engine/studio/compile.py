@@ -24,6 +24,7 @@ from .config import AgentConfig, Timetable
 WORK, REVIEW, DELIVER = "work", "review", "deliver"
 
 WORK_NAME = "Do the work"
+TEAM_NAME = "Carry out the plan"
 REVIEW_NAME = "Review before delivery"
 DELIVER_NAME = "Deliver the result"
 
@@ -48,8 +49,14 @@ def task_text(config: AgentConfig) -> str:
 
 def definition(config: AgentConfig) -> dict[str, Any]:
     """The workflow definition as plain data, before the engine's models have seen it."""
-    steps: list[dict[str, Any]] = [{"id": WORK, "type": "agent", "name": WORK_NAME, "prompt": task_text(config),
-                                    "skills": list(config.knowledge)}]
+    if config.team is not None:
+        # a team does no work itself: its first step is its plan, which ``desk_engine.studio.teams`` carries out
+        # by having each step's own agent run
+        steps: list[dict[str, Any]] = [{"id": WORK, "type": "team", "name": TEAM_NAME,
+                                        "plan": config.team.model_dump(mode="json", by_alias=True)}]
+    else:
+        steps = [{"id": WORK, "type": "agent", "name": WORK_NAME, "prompt": task_text(config),
+                  "skills": list(config.knowledge)}]
     if config.review.before_delivery:
         steps.append({"id": REVIEW, "type": "approval", "name": REVIEW_NAME, "message": REVIEW_MESSAGE})
     steps.append({"id": DELIVER, "type": "notify", "name": DELIVER_NAME, "recipients": config.output.recipients,

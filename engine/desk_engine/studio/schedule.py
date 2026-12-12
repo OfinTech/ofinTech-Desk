@@ -81,6 +81,10 @@ BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDEC
 AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE = (
     "agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable")
 VOID = (AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE)
+# Why a run of a team ended, or a step's own run with it (desk_engine.studio.teams).
+TEAM_ENDED, TEAM_STEP_FAILED, TEAM_LIMIT_CALLS, TEAM_LIMIT_BUDGET, TEAM_LIMIT_TIME, TEAM_PATH = (
+    "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget", "team_limit_time", "team_path")
+TEAM = (TEAM_ENDED, TEAM_STEP_FAILED, TEAM_LIMIT_CALLS, TEAM_LIMIT_BUDGET, TEAM_LIMIT_TIME, TEAM_PATH)
 WORDS = {
     BUSY: "The agent's last run was still under way when this one was due, so it did not start.",
     OWNER: "The agent's owner can no longer act in this workspace, so its run stopped.",
@@ -105,6 +109,13 @@ WORDS = {
                      "longer stands and the run was ended. Nothing was sent.",
     UNVERIFIABLE: "What this approval was asked for can no longer be checked, so it was closed and the run was ended. "
                   "Nothing was sent.",
+    TEAM_ENDED: "The team's run this step was part of ended, so it stopped.",
+    TEAM_STEP_FAILED: "A step of the team's plan did not finish, so the run ended there.",
+    TEAM_LIMIT_CALLS: "The run reached the number of calls its plan allows, so it was stopped.",
+    TEAM_LIMIT_BUDGET: "The run reached the tokens its plan allows, so it was stopped.",
+    TEAM_LIMIT_TIME: "The run reached the time its plan allows, so it was stopped.",
+    TEAM_PATH: "An agent of the plan is gone or is no longer the team's owner's own, so the run stopped before that "
+               "step. Nothing was handed on.",
 }
 REASONS = tuple(WORDS)
 TEST_DEADLINE = "This test had not finished an hour after it started, so it was ended."
@@ -261,7 +272,9 @@ def admit(engine: Engine, values: dict[str, Any], *, waiting: str | None = None,
                     raise Conflict("This agent is already running. Wait for that run to end, or stop it.",
                                    code="agent_running")
                 for r in rows:
-                    if r["id"] != waiting:
+                    # a try that waits for its time gives way to a newer run of the agent's own work; a step of a
+                    # team's plan is other work, and the try is left to its time
+                    if r["id"] != waiting and not values.get("team_run_id"):
                         c.execute("UPDATE workflow_runs SET status = ?, reason = ?, error = ?, finished_at = ? WHERE "
                                   "id = ? AND status = ?", (SKIPPED, SUPERSEDED, WORDS[SUPERSEDED],
                                                            values["started_at"], r["id"], SCHEDULED))
@@ -412,7 +425,10 @@ def due(engine: Engine, workspace: dict[str, Any], wf: dict[str, Any], ts: float
     for other in engine.db.all(
             f"SELECT * FROM workflow_runs INDEXED BY ix_runs_open WHERE finished_at IS NULL AND status IN ({marks}) "  # noqa: S608
             "AND agent_id = ? AND workspace_id = ? AND mode = ?", (*UNDER_WAY, agent_id, ws_id, REAL)):
-        if not waits_for_a_person(engine, other) or not halt(engine, other, "stopped", UNDECIDED, WORDS[UNDECIDED]):
+        # a run that only waits for a person gives way to the time that has come. A step of a team's plan does
+        # not: it is part of another run, which is not ended for this agent's own timetable
+        if other.get("team_run_id") or not waits_for_a_person(engine, other) or \
+                not halt(engine, other, "stopped", UNDECIDED, WORDS[UNDECIDED]):
             return passed_over(BUSY)
         engine.notify(ws_id, agent["owner_id"], "workflow", f"Agent '{wf['name']}': nobody decided on its last run "
                                                             "before the next one was due, so that run was ended.",

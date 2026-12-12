@@ -40,6 +40,7 @@ from ..workflows.engine import audience
 from . import abilities, figures, schedule
 from .compile import DELIVER, WORK
 from .scope import REAL
+from .teams import of_a_team
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -55,7 +56,7 @@ PAGE, PAGE_MAX = 30, 100
 # What an ability that waits for approval does when it is approved, as a code the interface has words for
 # (ui/src/lib/studio.ts; tests/test_agent_studio_interface.py keeps the two the same). An ability that is not named
 # here is described as "carries out this action", never left without words.
-DELIVERS, ACTS = "delivers", "acts"
+DELIVERS, ACTS, CONTINUES = "delivers", "acts", "continues"
 CONSEQUENCES = {
     "gmail_send": "sends_email",
     "gmail_create_draft": "prepares_draft",
@@ -66,11 +67,13 @@ CONSEQUENCES = {
     "drive_import_spreadsheet": "adds_dataset",
     "gmail_import_attachment": "adds_dataset",
 }
-CONSEQUENCE_CODES = tuple(sorted({*CONSEQUENCES.values(), DELIVERS, ACTS}))
+CONSEQUENCE_CODES = tuple(sorted({*CONSEQUENCES.values(), DELIVERS, ACTS, CONTINUES}))
 
 # Why an approval could not be decided as asked, as the code of the refusal.
 NOT_YOURS = "approval_not_yours"
 ROUNDS = "approval_rounds"
+# changes were asked of a team's report, which is the work of several agents: there is no one of them to do it again
+NO_CHANGES = "approval_no_changes"
 
 SUMMARY_HIDDEN = "An agent asked for this. Its owner and the workspace's admins read and decide it."
 
@@ -116,6 +119,8 @@ def reach(engine: Engine, run: dict[str, Any], kind: str, tool: str, arguments: 
     engine would find them now. For an e-mail: the addresses written in it. For a message to a colleague: the
     member the name stands for now. Everything else reaches nobody."""
     ws_id = run["workspace_id"]
+    if kind == REVIEW and checkpoint(arguments):
+        return []               # a reading in the middle of a team's plan: approving lets the plan go on
     if kind == REVIEW:
         step = _delivery(engine, run)
         if step is None:
@@ -142,6 +147,12 @@ def reach(engine: Engine, run: dict[str, Any], kind: str, tool: str, arguments: 
 
 def _reach_digest(people: list[dict[str, Any]]) -> str:
     return _digest([[p.get("id") or p.get("address"), p.get("email"), p.get("as"), sorted(p.get("how") or [])] for p in people])
+
+
+def checkpoint(arguments: Any) -> str | None:
+    """The step of a team's plan an approval is the reading of, or None for any other approval."""
+    name = arguments.get("checkpoint") if isinstance(arguments, dict) else None
+    return name if isinstance(name, str) and name else None
 
 
 def _content_digest(run: dict[str, Any], kind: str, tool: str, arguments: Any) -> str:
@@ -429,6 +440,9 @@ async def ask_changes(engine: Engine, workspace: dict[str, Any], approval_id: st
     the result is read again, or it proposes the action again. Three times at most in a run."""
     ws_id = workspace["id"]
     appr, run, agent = _an_agents(engine, ws_id, approval_id, user_id, role)
+    if of_a_team(run):
+        raise Conflict("Changes cannot be asked of a team's report: it is the work of several agents. Reject it, or "
+                       "approve it; to have one agent do its part differently, change that agent.", code=NO_CHANGES)
     if appr["status"] == "pending" and rounds(engine, run["id"]) >= MAX_ROUNDS:
         raise Conflict(f"Changes were asked for {MAX_ROUNDS} times in this run already. Approve it, reject it, or run "
                        "the agent again.", code=ROUNDS)
@@ -527,6 +541,8 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
     reads = oversees(agent, user_id, role)
     owner = engine.db.one("SELECT id, name FROM users WHERE id = ?", (agent["owner_id"],)) if agent else None
     asked_rounds = rounds(engine, run["id"])
+    part = checkpoint(loads(appr["arguments"], {}))       # a reading in the middle of a team's plan, by its step
+    team = of_a_team(run)
     out: dict[str, Any] = {
         "id": appr["id"], "status": appr["status"], "kind": kind, "created_at": appr["created_at"],
         "expires_at": appr["expires_at"], "expired": expired, "decided_at": appr.get("decided_at"),
@@ -535,14 +551,15 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "run_id": run["id"],
         "action": {"name": None if kind == REVIEW else appr["tool"],
                    "title": None if kind == REVIEW else abilities.title(appr["tool"], lang),
-                   "does": DELIVERS if kind == REVIEW else CONSEQUENCES.get(appr["tool"], ACTS)},
+                   "does": CONTINUES if part else DELIVERS if kind == REVIEW else CONSEQUENCES.get(appr["tool"], ACTS)},
         # approving something that leaves the Desk asks for a recent sign-in, as it does for any approval
         "needs": {"who": "owner_or_admin", "fresh": appr["tool"] not in INTERNAL_TOOLS},
         "round": asked_rounds, "rounds": MAX_ROUNDS, "void": (bound or {}).get("void"),
         "sent_back": appr["status"] == "rejected" and changes_words(appr) is not None,     # rejected by asking for changes
         "run": {"status": run["status"], "reason": run.get("reason")},
         "can": {"read": reads, "decide": reads and pending and not expired,
-                "changes": reads and pending and not expired and asked_rounds < MAX_ROUNDS, "comment": reads},
+                # a team's report is the work of several agents: there is no one of them to send it back to
+                "changes": reads and pending and not expired and asked_rounds < MAX_ROUNDS and not team, "comment": reads},
         "hidden": not reads,
     }
     if not reads:
@@ -567,12 +584,18 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "decided_by": appr.get("decided_by_name"),
         # why this result is read first although its agent delivers without a reading (desk_engine.studio.figures)
         "held": (context or {}).get("held") if kind == REVIEW else None,
+        # a team's report, and for a reading in the middle of its plan the step of the plan it is
+        "team": team, "checkpoint": part,
     }
     if kind == REVIEW and pending:
         # what the check of the result's figures found, said where the result is read and before anybody decides:
         # the ones found in nothing the agent read, or None when no check is kept with the result
         out["figures"] = figures.of_run(engine, run)
-    if whole:
+    if whole and team:
+        # a team calls nothing itself: what its report rests on is what its steps called, each under its step
+        out["evidence"] = {"calls": engine.studio.teams.calls_seen(run, lang, until=appr["created_at"], checkpoint=part),
+                           "figures": figures.of_run(engine, run) if pending else None}
+    elif whole:
         seen = activity.of_run(engine, run, lang, until=appr["created_at"])
         out["evidence"] = {"calls": seen["calls"], "figures": seen["figures"] if kind == REVIEW else None}
     return out

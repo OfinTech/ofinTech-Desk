@@ -10,8 +10,9 @@ import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
   KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresWords, listed,
   missedWords, problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
-  type Ability, type AgentConfig, type AgentState, type CallSeen, type Figures, type Problem, type Section,
+  type Ability, type AgentConfig, type AgentState, type AgentSummary, type CallSeen, type Figures, type Problem, type Section,
 } from "../../lib/studio";
+import { PlanFacts } from "./Plan";
 
 /** What the Desk's check of a result's figures found, in one line. The Desk writes it, never a model: a figure it
  *  did not find in what the agent read is named, and a result with no check kept beside it says so. */
@@ -25,6 +26,13 @@ export function FiguresLine({ found, style }: { found: Figures | null | undefine
 export function useCatalog(): { data: Ability[] | undefined; error: string | null; loading: boolean; reload: () => void } {
   const { ws } = useApp();
   return useLoad(() => get<Ability[]>(wsPath(ws, `/agent-abilities?lang=${lang()}`)), [ws.id]);
+}
+
+/** The agents of the workspace, as its list gives them: a team's plan names some of them. Asked for only where a
+ *  team is on the page (`wanted`). */
+export function useAgents(wanted: boolean): { data: AgentSummary[] | undefined; error: string | null; loading: boolean; reload: () => void } {
+  const { ws } = useApp();
+  return useLoad<AgentSummary[]>(() => (wanted ? get<AgentSummary[]>(wsPath(ws, "/agents")) : Promise.resolve([])), [ws.id, wanted]);
 }
 
 /** A refusal in the reader's language where the Studio knows its code; the engine's own message otherwise. */
@@ -78,7 +86,7 @@ export function CallsSeen({ items }: { items: CallSeen[] }): ReactNode {
     <ol className="studio-calls">
       {items.map((c, i) => (
         <li key={i}>
-          <div className="spread"><span className="small"><bdi>{c.title}</bdi></span>
+          <div className="spread"><span className="small">{c.step && <span className="muted"><bdi>{c.step}</bdi>{" · "}</span>}<bdi>{c.title}</bdi></span>
             <span className="xs muted">{callSeenWords(c.status, tr)}{typeof c.ms === "number" && c.status === "ok" ? ` · ${Math.round(c.ms)} ms` : ""}</span></div>
           {c.what ? <div className="xs muted" dir="auto">{c.what}</div>
             : Object.keys(c.arguments).length > 0 && <div className="xs muted" dir="auto">
@@ -104,42 +112,47 @@ export function RunTag({ status }: { status: string }): ReactNode {
   return <StatusTag status={status} />;
 }
 
-/** What stands between an agent and being switched on. */
-export function Problems({ items, abilities }: { items: Problem[]; abilities: Ability[] }): ReactNode {
+/** What stands between an agent and being switched on. A problem of a team's plan is about one of its steps:
+ *  `steps` gives the name each step goes by. */
+export function Problems({ items, abilities, steps }: { items: Problem[]; abilities: Ability[]; steps?: Map<string, string> }): ReactNode {
   if (!items.length) return null;
   const titles = new Map(abilities.map((a) => [a.id, a.title]));
   return (
     <div className="notice warn" role="note">
       <strong>{tr("To finish:")}</strong>
       <ul className="to-finish">
-        {items.map((p, i) => <li key={`${p.code}-${p.name || i}`}>{problemWords(p, p.name ? titles.get(p.name) : undefined, tr)}</li>)}
+        {items.map((p, i) => <li key={`${p.code}-${p.name || i}`}>
+          {problemWords(p, p.name ? (p.field === "team" ? steps?.get(p.name) : titles.get(p.name)) : undefined, tr)}</li>)}
       </ul>
     </div>
   );
 }
 
 /** An agent in plain words: what it is responsible for, how it works, what it may read and do, when it runs and
- *  who hears the result. `mine` is whether the reader is its owner; `nextRun` is given only for an agent that is on. */
-export function Facts({ config, abilities, mine, nextRun }: { config: AgentConfig; abilities: Ability[]; mine: boolean;
-  nextRun?: number | null }): ReactNode {
+ *  who hears the result. A team: its plan, step by step, and the same last three. `mine` is whether the reader is its
+ *  owner; `nextRun` is given only for one that is on; `agents` are the workspace's, for the names in a plan. */
+export function Facts({ config, abilities, mine, nextRun, agents = [] }: { config: AgentConfig; abilities: Ability[]; mine: boolean;
+  nextRun?: number | null; agents?: AgentSummary[] }): ReactNode {
   const { ws } = useApp();
   const { found, gone } = chosen(config.abilities, abilities);
   const reviewed = reviewedFirst(config);
   const zone = zoneOf(config.schedule, ws.timezone);
+  const team = config.team;
   return (
     <dl className="facts">
-      <div>
+      {team && <PlanFacts plan={team} agents={agents} />}
+      {!team && <div>
         <dt>{tr("Responsible for")}</dt>
         <dd>{config.responsibilities.length ? <ol>{config.responsibilities.map((r, i) => <li key={i}><bdi>{r}</bdi></li>)}</ol>
           : <span className="muted">{tr("Nothing written yet.")}</span>}</dd>
-      </div>
-      {config.instructions && (
+      </div>}
+      {!team && config.instructions && (
         <div>
           <dt>{tr("How it works")}</dt>
           <dd dir="auto" style={{ whiteSpace: "pre-wrap" }}>{config.instructions}</dd>
         </div>
       )}
-      <div>
+      {!team && <div>
         <dt>{tr("May read and do")}</dt>
         <dd>
           {!config.abilities.length && <span className="muted">{tr("Nothing chosen yet, so it can do nothing.")}</span>}
@@ -161,8 +174,8 @@ export function Facts({ config, abilities, mine, nextRun }: { config: AgentConfi
             </div>
           )}
         </dd>
-      </div>
-      {config.knowledge.length > 0 && (
+      </div>}
+      {!team && config.knowledge.length > 0 && (
         <div>
           <dt>{tr("Skills it follows")}</dt>
           <dd><ul>{config.knowledge.map((k) => <li key={k}><a href={`#/skills/${k}`}>{k}</a></li>)}</ul></dd>

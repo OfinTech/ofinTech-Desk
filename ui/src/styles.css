@@ -911,6 +911,18 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */
 .studio-notice { flex-wrap: wrap; }
+/* a team's plan: the list it is written in, the plan in words, and how the plan of a run stands */
+.plan-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.plan-step { display: grid; gap: var(--s3); padding: var(--s3); border: 1px solid var(--rule); border-radius: var(--radius);
+  border-inline-start: 3px solid var(--blue); background: var(--panel); min-width: 0; }
+.plan-step > p { margin: 0; }
+.plan-step .select, .plan-step .input { width: 100%; }
+.plan-limits { margin-block-start: var(--s3); padding-block-start: var(--s3); border-top: 1px solid var(--rule); }
+.plan-read { margin: 0; padding-inline-start: 20px; display: grid; gap: var(--s2); }
+.plan-run { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.plan-run > li { padding: 6px 0; border-top: 1px solid var(--rule); }
+.plan-run > li:first-child { border-top: 0; padding-top: 0; }
+.plan-run .spread { align-items: baseline; gap: var(--s3); }
 .studio-notice > .row { flex-wrap: wrap; }
 @media (max-width: 900px) {
   .studio .page-head { flex-wrap: wrap; align-items: flex-start; }

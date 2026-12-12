@@ -2,7 +2,7 @@
 
 **What this file is.** What an agent is in the database, what its configuration may hold, what happens to a version,
 and who may do what to an agent. It describes the code as it stands (`engine/desk_engine/studio/`,
-`engine/desk_engine/routes/studio.py`, migrations 27 to 30). The routes are listed in `09-api-reference.md`, how an
+`engine/desk_engine/routes/studio.py`, migrations 27 to 31). The routes are listed in `09-api-reference.md`, how an
 agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
 **What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
@@ -65,14 +65,16 @@ What the document cannot hold, because there is no field for it:
   e-mail address, no URL and no webhook in a configuration (`test_the_result_goes_to_members_only`).
 - **A way to remove an approval.** `review` can only add a check by a person. The approval that every tool with the
   effect `write` waits for is the registry's, not the configuration's, and cannot be switched off from it.
-- **An identifier of a workspace, a person or another agent.**
+- **An identifier of a workspace or a person.** An agent's configuration names no other agent. A team's plan names
+  agents of its own workspace by id, and only its owner's own are accepted when it is switched on (below, "A team's
+  plan").
 - **Code, a query or a condition written as text.** An ability is a name that must match `^[a-z][a-z0-9_]{1,63}$`
   and must be a tool of the registry.
 
-Two things the plan lists are deliberately **not** in schema 1, because nothing would enforce them yet and a field
-that is stored and not enforced is a false statement: a narrower scope of data than the abilities themselves give,
-and limits (steps, tool calls, time, cost). What an agent could read is what its abilities read, as its owner. They
-are added with the steps that enforce them (S2, S7 and T1), under a new `schema_version` if the shape changes.
+One thing the plan lists is deliberately **not** in schema 1, because nothing would enforce it yet and a field that
+is stored and not enforced is a false statement: a narrower scope of data than the abilities themselves give. What
+an agent could read is what its abilities read, as its owner. Limits on calls, tokens and time are in the document
+where they are enforced, which is a team's plan (below); an agent's own document has none.
 
 ### What is done to a person's words
 
@@ -104,6 +106,57 @@ left out are `list_capabilities`, `more_tools`, `load_skill`, `read_skill_file`,
 list and refuses each of them. That leaves 58 of the registry's 67 tools, counted from the registry in a local run
 on 11 December 2026. A tool of an outside server is never one of them. The catalog that names each ability in plain
 words is described in `05-permissions-and-governance.md`.
+
+## A team's plan
+
+A team is a record like any other of these, with the same states, versions, owner, timetable, recipients and
+reading before delivery. What makes it a team is one more part of its configuration, `team`, and the rule that a
+document which has it has no work of its own: no responsibilities, no instructions, no abilities and no skills
+(`422` otherwise). An agent's document has no `team` at all, so it is what it was before there were teams. How a
+plan is carried out is in `08-workflow-engine.md`, "A team"; the tests named here are in
+`engine/tests/test_agent_studio_teams.py`.
+
+| Field | What it may be | When left out |
+|---|---|---|
+| `team.steps` | 1 to 12 steps, each with an `id` of its own | required |
+| `…id` | A lower-case word of up to 32 characters (`^[a-z][a-z0-9_]{0,31}$`) | required |
+| `…kind` | `agent`: an agent does the step. `review`: a person reads what has been produced so far before the plan goes on | `agent` |
+| `…agent_id` | For `agent`: the id of an agent of the same workspace. For `review`: nothing | required for `agent` |
+| `…title` | One line of up to 80 characters, held to the rules for a person's words below: the heading of the step's result in the report | the agent's name |
+| `…needs` | Up to 6 ids of steps that must have ended first. A step an agent does is handed what they produced | nothing: it starts with the run |
+| `…when` | `{"step": id, "is": outcome}`: the step runs only if this holds of that step. `is` is `done`, `failed`, `exceptions`, `no_exceptions` or `figures_not_traced` | it always runs |
+| `…on_error` | `stop` or `continue`: what the plan does when the step does not finish | `stop` |
+| `…retries` | 0, 1 or 2: how many more times a step that failed for a reason that may pass is made | 0 |
+| `team.limits.calls` | 1 to 400 calls of abilities in one run, over every step | 120 |
+| `team.limits.tokens` | 10,000 to 5,000,000 tokens of the model in one run | 1,500,000 |
+| `team.limits.minutes` | 5 to 1,440 minutes from the start of the plan | 240 |
+
+A plan holds no words for a model, no ability and no address. What a step does is its agent's own configuration,
+and a condition is one of five names for something the engine itself recorded
+(`test_what_else_makes_a_plan_unfit`, `test_a_plan_has_a_size`,
+`test_a_steps_heading_is_a_persons_words_like_any_other`, `test_a_team_has_a_plan_and_nothing_else_to_do`).
+
+What stands between a team and being switched on, beside `owner_cannot_act` and `unreadable`. Each item names the
+step it is about:
+
+| Code | Meaning |
+|---|---|
+| `team_no_agent_step` | No step that an agent does |
+| `team_unknown_step` | A step waits for, or has a condition about, a step that is not in the plan, or itself |
+| `team_reading_needs_nothing` | A reading that waits for nothing has nothing to read |
+| `team_too_many_agents` | More than 8 different agents |
+| `team_cycle` | Steps wait for each other in a circle |
+| `team_too_deep` | A chain of more than 6 steps that each wait for the one before |
+| `team_condition_not_before` | A condition about a step that does not end before the one it belongs to |
+| `team_unreachable` | Two conditions on the way to a step cannot both hold, so no run could come to it |
+| `team_agent_missing` | The agent of a step is no longer in the workspace |
+| `team_agent_is_a_team` | The agent of a step is itself a team |
+| `team_agent_not_yours` | The agent of a step belongs to somebody other than the team's owner |
+| `team_agent_not_active` | The agent of a step is not switched on |
+
+The first eight are about the plan alone. The last four are read from the workspace as it is, and are asked again
+when a run starts (`team_not_ready`) and before every step. A team compiles to `work`, a step of the type `team`
+that holds the plan as it was saved, then `review` and `deliver` as for an agent.
 
 ## A draft proposed from a sentence
 
@@ -259,6 +312,7 @@ it (`WorkflowDef` and its `problems`). `GET …/agents/{id}/compiled` returns it
 | `review.before_delivery` is true | `review`, an approval step that shows the result of `work` |
 | `output` | `deliver`, a notify step to `recipients` over `channels` with the result of `work` |
 | `schedule` | The trigger: manual, or the cron expression with its time zone. `missed` is not part of what the engine is handed: the Studio reads it from the version when a time of the timetable comes |
+| `team`, in place of the first row | `work`, a step of the type `team` that holds the plan. No text is written for a model: each step's text is its own agent's, compiled from that agent's version when the step starts |
 
 The text of `work` is what its owner would otherwise have typed to the assistant. It is a person's message, not a
 system instruction, so it carries no more authority than its owner has. With every field at its limit it must stay
@@ -290,7 +344,9 @@ role or ownership is an `access.denied` entry, written by the router as for ever
 
 - No screen. Messages are in English; each carries a code for the interface to translate from. The names and the
   messages of the steps a version compiles to are English too.
-- No scope of data narrower than the abilities, and no limits, as said above.
+- No scope of data narrower than the abilities, and no limits on an agent that runs alone, as said above.
+- A team's plan is written as a list of steps. A step is one agent or one reading; a plan cannot ask a question of
+  the books, and a team is not a step of a team.
 - The words of the `work` step have not been tried against a real model: the tests drive it with a scripted one.
 - An agent cannot be given to another owner.
 - The detector for secrets refuses some harmless sentences (above).

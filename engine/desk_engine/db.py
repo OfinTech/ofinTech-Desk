@@ -1009,6 +1009,15 @@ MIGRATIONS: list[str] = [
     CREATE INDEX ix_approval_notes ON approval_notes(approval_id, created_at);
     CREATE INDEX ix_approvals_pending ON approvals(created_at) WHERE status = 'pending';
     """,
+    # 31 — Agent Studio, a team's run (docs/agent-studio/08-workflow-engine.md). A team is an agent whose
+    #      configuration is a plan; its run is one row, and each step of the plan is an ordinary run of the agent
+    #      that step names, which says here whose run it is a step of and which step. Nothing else is kept: the
+    #      limits of a plan are counted from these rows, and a run that ends takes its steps with it.
+    """
+    ALTER TABLE workflow_runs ADD COLUMN team_run_id TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN team_step TEXT;
+    CREATE INDEX ix_runs_team ON workflow_runs(team_run_id) WHERE team_run_id IS NOT NULL;
+    """,
 ]
 
 

@@ -37,6 +37,12 @@ INSTRUCTIONS_CHARS = 3000
 MAX_RESPONSIBILITIES = 12
 MAX_ABILITIES = 40
 MAX_KNOWLEDGE = 8
+# A team's plan (the ``team`` part of a configuration). What a plan may hold at all; what makes one unfit to be
+# switched on (a cycle, a path that is not allowed) is asked in ``desk_engine.studio.teams``.
+MAX_TEAM_STEPS = 12
+MAX_NEEDS = 6
+TITLE_CHARS = 80
+MAX_RETRIES = 2
 
 CHANNELS = ("in_app", "email", "telegram", "whatsapp")
 
@@ -151,6 +157,75 @@ class Review(_Strict):
     before_delivery: bool | None = None
 
 
+StepId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+
+
+class When(_Strict):
+    """When a step of a plan runs, beyond the steps it needs having ended: by what the engine itself knows of one of
+    them. Never by anything a model wrote, so that neither a model nor a text in the books decides where a plan
+    goes: ``done`` and ``failed`` are how that step ended, ``exceptions`` is that one of its calls failed or was
+    refused, ``figures_not_traced`` is that the check of its result found a figure in nothing it read."""
+    step: StepId
+    outcome: Literal["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"] = Field(alias="is")
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class TeamStep(_Strict):
+    """One step of a team's plan: an agent that does its work, or a person who reads what has been produced so far
+    before the plan goes on. ``needs`` are the steps that must have ended first; an agent is handed what they
+    produced. ``on_error`` is what the plan does when this step does not finish: stop there, or go on without it.
+    ``retries`` is how many more times a step that failed for a reason that may pass is made, and never when it
+    had already done something a second try would do again."""
+    id: StepId
+    kind: Literal["agent", "review"] = "agent"
+    agent_id: Annotated[str, Field(pattern=r"^ag_[0-9a-f]{20}$")] | None = None
+    title: str = Field(default="", max_length=TITLE_CHARS)
+    needs: list[StepId] = Field(default_factory=list, max_length=MAX_NEEDS)
+    when: When | None = None
+    on_error: Literal["stop", "continue"] = "stop"
+    retries: int = Field(default=0, ge=0, le=MAX_RETRIES)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _one_line(cls, value: Any) -> Any:
+        return words(value)
+
+    @field_validator("needs")
+    @classmethod
+    def _once_each(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def _an_agent_or_a_reading(self) -> TeamStep:
+        if self.kind == "agent" and self.agent_id is None:
+            raise ValueError("a step of this kind names the agent that does it")
+        if self.kind == "review" and self.agent_id is not None:
+            raise ValueError("a reading by a person names no agent")
+        return self
+
+
+class TeamLimits(_Strict):
+    """What one run of the plan may use in all, over every step: calls of abilities, tokens of the model, and
+    minutes. A run that reaches one of them is stopped."""
+    calls: int = Field(default=120, ge=1, le=400)
+    tokens: int = Field(default=1_500_000, ge=10_000, le=5_000_000)
+    minutes: int = Field(default=240, ge=5, le=1440)
+
+
+class TeamPlan(_Strict):
+    steps: list[TeamStep] = Field(min_length=1, max_length=MAX_TEAM_STEPS)
+    limits: TeamLimits = Field(default_factory=TeamLimits)
+
+    @field_validator("steps")
+    @classmethod
+    def _each_named_once(cls, value: list[TeamStep]) -> list[TeamStep]:
+        ids = [step.id for step in value]
+        if len(set(ids)) != len(ids):
+            raise ValueError("two steps of a plan cannot have the same id")
+        return value
+
+
 class AgentConfig(_Strict):
     schema_version: Literal[1] = SCHEMA_VERSION
     name: str = Field(min_length=1, max_length=NAME_CHARS)
@@ -165,6 +240,9 @@ class AgentConfig(_Strict):
     schedule: Schedule = Field(default_factory=Manual)
     output: Output = Field(default_factory=Output)
     review: Review = Field(default_factory=Review)
+    # A team: a plan of steps, each done by an agent of its own. A team does no work itself, so it has no
+    # responsibilities, instructions, abilities or knowledge; each of its agents has its own.
+    team: TeamPlan | None = None
 
     @field_validator("name", "description", mode="before")
     @classmethod
@@ -195,6 +273,17 @@ class AgentConfig(_Strict):
             self.review.before_delivery = self.output.recipients != "me"
         return self
 
+    @model_validator(mode="after")
+    def _a_team_does_no_work_of_its_own(self) -> AgentConfig:
+        if self.team is not None and (self.responsibilities or self.instructions or self.abilities or self.knowledge):
+            raise ValueError("a team has a plan and nothing else to do: its responsibilities, instructions, abilities "
+                             "and knowledge are those of its agents")
+        return self
+
     def stored(self) -> dict[str, Any]:
-        """The document as it is kept and returned: every field present, in the order of the schema."""
-        return self.model_dump(mode="json")
+        """The document as it is kept and returned: every field present, in the order of the schema. ``team`` is
+        there only for a team, so that an agent's document is what it was before there were teams."""
+        document = self.model_dump(mode="json", by_alias=True)
+        if document.get("team") is None:
+            document.pop("team", None)
+        return document

@@ -1,7 +1,7 @@
 # Agent Studio: running it
 
 **What this file is.** What somebody who runs a Desk (the desktop app, or a Team Server) needs to know about
-Agent Studio, as the code stands after step S7. It says what the code does. The general guide is
+Agent Studio, as the code stands after step T1. It says what the code does. The general guide is
 `docs/DEPLOYMENT.md`; this file only adds what the Studio adds.
 
 ## Nothing to install and nothing to set
@@ -11,7 +11,7 @@ agent runs through the workflow engine, in the engine's own process.
 
 ## The database
 
-Four migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
+Five migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
 
 | Migration | What it adds |
 |---|---|
@@ -19,6 +19,7 @@ Four migrations, applied by themselves when the engine starts, like every other 
 | 28 | An agent's own row in `workflows`; on `workflow_runs` the agent, the version, `mode` and the run's own copy of its steps; `agent_ability_settings` |
 | 29 | On `workflow_runs`: `slot`, `attempt`, `retry_of`, `start_after`, `deadline_at`, `reason`; a unique index on the agent, the slot and the try; an index over the runs that have not ended |
 | 30 | `agent_approvals` (what an agent's approval was asked for) and `approval_notes` (what people wrote on one); on `approvals`, an index over those that wait. No column of `approvals` is added or changed |
+| 31 | On `workflow_runs`: `team_run_id` and `team_step`, which a run that is a step of a team's plan carries, and an index over the first. A team itself adds no table: it is a row of `agents` whose configuration holds a plan |
 
 The security pass at the end of phase 1 (S9) added none. The reading a run is given because of its figures is
 written into the run's own copy of its steps, a column that migration 28 added.
@@ -32,12 +33,15 @@ of data is not (below).
 
 ## The scheduler
 
-The engine has one background loop. Every fifteen seconds it reads the timetables, and for agents it does three
-things in this order (`engine/desk_engine/studio/schedule.py`):
+The engine has one background loop. Every fifteen seconds it reads the timetables, and for agents it does four
+things in this order (`engine/desk_engine/studio/schedule.py`, and `teams.py` for the last):
 
 1. ends the runs that have run out of time (a day for a run, an hour for a test);
 2. for each agent whose time has come, starts its run or writes down why it did not start;
-3. starts the tries whose time has come.
+3. starts the tries whose time has come;
+4. looks at every team's run that waits on its plan: starts a step whose agent was busy or whose next try has come,
+   and ends a run that has reached a limit of its plan or whose team may no longer run; then stops any step that
+   is still under way although its team's run has ended.
 
 What follows from that for whoever runs the Desk:
 
@@ -51,9 +55,12 @@ What follows from that for whoever runs the Desk:
   refuses a second row for it; nothing else about two processes is supported.
 - **The health check's `scheduler` line** (`docs/DEPLOYMENT.md`) covers this loop: a loop that has not come round
   for sixty seconds makes the engine unready.
-- **Failures are counted.** `desk_background_failures_total` has two more kinds: `agent_schedule`, when starting
-  an agent's run failed in a way the code did not expect (the timetable is moved on and the error is logged), and
-  `agent_retry`, the same for a try.
+- **Failures are counted.** `desk_background_failures_total` has three more kinds: `agent_schedule`, when starting
+  an agent's run failed in a way the code did not expect (the timetable is moved on and the error is logged),
+  `agent_retry`, the same for a try, and `agent_team`, when looking at a team's plan failed that way (the run is
+  ended as failed, so that it does not wait for ever).
+- **A team's steps are ordinary runs.** A team's run with three steps under way is four rows of `workflow_runs`
+  and three turns of the assistant at once. Nothing else is started for it.
 
 ## The clock
 
@@ -72,6 +79,9 @@ Changing a workspace's time zone moves the next run of every timetable that foll
 | A run waiting for a person's decision | Still waiting; the decision finds it |
 | A run whose assistant was working | Ends as failed with "Interrupted by a restart."; for an agent on a timetable that is tried again, five minutes later, unless it had already done something a second try would do again |
 | A try waiting for its time | Still waiting: it is a row of the database |
+| A team's run that waits on its plan | Looked at again when the scheduler first comes round. How each step stands is read from that step's own run, so a step that had started is not started again |
+| A team's run that had just ended, with a step not yet stopped | The step is stopped when the scheduler first comes round |
+| A step of a team's plan whose assistant was working | Ends as failed like any such run. The plan makes it again if it allows the step another try and the step had done nothing a second try would do again; otherwise it does what it says for a step that does not finish |
 | A test | Ended, and says that the Desk restarted; its copy of data is deleted |
 
 Nothing an agent's run needs is kept in memory only, except the copy a test reads.
@@ -103,6 +113,9 @@ These are constants of the code. There is no setting for any of them.
 | A test is ended after | 1 hour | `schedule.TEST_SECONDS` |
 | "Late" begins at | 5 minutes | `schedule.LATE` |
 | Tries of one time | 3, after 5 and then 30 minutes | `schedule.MAX_ATTEMPTS`, `RETRY_AFTER` |
+| Steps in a team's plan; steps one step waits for; tries of a step | 12; 6; the first and 2 more | `config.MAX_TEAM_STEPS`, `MAX_NEEDS`, `MAX_RETRIES` |
+| Different agents in a plan; the longest chain of steps | 8; 6 | `teams.MAX_AGENTS`, `MAX_DEPTH` |
+| Steps of one team's run under way at once | 3 | `teams.SIDE_BY_SIDE` |
 | Tests kept for an agent | 20 | `service.TESTS_KEPT` |
 | Tests under way on a Desk | 4 | `service.TESTS_AT_ONCE` |
 | Rows a test may copy | 2,000,000 | `sandbox.ROWS_MAX` |
@@ -111,6 +124,8 @@ These are constants of the code. There is no setting for any of them.
 
 - No stop for a whole workspace or a whole server that the operator holds. An admin pauses or archives an agent,
   and the owner or an admin stops a run.
-- No limit on how many agents a workspace has, on how many agents run at the same moment, or on how often a
-  timetable may run (a cron expression may name every minute).
+- No limit on how many agents a workspace has, on how many agents of different owners or teams run at the same
+  moment, or on how often a timetable may run (a cron expression may name every minute). What one run of a team may
+  use is set in its plan, inside bounds that are constants too (`07-agent-configuration-schema.md`): at most 400
+  calls of abilities, 5,000,000 tokens of the model and 1,440 minutes.
 - No pausing of an agent whose runs keep failing.

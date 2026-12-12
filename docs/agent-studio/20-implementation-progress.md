@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S9 are done, which is phase 1, and T1, the first step of phase 2. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
@@ -25,7 +25,11 @@ asked for, can be sent back for changes or commented on, and what an agent did i
 went through the plan's list of security tests line by line, wrote a test for each line phase 1 can carry that had
 none, and closed what that found: a result with a figure found in nothing the agent read is read by a person
 before it reaches anybody but its owner and its readers are told which figures; a run does not start while what
-its abilities work on is gone; and who is given what of a run was narrowed. Phase 2 (teams) is not started.
+its abilities work on is gone; and who is given what of a run was narrowed. T1 added teams: a record like an agent
+whose configuration is a plan, carried out as one run whose steps are ordinary runs of its owner's own agents, each
+with its own agent's abilities and approvals, under limits the plan sets and with one report put together by code.
+The rest of phase 2 (the flow editor, turning saved things into an agent, a policy into rules, memory, performance)
+is not started.
 
 ## The steps
 
@@ -50,7 +54,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 
 | Step | Delivers | Status | Files | Tests | Threats it closes | Result, risks and limits |
 |---|---|---|---|---|---|---|
-| T1 | Teams: several agents in one run, each under its own abilities and its own owner; limits; cycle detection | Not started | | A team cannot make an unauthorised path; an endless plan cannot exhaust the system | 13, 15, 34 | |
+| T1 | Teams: a plan of steps, each done by one of its owner's own agents or read by a person, carried out as one run whose steps are runs of those agents; what a step waits for, conditions on what the engine recorded of a step, what happens when a step does not finish, tries; limits on calls, tokens and minutes; one report put together by code | Implemented | `engine/desk_engine/studio/teams.py` (new), `config.py`, `compile.py`, `scope.py`, `schedule.py`, `service.py`, `review.py`, `activity.py`, `figures.py`; `workflows/engine.py`, `agent/harness.py`, `db.py` (migration 31); `ui/src/pages/studio/Plan.tsx` (new), `Builder.tsx`, `Agent.tsx`, `List.tsx`, `Approvals.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`; `e2e/agent_studio.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_teams.py` (39): the plan as a plan (6); no unauthorised path (11); no endless plan (14); carrying out (8). One more in `test_agent_studio_interface.py`: every code a plan and a run of it say has words in four languages. In a browser: the journey `a_team` | 13, 14, 15, 33, 34 and 35; added to 4, 6, 18, 19, 21, 32, 38, 39 and 40; two threats the list did not name | Two more of the plan's 28 lines are carried: 21 now (`15-security-test-report.md`). **Decided:** a team is made of its owner's own agents, an admin's too. **Limits:** a plan is written as a list, and a condition is about how a step went, not about a figure of the books (T2); changes cannot be asked of a team's report; a team has no test of its own; limits are for a team's run, an agent that runs alone has none of its own; the budget is in tokens, not in money; every model is scripted; migration 31 |
 | T2 | The editor: a vertical flow with the list editor, no library; validation before switching on; undo, autosave, versions | Not started | | An invalid flow is refused with the reason; the keyboard and a phone can do everything | 24 | Loaded only when opened |
 | T3 | Turn this into an agent, from things the Desk already saves and repeats | Not started | | Nothing is recorded but the saved thing itself | | No recording of the person |
 | T4 | A policy into rules, each approved by a person | Not started | | A document cannot grant an ability; a description cannot override a policy | 9, 29 | |
@@ -269,6 +273,46 @@ Numbers in this file come from these runs and from no other.
   list of measures reached the database as `SELECT  FROM …`. Corrected in a commit of its own.
 - **S9, the size of the interface**, same build: `app.js` 1,671,972 bytes (429,994 gzipped with `gzip -9`) and
   `app.css` 54,012 (10,719); 8,469 bytes of script more than at S8.
+
+- **T1, local run of 12 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `f18d949` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,206 tests, none failed, in 238 s. The same under
+  pytest: 1,206 passed and 400 subtests in 243 s (1,166 at S9; 39 in the new file, 1 more in
+  `test_agent_studio_interface.py`), counted by area in `18-regression-test-report.md`. ruff S (`desk_engine`) and
+  F (`engine`, `e2e`, `fixtures`) clean. Translations: 2,711 of 2,711 in each language, none missing and none
+  unused (142 written). `npm test` in `ui/`: 42 passed (3 new). All eleven browser and server checks CI runs
+  passed, one after another: `multi_tenant` 41 of 41, `ui_smoke`, `agent_studio` (with the new journey `a_team`,
+  nine screenshots of it), `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21,
+  `figures_fit`, `site_check`, `site_serving`, `session_browser` 22 passed and 4 recorded as not verified, as on
+  every run. `python fixtures/validate.py`: 6 of 6. Not run here: the type check with React's own types, the secret
+  scan, the dependency audits, the desktop app's tests and builds, the SDK's tests and the server image.
+- **T1, each control removed in turn** (same day, same machine): 73 single changes that each break one rule of a
+  team, with `test_agent_studio_teams` run for each as CI runs it. All 73 made a test fail, each one a test written
+  for that rule. **This was the second pass, and the first is not counted.** The first reported 71 of 71 and was
+  wrong in three ways that were found by reading which test had caught what: two tests of the file failed by
+  themselves under `unittest` (they had passed under pytest), because each asserted something the engine does a
+  moment later on its own loop, which the test's thread did not wait for; and one change left a file that could not
+  be imported, which the script counted as a rule noticed. The script now runs the tests twice before it changes
+  anything and stops if they fail, refuses a change that does not compile, and requires a failing run to name its
+  test. Both tests were made to wait for what they assert, and which reading is asked first no longer depends on
+  which step happens to end first. The script is not in the repository.
+- **T1, found by taking controls away**: a team's steps are stopped a moment after the team's run has ended. A Desk
+  that stopped in that moment left a step as it was, and one that was waiting for a person went on waiting. The
+  scheduler's round now stops any step whose team's run has ended, and a step that was carrying out an approved
+  action at that moment is stopped by the same round once it has finished it.
+- **T1, found by its own tests while it was built**: a result longer than a task may be, handed to the next step,
+  made that step impossible to start with an error of a kind the plan did not expect, and the run waited for ever.
+  What is handed on is now kept with the step's run and not written into its task, a step that cannot be turned
+  into a run is a step that did not finish, and a plan that cannot be looked at at all ends its run as failed.
+- **T1, tests of earlier steps that were changed**: `test_backup.py` (the schema number, 30 became 31);
+  `test_agent_studio_abilities.py` (the fields somebody who may not read a run is given are pinned by name, and two
+  were added to them: `team` and `part_of`, both empty for an agent's own run); `test_agent_studio_interface.py`
+  (22 reasons where there were 16, the codes that begin with `team_`, and the words for a reading in a plan);
+  `test_agent_studio_security.py` (the journey `a_team` is among those the report must name). No assertion was
+  loosened.
+- **T1, the size of the interface**, same build: `app.js` 1,771,868 bytes (452,402 gzipped with `gzip -9`) and
+  `app.css` 54,756 (10,813); 99,896 bytes of script more than at S9. The three dictionaries grew by 54,802 bytes
+  of source for the 142 sentences.
 
 ## Notes from S1 that S2 acted on
 
@@ -492,6 +536,22 @@ Decided in the security pass, S9 (each is in `06-financial-integrity.md`, `08-wo
 - A message an agent sends says that an agent wrote it, with its owner's name beside the agent's.
 - "A posted entry", in a product that does not post, is a row of a dataset a person imported.
 
+Decided while building T1 (each is in `08-workflow-engine.md`, "A team", with its test):
+
+- A team is a record like an agent whose configuration holds a plan and no work of its own. It has no table, no
+  routes and no states of its own.
+- A team is made of its owner's own agents. An admin is no exception: an admin who wants another person's agent
+  in a team copies it. The reason is that a step hands its agent words to work on.
+- A run of a team is one run. Each step is an ordinary run of its agent, so everything an agent's run is under
+  holds for a step without being written a second time.
+- A step that an agent does and a reading by a person are the two kinds of step. The plan's "review step" and
+  "approval checkpoint" are the same thing here: one approval, decided by those who oversee the team.
+- A condition is about what the engine recorded of a step. No word a model wrote is asked.
+- Changes cannot be asked of a team's report or of a reading in its plan. It is approved or rejected.
+- A team has no test of its own; each of its agents has.
+- The report is put together by code and no model rewrites it.
+- The limits of a run are the team's, over every step together. The bounds of what a plan may set are constants.
+
 Decided while building S1 (each is in `07-agent-configuration-schema.md` with its test):
 
 - Every save is a new version and no version is changed afterwards. What is switched on moves only when the owner
@@ -578,6 +638,20 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 - The words for the figures check and for missing data in Arabic, Spanish and French (7 strings, and the sentence a
   message ends with, which is in the engine: `studio/figures.py`) are the first written and have not been read by
   the owner.
+- Whether a team may name another person's agent with that person's consent. Today it cannot: the team's owner
+  copies the agent.
+- Whether an agent that runs alone should have limits on calls and tokens of its own. Today only a team's run has
+  them; an agent alone has 16 steps a turn and a day.
+- A team's budget is counted in tokens. Nothing is counted in money, also where the workspace entered a rate.
+- Whether a result handed to a later step should be cut at 20,000 characters, and a section of the report at
+  40,000. They are constants.
+- Whether a step's agent that is busy with a run of its own should be waited for without end. Today the step waits
+  until the team's minutes run out.
+- The words for teams in Arabic, Spanish and French (142 strings, among them "فريق", "equipo", "équipe"; "خطة",
+  "plan"; "تنتظر القراءة", "espera lectura", "attend d’être lue") are the first written and have not been read by
+  the owner. The states of a step reuse the words of a run's states, which are masculine in Arabic.
+- Seen while building T1 and left as it is: a step's own run that waits for a person and whose team's run was
+  ended is stopped a moment later, or at the scheduler's next round, not in the same transaction.
 - Seen in the pass and left as it is: `Approvals.expire_stale` is never called (an approval is closed when
   somebody asks about it or when the Studio's own round finds it); the importer's assumed date order is still not
   recorded; no dependency on a time zone database is declared for systems that do not ship one.

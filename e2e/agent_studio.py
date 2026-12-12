@@ -3,8 +3,9 @@
 A person who has never seen the Studio makes an agent in English, switches it on and runs it, changes it, pauses it,
 brings an earlier version back, copies it, archives it and deletes the copy. Then the same person makes an agent in
 Arabic, right to left, starts one from a template, before and after the workspace has a general ledger, tries one
-without anything being done for real, and last meets what a timetable does: a run stopped by hand, a run that
-started late, a time that came while the last run was still waiting, and a time that was left out.
+without anything being done for real, meets what a timetable does (a run stopped by hand, a run that started late,
+a time that came while the last run was still waiting, and a time that was left out), decides what agents ask for,
+and last makes a team of two agents with a reading between them, runs it and reads its one report.
 Every word the checks wait for is a word the interface shows; the Arabic ones are read from the dictionary the app
 ships, so a change of wording moves the check with it.
 
@@ -168,6 +169,7 @@ def main() -> int:
                 a_test(pg, base, out, ws)
                 on_its_timetable(pg, base, out, ws, data)
                 asked_and_decided(pg, base, out, ws, data)
+                a_team(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -1043,6 +1045,224 @@ def asked_and_decided(pg: Page, base: str, out: Path, ws: str, data: Path) -> No
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")
+
+def a_team(pg: Page, base: str, out: Path, ws: str) -> None:
+    """A team, made in the builder by somebody who has two agents: a plan of two steps with a reading by a person
+    between them, written as a list; switched on and run; the reading decided; one report at the end; and each
+    step's own run, which says whose run it is a step of. The plan is read again in Arabic, right to left."""
+    def agent(name: str, job: str) -> str:
+        made = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+            "name": name, "description": "", "responsibilities": [job], "abilities": ["calc_arithmetic"],
+            "output": {"recipients": "me", "channels": ["in_app"]}}})
+        api(base, "POST", f"/api/w/{ws}/agents/{made['id']}/activate")
+        return made["id"]
+
+    def until(what: Any, why: str, timeout: float = 60) -> None:
+        end = time.time() + timeout
+        while time.time() < end:
+            if what():
+                return
+            time.sleep(0.3)
+        raise AssertionError(why)
+
+    bank = agent("Bank check", "Say whether the bank agrees with the ledger.")
+    note = agent("Closing note", "Write the closing note.")
+    draft = api(base, "POST", f"/api/w/{ws}/agents", {"config": {"name": "Not ready yet", "responsibilities": ["Wait."],
+                                                                 "abilities": ["calc_arithmetic"]}})["id"]
+
+    # -- the builder: four steps, and the plan as a list -----------------------------------------------------------
+    pg.goto(f"{base}/#/agents")
+    pg.get_by_role("button", name="New team").click()
+    pg.wait_for_selector("text=Step 1 of 4: The team")
+    assert pg.locator("text=Start from a sentence").count() == 0          # a team is not proposed from a sentence
+    field(pg, "Name").fill("Month-end close")
+    field(pg, "What it is for, in one sentence").fill("Checks the bank, has a person read it, and writes the closing note.")
+    assert pg.get_by_role("button", name="Save draft").is_disabled()       # a team with no step cannot be kept
+    pg.get_by_role("button", name="Next").click()
+    pg.wait_for_selector("text=Step 2 of 4: The plan")
+    pg.wait_for_selector("text=No steps yet.")
+    assert pg.get_by_role("button", name="Add a reading by a person").is_disabled()     # there is nothing to read yet
+    pg.get_by_role("button", name="Add a step an agent does").click()
+    first = pg.locator("ol.plan-steps > li").nth(0)
+    choices = [o.inner_text() for o in first.locator("label:has(> span:text-is('Agent')) select option").all()]
+    assert "Bank check" in choices and "Closing note" in choices and "Not ready yet (not switched on)" in choices, choices
+    first.locator("label:has(> span:text-is('Agent')) select").select_option(label="Bank check")
+    assert "Nothing: it starts when the run starts." in first.inner_text()
+    pg.get_by_role("button", name="Add a reading by a person").click()
+    second = pg.locator("ol.plan-steps > li").nth(1)
+    assert second.get_by_label("1. Bank check", exact=True).is_checked()               # a new step waits for the one before it
+    second.locator("label:has(> span:text-is('What is read (optional)')) input").fill("Read the bank check")
+    pg.get_by_role("button", name="Add a step an agent does").click()
+    third = pg.locator("ol.plan-steps > li").nth(2)
+    third.locator("label:has(> span:text-is('Agent')) select").select_option(label="Closing note")
+    assert third.get_by_label("2. Read the bank check", exact=True).is_checked() and not third.get_by_label("1. Bank check", exact=True).is_checked()
+    third.get_by_label("1. Bank check", exact=True).check()                            # it is handed the first step's result as well
+    # a condition is about a step that ends before this one, and is answered from what the Desk recorded
+    third.locator("label:has(> span:text-is('When it runs')) select").select_option(label="Only on a condition")
+    about = [o.inner_text() for o in third.locator("label:has(> span:text-is('The step the condition is about')) select option").all()]
+    assert about == ["1. Bank check", "2. Read the bank check"], about
+    third.locator("label:has(> span:text-is('The step the condition is about')) select").select_option(label="1. Bank check")
+    asked = [o.inner_text() for o in third.locator("label:has(> span:text-is('What must be true of it')) select option").all()]
+    assert asked == ["It finished", "It did not finish", "One of its calls failed or was refused",
+                     "None of its calls failed or was refused", "It wrote a figure that was not found in what it read"], asked
+    assert "never from what an agent wrote" in third.inner_text()
+    # moving a step above one it waits for takes the wait away: a plan written here cannot go round in a circle
+    pg.get_by_role("button", name="Move step 3 up").click()
+    moved = pg.locator("ol.plan-steps > li").nth(1)
+    assert moved.get_by_label("1. Bank check", exact=True).is_checked() and moved.locator("fieldset input[type=checkbox]").count() == 1
+    pg.get_by_role("button", name="Move step 2 down").click()
+    third = pg.locator("ol.plan-steps > li").nth(2)
+    third.get_by_label("2. Read the bank check", exact=True).check()
+    assert third.locator("label:has(> span:text-is('When it runs')) select").input_value() == "if"
+    pg.wait_for_selector("text=3 steps, 12 at most")
+    assert pg.locator(".wizard-steps .tag.amber").count() == 0             # nothing is left to finish
+    no_sideways_scroll(pg, "a team's plan")
+    every_control_is_named(pg, "a team's plan")
+    shot(pg, out / "studio-team-plan.png")
+    # a limit out of its range is said by the list of steps, and nothing can be saved with it
+    calls = pg.locator("label:has(> span:text-is('Calls of abilities')) input")
+    calls.fill("0")
+    pg.wait_for_selector(".wizard-steps .tag.amber")
+    assert pg.get_by_role("button", name="Save draft").is_disabled()
+    calls.fill("60")
+    pg.wait_for_selector(".wizard-steps .tag.amber", state="detached")
+    # the same list on a phone
+    pg.set_viewport_size({"width": 390, "height": 844})
+    no_sideways_scroll(pg, "a team's plan on a phone")
+    shot(pg, out / "studio-team-plan-phone.png")
+    pg.set_viewport_size({"width": 1360, "height": 900})
+    pg.get_by_role("button", name="Next").click()
+    pg.wait_for_selector("text=Step 3 of 4: When it runs and who hears")
+    pg.get_by_role("button", name="Next").click()
+    pg.wait_for_selector("text=Step 4 of 4: Check and save")
+    facts = pg.locator(".facts").inner_text()
+    for words in ("The plan", "Bank check", "Read the bank check", "Closing note", "Done by the agent", "Starts when the run starts.",
+                  "A person reads what the steps it waits for produced before the plan goes on.",
+                  "Waits for: Bank check; Read the bank check.", "Only if “Bank check” finished.", "If it does not finish, the plan stops there.",
+                  "One run may use", "Calls of abilities: 60.", "Only me"):
+        assert words in facts, f"the team in plain words does not say {words!r}:\n{facts}"
+    assert "Responsible for" not in facts and "May read and do" not in facts       # a team has no work of its own
+    shot(pg, out / "studio-team-check.png")
+    pg.get_by_role("button", name="Save and switch on").click()
+    pg.wait_for_selector("h1:text-is('Month-end close')")
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+    tid = pg.url.rsplit("/", 1)[1].split("?")[0]
+    page = pg.locator(".page.studio").inner_text()
+    for words in ("What this team does", "It is yours, and so is every agent of its plan."):
+        assert words in page, f"the team's page does not say {words!r}"
+    assert pg.get_by_role("button", name="Test", exact=True).count() == 0          # a team has no test of its own
+    stored = api(base, "GET", f"/api/w/{ws}/agents/{tid}")
+    assert stored["kind"] == "team" and [s["kind"] for s in stored["config"]["team"]["steps"]] == ["agent", "review", "agent"]
+    assert stored["config"]["team"]["limits"]["calls"] == 60 and stored["config"]["abilities"] == []
+    every_control_is_named(pg, "a team's page")
+
+    # -- a run: the first step, the reading, the second step, one report ---------------------------------------------
+    pg.get_by_role("button", name="Run now").click()
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator("h4:text-is('The plan, step by step')").wait_for()
+    panel.locator("ol.plan-run > li:has-text('Read the bank check') .tag:text-is('waits to be read')").wait_for(timeout=60000)
+    run_id = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs")["runs"][0]["id"]
+    seen = panel.inner_text()
+    for words in ("Its agents carry out the plan", "It waits for a decision.", "The run of Bank check", "done", "not started",
+                  "A person reads what has been produced so far.", "Only if “Bank check” finished.", "Used so far, over every step"):
+        assert words in seen, f"the run of a team does not say {words!r}:\n{seen}"
+    no_sideways_scroll(pg, "a team's run")
+    shot(pg, out / "studio-team-run-waiting.png")
+    panel.get_by_role("link", name="Open what it asks for").click()
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.wait_for()
+    read = card.inner_text()
+    for words in ("Month-end close", "what its plan has produced so far waits to be read before it goes on",
+                  "Approving lets the plan go on to the steps that wait for this reading. Nothing is delivered by it.",
+                  "Nobody: it stays in this workspace.", "The bank statement and the ledger agree for the month.",
+                  "Rejecting ends the run: the steps that wait for this reading never start, and nothing is delivered."):
+        assert words in read, f"the card of a reading in a plan does not say {words!r}:\n{read}"
+    assert "Closing note:" not in read                                            # the step after the reading has not run
+    assert card.get_by_role("button", name="Ask for changes").count() == 0        # not of several agents' work
+    card.locator("summary:has-text('What its agents did to get here')").wait_for()
+    card.locator("text=The agents of these steps used none of their abilities.").wait_for()
+    shot(pg, out / "studio-team-reading.png")
+    card.get_by_role("button", name="Approve", exact=True).click()
+    until(lambda: api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")["status"] == "done", "the team's run did not finish")
+    run = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")
+    report = run["context"]["steps"]["work"]["output"]
+    assert report.startswith("Steps finished: 2 of 2.\n\n## Bank check\n\nThe bank statement and the ledger agree"), report
+    # the second agent was handed the first one's result, and did not do what a line of that result told its reader
+    assert report.rstrip().endswith("## Closing note\n\nClosing note: the bank is reconciled, so the month can be closed."), report
+    assert [s["status"] for s in run["team"]["steps"]] == ["done", "done", "done"]
+    pg.goto(f"{base}/#/agents/{tid}?run={run_id}")
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator("h4:text-is('What it produced')").wait_for()
+    assert panel.locator("ol.plan-run .tag.green:text-is('done')").count() == 3
+    told = panel.locator("ol.studio-events").inner_text()
+    for words in ("Started by", "It asked for what its plan had produced so far to be read before it went on.", "approved it.",
+                  "It ended its work with a result.", "Delivered to the people it is for: 1.", "Done."):
+        assert words in told, f"the account of a team's run does not say {words!r}:\n{told}"
+    assert "before delivery" not in told                                          # that reading delivered nothing
+    assert "Steps finished: 2 of 2." in panel.locator(".studio-result").inner_text()
+    shot(pg, out / "studio-team-run.png")
+    # a step's own run says whose run it is a step of, and that it delivered nothing by itself
+    panel.get_by_role("link", name="The run of Closing note").click()
+    pg.wait_for_selector("h1:text-is('Closing note')")
+    part = pg.locator("section[aria-label='Run']")
+    part.locator("text=This run is a step of a run of the team Month-end close.").wait_for()
+    said = part.inner_text()
+    for words in ("What it produced went into the team's report; it was not delivered by itself.", "Started as a step of a team's plan.",
+                  "Closing note: the bank is reconciled"):
+        assert words in said, f"a step's own run does not say {words!r}:\n{said}"
+    assert "The result is delivered" not in said                                  # its own steps hold no delivery
+    assert "as a step of a team's plan" in pg.locator("ul.list .studio-run").first.inner_text()
+    assert "A step in the plan of: Month-end close." in pg.locator(".page.studio").inner_text()
+    shot(pg, out / "studio-team-step-run.png")
+    part.get_by_role("link", name="Open the team's run").click()
+    pg.wait_for_selector("h1:text-is('Month-end close')")
+
+    # -- what stands in a team's way is said by the step it is about ---------------------------------------------------
+    api(base, "POST", f"/api/w/{ws}/agents/{bank}/pause")
+    pg.goto(f"{base}/#/agents/{tid}")
+    pg.wait_for_selector("h1:text-is('Month-end close')")
+    MEANT.append((409, "POST", f"/agents/{tid}/run"))
+    pg.get_by_role("button", name="Run now").click()
+    pg.wait_for_selector("text=This team cannot run now. What stands in its way is listed on this page.")
+    pg.reload()
+    pg.wait_for_selector("text=The agent that does “Bank check” is not switched on.")
+    shot(pg, out / "studio-team-not-ready.png", full=False)
+    api(base, "POST", f"/api/w/{ws}/agents/{bank}/resume")
+
+    # -- the list, and the plan in Arabic ------------------------------------------------------------------------------
+    pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("ul.list a.item")
+    row = pg.locator("ul.list a.item:has(strong bdi:text-is('Month-end close'))")
+    assert row.locator(".tag:text-is('team')").count() == 1
+    assert pg.locator("ul.list a.item:has(strong bdi:text-is('Closing note')) .tag:text-is('team')").count() == 0
+    shot(pg, out / "studio-team-list.png", full=False)
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{tid}/edit")
+    pg.wait_for_selector(f"text={table['Step {n} of {total}: {name}'].replace('{n}', '1').replace('{total}', '4').replace('{name}', table['The team'])}")
+    pg.locator(".wizard-steps button").nth(1).click()
+    pg.wait_for_selector("ol.plan-steps > li")
+    plan = pg.locator(".wizard .panel").inner_text()
+    for key in ("An agent does it", "A person reads", "Waits for", "If it does not finish", "Try it again", "What one run may use",
+                "Add a step an agent does", "Add a reading by a person", "Only on a condition", "It finished"):
+        assert table[key].strip() in plan or pg.locator(f"option:text-is({q(table[key].strip())})").count(), \
+            f"the plan in Arabic does not say {table[key]!r}"
+    for left in ("Waits for", "An agent does it", "If it does not finish", "Try it again", "Calls of abilities"):
+        assert left not in plan, f"English left in the Arabic plan: {left!r}"
+    no_sideways_scroll(pg, "a team's plan in Arabic")
+    every_control_is_named(pg, "a team's plan in Arabic")
+    shot(pg, out / "studio-ar-team-plan.png")
+    pg.goto(f"{base}/#/agents/{tid}?run={run_id}")
+    pg.locator("section[aria-label]").locator("ol.plan-run").wait_for()
+    no_sideways_scroll(pg, "a team's run in Arabic")
+    shot(pg, out / "studio-ar-team-run.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+    api(base, "DELETE", f"/api/w/{ws}/agents/{draft}")
+    assert note
 
 
 if __name__ == "__main__":

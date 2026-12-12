@@ -136,9 +136,22 @@ migrations are applied automatically on start-up and are never rewritten once re
     of the product that existed before the Studio. `e2e/agent_studio_members.py` drives the interface as six
     people on a Team Server: somebody tries what is not theirs, an admin takes an owner's role away while a run
     waits, a time comes when the ledger is gone, and an agent reads books that hold an order.
+  - *Teams.* A team is a record like an agent whose configuration holds a plan in place of work of its own: up
+    to twelve steps, each done by one of its owner's own agents or read by a person, with what the step waits
+    for, on what condition it runs, what happens when it does not finish and how often it is tried again. A run
+    of a team is one run whose steps are ordinary runs of those agents, each with its own agent's abilities and
+    approvals and no others. A step is handed what the steps it waits for produced, as data, and where the plan
+    goes next is decided from what the engine recorded of a step, never from what a model wrote. A plan that goes
+    round in a circle, is too deep or names another person's agent is refused before it is switched on; a run is
+    stopped at the calls of abilities, the tokens of the model and the minutes its plan allows; and ending a run
+    stops every step that is under way. The report is put together by code, a section for each step, and a
+    figure found in nothing a step read holds the whole report for a person before it reaches others. **New
+    team** is on the Agents page, and the plan is written as a list. `docs/agent-studio/08-workflow-engine.md`,
+    "A team".
   - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`), 29 (a
-    run's place on its timetable) and 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
-    that wait). What is built and what is not is in `docs/agent-studio/`.
+    run's place on its timetable), 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
+    that wait) and 31 (which run of a team a step's own run belongs to). What is built and what is not is in
+    `docs/agent-studio/`.
   - In a run's list of steps, a step that was in flight when its run was ended from outside is shown as stopped,
     not as still running. This is the workflow engine's own list, so a workflow's run reads the same way.
   - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled
