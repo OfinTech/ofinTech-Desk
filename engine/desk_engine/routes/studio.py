@@ -246,6 +246,12 @@ async def run(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"], ctx.user_id, ctx.role)
 
 
+@router.post("/api/w/{ws}/agents/{aid}/runs/{rid}/stop", role="editor")
+async def stop_run(ctx: Ctx) -> dict[str, Any]:
+    """The owner or an admin stops a run that is under way, or a try that is waiting for its time."""
+    return ctx.engine.studio.stop_run(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.request.path_params["rid"])
+
+
 # -- tests -------------------------------------------------------------------------------------------------
 @router.post("/api/w/{ws}/agents/{aid}/tests", role="editor", body=TestIn)
 async def start_test(ctx: Ctx) -> dict[str, Any]:
@@ -259,6 +265,12 @@ async def start_test(ctx: Ctx) -> dict[str, Any]:
 @router.get("/api/w/{ws}/agents/{aid}/tests", role="viewer")
 async def tests(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.tests(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role)
+
+
+@router.post("/api/w/{ws}/agents/{aid}/tests/{rid}/stop", role="editor")
+async def stop_test(ctx: Ctx) -> dict[str, Any]:
+    """The owner or an admin stops a test that is under way. The copy it was reading is thrown away."""
+    return ctx.engine.studio.stop_test(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.request.path_params["rid"])
 
 
 @router.get("/api/w/{ws}/agents/{aid}/tests/{rid}", role="viewer")

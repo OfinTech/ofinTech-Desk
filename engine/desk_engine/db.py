@@ -955,6 +955,23 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, name)
     );
     """,
+    # 29 — Agent Studio, an agent's timetable (docs/agent-studio/08-workflow-engine.md). A run that a timetable
+    #      starts carries its slot: the time the timetable's own clock showed, with the zone. The table refuses a
+    #      second row for the same agent, slot and attempt, so a slot runs once whatever asks twice. ``attempt`` and
+    #      ``retry_of`` say which try of the slot a row is; a try that waits for its time has the status
+    #      ``scheduled`` and ``start_after``. ``deadline_at`` is when a run that has not finished is ended.
+    #      ``reason`` is why the Studio ended a run or passed a slot over, as a code the interface has words for.
+    #      The second index holds only the rows that have not ended, which is all the scheduler ever asks about.
+    """
+    ALTER TABLE workflow_runs ADD COLUMN slot TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE workflow_runs ADD COLUMN retry_of TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN start_after REAL;
+    ALTER TABLE workflow_runs ADD COLUMN deadline_at REAL;
+    ALTER TABLE workflow_runs ADD COLUMN reason TEXT;
+    CREATE UNIQUE INDEX ux_runs_slot ON workflow_runs(agent_id, slot, attempt) WHERE slot IS NOT NULL;
+    CREATE INDEX ix_runs_open ON workflow_runs(status, agent_id) WHERE finished_at IS NULL;
+    """,
 ]
 
 

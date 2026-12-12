@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, config, propose, service, templates, trial
+from desk_engine.studio import abilities, config, propose, schedule, service, templates, trial
 from desk_engine.studio.config import Output
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,12 +58,42 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         engine = ROOT / "engine" / "desk_engine"
         raised: set[str] = set()
         for path in [*(engine / "studio").glob("*.py"), engine / "routes" / "studio.py"]:
-            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample)[a-z_]*)"', path.read_text(encoding="utf-8")))
+            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_)[a-z_]*)"',
+                                     path.read_text(encoding="utf-8")))
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
-        # a run that starts after its agent was deleted, and a test whose copy is gone, are refused inside the
-        # engine: no request of a person's gets either, and the second is shown as the test's own error
-        self.assertEqual(raised - worded, {"agent_deleted", "test_lost"})
+        # a run that starts after its agent was deleted, a test whose copy is gone and a time of a timetable that
+        # has its run already are refused inside the engine: no request of a person's gets any of them, and the
+        # second is shown as the test's own error
+        self.assertEqual(raised - worded, {"agent_deleted", "test_lost", "slot_taken"})
         self.assertEqual(worded - raised, set())
+
+    def test_what_a_run_says_about_its_place_on_the_timetable_has_words(self) -> None:
+        listed = re.findall(r'"([a-z_]+)"', self.block("export const RUN_REASONS = [", "]"))
+        self.assertEqual(tuple(listed), schedule.REASONS)
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function runReasonWords(", "\n}\n"))), set(listed))
+        # the reasons are the module's own ten names, and each has the sentence the API and the audit log carry
+        self.assertEqual({schedule.BUSY, schedule.OWNER, schedule.MISSED, schedule.SUPERSEDED, schedule.NOT_ACTIVE,
+                          schedule.DELETED, schedule.DEADLINE, schedule.CANCELLED, schedule.UNDECIDED,
+                          schedule.CANNOT_START}, set(listed))
+        self.assertEqual(len(listed), 10)
+        self.assertTrue(all(schedule.WORDS[code].endswith(".") for code in listed))
+        # the states the page reads a run again in, and the two only an agent's run has
+        self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const RUN_WORKING = [", "]"))), schedule.UNDER_WAY)
+        self.assertEqual((re.search(r'export const RUN_WAITING = "([a-z_]+)";', self.ts).group(1),
+                          re.search(r'export const RUN_PASSED_OVER = "([a-z_]+)";', self.ts).group(1)),
+                         (schedule.SCHEDULED, schedule.SKIPPED))
+        # what a timetable may say about a run it could not start on time
+        self.assertEqual(set(re.findall(r'"([a-z]+)"', self.block("export type Missed = ", ";"))),
+                         set(get_args(config.Timetable.model_fields["missed"].annotation)))
+        self.assertEqual({schedule.RUN, schedule.SKIP}, set(get_args(config.Timetable.model_fields["missed"].annotation)))
+        self.assertEqual(config.Timetable.model_fields["missed"].default, schedule.RUN)
+        # and the numbers the pages put into words are the engine's: a day for a run, an hour for a test, five
+        # minutes for late, three tries
+        builder = (SOURCE.parent.parent / "pages" / "studio" / "Builder.tsx").read_text(encoding="utf-8")
+        self.assertEqual((schedule.RUN_SECONDS, "It had not finished a day after it started" in self.ts), (24 * 3600, True))
+        self.assertEqual((schedule.TEST_SECONDS, "The test had not finished an hour after it started" in self.ts), (3600, True))
+        self.assertEqual((schedule.LATE, "five minutes late or more" in builder), (300, True))
+        self.assertEqual(schedule.MAX_ATTEMPTS, 3)
 
     def test_what_a_test_reports_in_codes_has_words(self) -> None:
         limits = set(re.findall(r'"([a-z_]+)"', self.block("export const TEST_LIMITS = [", "]")))

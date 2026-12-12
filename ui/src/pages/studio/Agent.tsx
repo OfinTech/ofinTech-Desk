@@ -6,13 +6,14 @@ import { useApp, wsPath } from "../../lib/app";
 import { fmtDateTime, fmtRelative, formatLocale } from "../../lib/format";
 import { Markdown } from "../../lib/markdown";
 import { tr } from "../../lib/i18n";
-import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, StatusTag, go, query, useAction, useLoad } from "../../components/ui";
-import { STEP_WORDS, readConfig, scheduleWords, type Ability, type Agent, type AgentConfig } from "../../lib/studio";
-import { Facts, Problems, StateTag, filled, translated, useCatalog } from "./parts";
+import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
+import {
+  RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runReasonWords, scheduleWords, slotWords,
+  type Ability, type Agent, type AgentConfig, type RunRow,
+} from "../../lib/studio";
+import { Facts, Problems, RunTag, StateTag, filled, translated, useCatalog } from "./parts";
 import { TestStart, Tests } from "./Test";
 
-type RunRow = { id: string; status: string; mode: string; agent_version: number; trigger: string | null; error: string | null;
-  started_at: number; finished_at: number | null };
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
   created_at: number; activated_at: number | null; current: boolean; active: boolean };
 type Ask = "on" | "archive" | "delete" | "test" | null;
@@ -32,11 +33,19 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const [restore, setRestore] = useState<number | null>(null);    // an earlier version about to be restored
   const { busy, run } = useAction();
   const base = wsPath(ws, `/agents/${id}`);
+  const newestRun = useRef<string | null | undefined>(undefined);      // the newest run when the list was last read
 
   /** The newest page of runs, or with `before` the page after the ones shown. Reading the newest page again (a run
    *  is under way) keeps the earlier pages the person has already opened. */
   async function loadRuns(before?: number) {
     const page = await get<{ runs: RunRow[]; next_before: number | null }>(`${base}/runs${before ? `?before=${before}` : ""}`);
+    if (!before) {
+      // a row the list did not have when it was last read (a time that was passed over, say) moved the agent's next
+      // run too, so the agent is read again
+      const first = page.runs[0]?.id ?? null;
+      if (newestRun.current !== undefined && newestRun.current !== first) agent.reload();
+      newestRun.current = first;
+    }
     setRunList((old) => {
       if (before) return { rows: [...old.rows, ...page.runs], older: page.next_before };
       const fresh = new Set(page.runs.map((r) => r.id));
@@ -57,23 +66,28 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   }
   useEffect(() => {
     setRunList({ rows: [], older: null }); setVersions([]);
+    newestRun.current = undefined;
     loadRuns().catch(() => undefined);
     loadVersions().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ws.id, id]);
-  // while a run is under way its row is read again; when the last one settles, so is the agent (its last run, its next)
-  const working = runList.rows.some((r) => WORKING.includes(r.status));
+  // While a run is under way its row is read again; when the last one settles, so is the agent (its last run, its
+  // next). A try that waits for its time is minutes away, and so is the next time of an agent that is on with a
+  // timetable: while only one of those is ahead the list is asked for less often, so that a run its timetable
+  // starts shows up on a page that was already open.
+  const working = runList.rows.some((r) => RUN_WORKING.includes(r.status));
+  const ahead = !working && (runList.rows.some((r) => r.status === RUN_WAITING)
+    || (agent.data?.state === "active" && !!agent.data?.next_run_at));
   const settled = useRef(true);
   useEffect(() => {
     if (!working) {
       if (!settled.current) { settled.current = true; agent.reload(); }
-      return undefined;
-    }
-    settled.current = false;
-    const t = setInterval(() => { loadRuns().catch(() => undefined); }, 2500);
+      if (!ahead) return undefined;
+    } else settled.current = false;
+    const t = setInterval(() => { loadRuns().catch(() => undefined); }, working ? 2500 : 20000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [working, ws.id, id]);
+  }, [working, ahead, ws.id, id]);
 
   if (agent.error) return <div className="page"><Crumbs /><ErrorBox error={agent.error} /></div>;
   if (!agent.data) return <div className="page"><Loading /></div>;
@@ -170,8 +184,9 @@ export function AgentPage({ id }: { id: string }): ReactNode {
                     <button className="btn ghost studio-run" aria-pressed={runId === r.id} onClick={() => setRunId(r.id)}>
                       <span className="small">{filled(r.trigger === "schedule" ? tr("{when}, on its timetable") : tr("{when}, started by hand"),
                         { when: fmtRelative(r.started_at) })}
-                        <span className="muted">{" "}{tr("(version {n})", { n: r.agent_version })}</span></span>
-                      <StatusTag status={r.status} />
+                        {r.agent_version !== null && <span className="muted">{" "}{tr("(version {n})", { n: r.agent_version })}</span>}
+                        {r.attempt > 1 && <span className="muted">{" "}{tr("(try {n})", { n: r.attempt })}</span>}</span>
+                      <RunTag status={r.status} />
                     </button>
                   </li>
                 ))}
@@ -179,7 +194,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
             )}
             {runList.older !== null && <div className="panel-pad"><button className="btn small" onClick={() => loadRuns(runList.older ?? undefined).catch(() => undefined)}>{tr("Show earlier runs")}</button></div>}
           </section>
-          {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} onClose={() => setRunId(null)} />}
+          {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} mayStop={a.can.stop} onClose={() => setRunId(null)}
+            onChanged={() => { reload(); }} />}
         </div>
       </div>
       {a.can.tests && <Tests agent={a} open={testId} onOpen={setTestId} stamp={tested} />}
@@ -263,18 +279,19 @@ function VersionModal({ agentId, version, mine, onClose }: { agentId: string; ve
   );
 }
 
-const WORKING = ["running", "waiting", "waiting_approval"];
-
 /** One run: how it went, step by step, and what it produced. It is read again while the run is under way. */
-function RunPanel({ agentId, runId, mine, onClose }: { agentId: string; runId: string; mine: boolean; onClose: () => void }): ReactNode {
+function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agentId: string; runId: string; mine: boolean;
+  mayStop: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
   const { ws } = useApp();
-  const r = useLoad(() => get<any>(wsPath(ws, `/agents/${agentId}/runs/${runId}`)), [agentId, runId]);
+  const path = wsPath(ws, `/agents/${agentId}/runs/${runId}`);
+  const r = useLoad(() => get<any>(path), [agentId, runId]);
+  const { busy, run } = useAction();
   useEffect(() => {
-    if (r.data && WORKING.includes(r.data.status)) {
-      const t = setTimeout(r.reload, 1500);
-      return () => clearTimeout(t);
-    }
-    return undefined;
+    // a run that is under way is read again soon; a try that waits for its time, minutes away, now and then
+    const again = !r.data ? 0 : RUN_WORKING.includes(r.data.status) ? 1500 : r.data.status === RUN_WAITING ? 20000 : 0;
+    if (!again) return undefined;
+    const t = setTimeout(r.reload, again);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.data]);
   if (r.error) return <div className="panel panel-pad"><ErrorBox error={r.error} /></div>;
@@ -282,15 +299,38 @@ function RunPanel({ agentId, runId, mine, onClose }: { agentId: string; runId: s
   const d = r.data;
   const result = String(d.context?.steps?.work?.output || "");
   const thread = (d.timeline || []).find((s: any) => s.thread_id)?.thread_id;
+  const open = RUN_WORKING.includes(d.status) || d.status === RUN_WAITING;
+  const started = d.status !== RUN_PASSED_OVER && d.status !== RUN_WAITING;      // the other two never ran
+  const why = runReasonWords(d.reason, tr);
+  const slot = slotWords(d.slot, formatLocale());
+  async function stop() {
+    await run(() => translated(post(`${path}/stop`)), d.status === RUN_WAITING ? tr("It will not be tried again") : tr("Stopped"));
+    r.reload();
+    onChanged();
+  }
   return (
     <section className="panel panel-pad stack" aria-label={tr("Run")}>
-      <div className="spread"><h3>{tr("Run")}{" "}{fmtDateTime(d.started_at)}</h3><span className="row"><StatusTag status={d.status} />
+      <div className="spread"><h3>{tr("Run")}{" "}{fmtDateTime(d.started_at)}</h3><span className="row"><RunTag status={d.status} />
         <button className="btn ghost small" onClick={onClose} aria-label={tr("Close run")}><Icon name="x" /></button></span></div>
-      {d.status === "stopped" ? <div className="notice warn small">{tr("This run stopped because the agent was paused, put in the archive or deleted.")}</div>
-        : d.status === "rejected" ? <div className="notice warn small">{tr("The person who read the result rejected it, so nothing was delivered.")}</div>
-          : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
+      {why ? <div className={`notice small ${d.status === "failed" ? "error" : "warn"}`}>{why}</div>
+        : d.status === "stopped" ? <div className="notice warn small">{tr("This run stopped because the agent was paused, put in the archive or deleted.")}</div>
+          : d.status === "rejected" ? <div className="notice warn small">{tr("The person who read the result rejected it, so nothing was delivered.")}</div>
+            : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
       {d.status === "waiting_approval" && <div className="notice warn small">{tr("Waiting for approval in the")}{" "}<a href="#/inbox">{tr("Inbox")}</a>.</div>}
-      <ol className="timeline">
+      {(slot || d.attempt > 1 || d.status === RUN_WAITING) && (
+        <ul className="studio-plain small">
+          {slot && <li>{filled(tr("On its timetable, for {when}."), { when: slot })}</li>}
+          {slot && d.late && started ? <li>{filled(tr("It started late, at {when}: the Desk was off or could not start it on time."),
+            { when: onSlotClock(d.started_at, d.slot, formatLocale()) || fmtDateTime(d.started_at) })}</li> : null}
+          {d.missed ? <li>{tr("Later times of the timetable that had passed by then and were not run: {n}", { n: d.missed })}</li> : null}
+          {d.tries && (d.attempt > 1 || d.status === RUN_WAITING) ? <li>{tr("Try {n} of {max}: the try before it failed for a reason that may pass.",
+            { n: d.attempt, max: d.tries })}</li> : null}
+          {d.status === RUN_WAITING && d.start_after ? <li>{filled(tr("It starts at {when}."), { when: fmtDateTime(d.start_after) })}</li> : null}
+        </ul>
+      )}
+      {open && mayStop && <div><button className="btn small" disabled={busy} onClick={stop}><Icon name="stop" />
+        {d.status === RUN_WAITING ? tr("Do not try again") : tr("Stop this run")}</button></div>}
+      {(d.timeline || []).length > 0 && <ol className="timeline">
         {(d.timeline || []).map((s: any) => (
           <li key={s.id} className={`tl tl-${String(s.status).replace(" ", "-")}`}>
             <div className="spread">
@@ -300,18 +340,19 @@ function RunPanel({ agentId, runId, mine, onClose }: { agentId: string; runId: s
             {s.error && <div className="xs neg" dir="auto">{s.error}</div>}
           </li>
         ))}
-      </ol>
+      </ol>}
       {result && (
         <div>
           <h4 className="small" style={{ margin: "0 0 4px" }}>{tr("What it produced")}</h4>
           <div className="answer studio-result" dir="auto"><Markdown text={result} /></div>
         </div>
       )}
-      {d.result_hidden && <p className="small muted">{tr("What it produced is shown to its owner, to admins and to the people it was delivered to.")}</p>}
+      {d.result_hidden && d.status !== RUN_PASSED_OVER && d.status !== RUN_WAITING
+        && <p className="small muted">{tr("What it produced is shown to its owner, to admins and to the people it was delivered to.")}</p>}
       {mine && thread && <a className="small" href={`#/chat/${thread}`}>{tr("Open the conversation")}</a>}
     </section>
   );
 }
 
 const RUN_STEP_WORD: Record<string, string> = { done: "done", failed: "failed", running: "running", waiting: "waiting",
-  pending: "not started", skipped: "skipped", "not run": "not run" };
+  pending: "not started", skipped: "skipped", "not run": "not run", stopped: "stopped" };

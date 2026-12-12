@@ -217,7 +217,8 @@ class Runs(unittest.TestCase):
         self.assertGreater(len(offered(self.h.llm.calls[-1])), 10)
 
     def test_a_list_cannot_add_what_its_owners_role_lacks(self) -> None:
-        aid = self.agent(abilities=["calc_arithmetic", "create_dashboard", "create_workbook"])
+        aid = self.agent(abilities=["calc_arithmetic", "create_dashboard", "create_workbook"],
+                         schedule={"type": "schedule", "cron": "0 8 * * *"})
         self.h.llm.script = ["Done."]
         self.run_to(aid, "done")
         self.assertEqual(offered(self.h.llm.calls[-1]), ["calc_arithmetic", "create_dashboard", "create_workbook"])
@@ -233,19 +234,15 @@ class Runs(unittest.TestCase):
             self.assertEqual(sorted(scope.allow), ["calc_arithmetic", "create_dashboard", "create_workbook"])
             return sorted(scope.apply(await self.h.engine.tools.for_context(ToolContext(self.h.engine, workspace, self.me["id"]))))
         self.assertEqual(self.h.client.portal.call(tools_now), ["calc_arithmetic"])
-        # and the engine does not run a step for an owner who is no longer an editor
-        self.h.engine.db.execute("UPDATE workflows SET next_run_at = 1 WHERE agent_id = ?", (aid,))
+        # and the engine starts nothing for an owner who is no longer an editor: the time of its timetable is
+        # written down as passed over, with the reason (tests/test_agent_studio_timetable.py has the rest)
+        self.h.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE agent_id = ?", (time.time() - 1, aid))
         calls = len(self.h.llm.calls)
         self.h.client.portal.call(self.h.engine.workflows.tick)
-        last = self.h.engine.db.one("SELECT id FROM workflow_runs WHERE agent_id = ? ORDER BY started_at DESC LIMIT 1", (aid,))
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            row = self.h.engine.db.one("SELECT status, error FROM workflow_runs WHERE id = ?", (last["id"],))
-            if row["status"] != "running":
-                break
-            time.sleep(0.05)
-        self.assertEqual(row["status"], "failed")
-        self.assertIn("no longer an active member", row["error"])
+        row = self.h.engine.db.one("SELECT status, reason, error FROM workflow_runs WHERE agent_id = ? ORDER BY started_at "
+                                   "DESC LIMIT 1", (aid,))
+        self.assertEqual((row["status"], row["reason"]), ("skipped", "owner_cannot_act"))
+        self.assertIn("can no longer act", row["error"])
         self.assertEqual(len(self.h.llm.calls), calls)                       # the model was never asked
 
     def test_a_configuration_cannot_enable_a_forbidden_ability(self) -> None:
@@ -653,8 +650,10 @@ class WhoMayRun(unittest.TestCase):
             text = json.dumps(run)
             self.assertEqual(run["result_hidden"], figure not in text, who)       # it is said when something is held back
             if run["result_hidden"]:
+                # that it ran, how each step went and where it stood on the timetable; none of its words
                 self.assertEqual(set(run), {"id", "status", "agent_id", "agent_version", "mode", "started_by", "started_at",
-                                            "finished_at", "trigger", "timeline", "error", "result_hidden"})
+                                            "finished_at", "trigger", "timeline", "error", "result_hidden", "slot",
+                                            "attempt", "tries", "retry_of", "start_after", "due", "late", "missed", "reason"})
                 self.assertEqual({k for step in run["timeline"] for k in step},
                                  {"id", "name", "type", "status", "started_at", "finished_at", "ms"})
                 self.assertEqual((run["status"], run["agent_version"], run["error"]), (self.finished(aid, rid, {run["status"]})["status"], 1, None))

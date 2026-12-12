@@ -277,6 +277,7 @@ def report(engine: Engine, run: dict[str, Any], lang: str | None) -> dict[str, A
     return {
         "id": run["id"], "status": run["status"], "agent_version": run.get("agent_version"),
         "started_at": run["started_at"], "finished_at": run.get("finished_at"), "error": run.get("error"),
+        "reason": run.get("reason"),          # why the Studio ended it, when it did: a person stopped it, its hour was over
         "data": data, "result": result, "calls": calls,
         "held": [c for c in ok if c["ran"] == STAND_IN and c["kind"] == WRITE],
         "at_once": [c for c in ok if c["kind"] == CREATE],

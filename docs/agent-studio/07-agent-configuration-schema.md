@@ -2,7 +2,7 @@
 
 **What this file is.** What an agent is in the database, what its configuration may hold, what happens to a version,
 and who may do what to an agent. It describes the code as it stands (`engine/desk_engine/studio/`,
-`engine/desk_engine/routes/studio.py`, migrations 27 and 28). The routes are listed in `09-api-reference.md`, how an
+`engine/desk_engine/routes/studio.py`, migrations 27 to 29). The routes are listed in `09-api-reference.md`, how an
 agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
 **What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
@@ -51,7 +51,7 @@ few choices.
 | `instructions` | Up to 3,000 characters. Line breaks are kept; several empty lines become one | empty |
 | `abilities` | Up to 40 names of tools of the registry (see below). Kept once each, in alphabetical order | none |
 | `knowledge` | Up to 8 names of Skills. Kept once each, in alphabetical order | none |
-| `schedule` | `{"type": "manual"}`, or `{"type": "schedule", "cron": …, "timezone": …}` with a five-field cron expression and an IANA time zone. Without a time zone the workspace's is used | manual |
+| `schedule` | `{"type": "manual"}`, or `{"type": "schedule", "cron": …, "timezone": …, "missed": …}` with a five-field cron expression and an IANA time zone. Without a time zone the workspace's is used, and the timetable follows the workspace when its time zone is changed. `missed` is what happens to a run the Desk could not start on time: `run` starts it once when the Desk is back, `skip` leaves it out (`08-workflow-engine.md`, the timetable) | manual; `missed` is `run` |
 | `output.recipients` | `me`, `admins`, `editors` or `everyone`: members of the workspace | `me` |
 | `output.channels` | One or more of `in_app`, `email`, `telegram`, `whatsapp`, each once | `in_app` |
 | `review.before_delivery` | `true` or `false`: a person reads the result before it is delivered | `true` when the result goes to anybody but its owner, otherwise `false` |
@@ -197,7 +197,7 @@ The plan's sixth state, *disabled* (an admin's stop), arrives with governance in
 | Move | From | Who | What it does |
 |---|---|---|---|
 | `activate` | draft, paused, or active with a newer version saved | owner | Checks the newest version (below), then sets `active_version` to it and writes the agent's own row for the engine. On an agent that is already on with that version it changes nothing |
-| `pause` | active | owner or admin | Nothing is scheduled or started, and a run that is under way stops at its next step |
+| `pause` | active | owner or admin | Nothing is scheduled or started, a run that is under way stops at its next step, and a try that was waiting for its time is not made |
 | `resume` | paused | owner | Checks `active_version` again, then switches it back on |
 | `archive` | anything but archived | owner or admin | As pause, and it cannot be changed |
 | `unarchive` | archived | owner | Back to draft with `active_version` empty: it is not on until its owner says so again |
@@ -216,6 +216,7 @@ Decided on the server from the membership as it is at that moment.
 | Copy (the copy is theirs) | no | yes | yes | yes |
 | Save, restore, switch on, resume, take out of the archive | no | no | yes | no |
 | Pause, archive, delete | no | no | yes | yes |
+| Stop a run or a test that is under way | no | no | yes | yes |
 
 Only the owner changes an agent or switches it on, because the agent is to act as that person and nobody else may
 decide what is done in their name. An admin can stop anything and can copy anything. The owner must hold the editor
@@ -257,7 +258,7 @@ it (`WorkflowDef` and its `problems`). `GET …/agents/{id}/compiled` returns it
 | `name`, `description`, `responsibilities`, `instructions`, `knowledge` | `work`, an assistant step. Its text is written by code from those fields in that order, and ends with today's date |
 | `review.before_delivery` is true | `review`, an approval step that shows the result of `work` |
 | `output` | `deliver`, a notify step to `recipients` over `channels` with the result of `work` |
-| `schedule` | The trigger: manual, or the cron expression with its time zone |
+| `schedule` | The trigger: manual, or the cron expression with its time zone. `missed` is not part of what the engine is handed: the Studio reads it from the version when a time of the timetable comes |
 
 The text of `work` is what its owner would otherwise have typed to the assistant. It is a person's message, not a
 system instruction, so it carries no more authority than its owner has. With every field at its limit it must stay
@@ -274,7 +275,8 @@ to the templates and the test run (S5, S6).
 `agent.create`, `agent.update`, `agent.restore`, `agent.activate`, `agent.pause`, `agent.resume`, `agent.archive`,
 `agent.unarchive` and `agent.delete`, each with the person, the agent's id and the version number concerned; and
 since S2 `agent.run`, `agent.run.done`, `.failed`, `.stopped` and `.rejected` for its runs, and `agent.ability.off`
-and `.on` when an admin switches an ability. A copy
+and `.on` when an admin switches an ability; since S7 `agent.run.skipped` for a time of the timetable that did not
+run, with the reason, and `agent.run.stop` and `agent.test.stop` when a person stops one, with who. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a
 note; the entry for a deletion keeps the agent's name, its state and how many versions it had. A refusal for lack of
 role or ownership is an `access.denied` entry, written by the router as for every other route

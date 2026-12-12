@@ -13,7 +13,9 @@ const N = (text: string): string => text;
 
 // ---- what the engine returns ---------------------------------------------------------------------------------
 export type Manual = { type: "manual" };
-export type Timetable = { type: "schedule"; cron: string; timezone?: string | null };
+/** `missed`: what happens to a run whose time came while the Desk was off or could not start it. */
+export type Missed = "run" | "skip";
+export type Timetable = { type: "schedule"; cron: string; timezone?: string | null; missed?: Missed };
 export type Schedule = Manual | Timetable;
 export type Recipients = "me" | "admins" | "editors" | "everyone";
 export type Channel = "in_app" | "email" | "telegram" | "whatsapp";
@@ -35,7 +37,7 @@ export type Problem = { field: string; code: string; message: string; name?: str
 export type AgentState = "draft" | "ready" | "active" | "paused" | "archived";
 export type RunBrief = { id: string; status: string; started_at: number; finished_at: number | null };
 export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "run"
-  | "test" | "tests";
+  | "stop" | "test" | "tests";
 
 export type AgentSummary = {
   id: string; name: string; description: string; state: AgentState;
@@ -79,7 +81,8 @@ export function readConfig(stored: unknown): AgentConfig {
   if (!stored || typeof stored !== "object") return { ...base, responsibilities: [] };
   const s = stored as Record<string, any>;
   const schedule: Schedule = s.schedule && s.schedule.type === "schedule" && typeof s.schedule.cron === "string"
-    ? { type: "schedule", cron: s.schedule.cron, timezone: typeof s.schedule.timezone === "string" ? s.schedule.timezone : null }
+    ? { type: "schedule", cron: s.schedule.cron, timezone: typeof s.schedule.timezone === "string" ? s.schedule.timezone : null,
+      missed: s.schedule.missed === "skip" ? "skip" : "run" }
     : { type: "manual" };
   const recipients: Recipients = RECIPIENTS.includes(s.output?.recipients) ? s.output.recipients : "me";
   const channels = CHANNELS.filter((c) => names(s.output?.channels).includes(c));
@@ -100,7 +103,8 @@ export function toSave(draft: AgentConfig): AgentConfig {
     instructions: draft.instructions.trim(), abilities: [...new Set(draft.abilities)].sort(),
     knowledge: [...new Set(draft.knowledge)].sort(),
     schedule: draft.schedule.type === "schedule"
-      ? { type: "schedule", cron: draft.schedule.cron.trim().split(/\s+/).join(" "), timezone: draft.schedule.timezone || null }
+      ? { type: "schedule", cron: draft.schedule.cron.trim().split(/\s+/).join(" "), timezone: draft.schedule.timezone || null,
+        missed: draft.schedule.missed === "skip" ? "skip" : "run" }
       : { type: "manual" },
   };
 }
@@ -202,6 +206,81 @@ export function scheduleWords(schedule: Schedule | null | undefined, tr: Tr, loc
           : c.every === "month" ? tr("On day {day} of every month at {time}", { day: c.monthDay, time })
             : tr("On a timetable of its own: {cron}", { cron: c.cron });
   return schedule.timezone ? `${words} (${schedule.timezone})` : words;
+}
+
+/** What a timetable does with a run it could not start on time, in a sentence. */
+export function missedWords(schedule: Schedule | null | undefined, tr: Tr): string {
+  return schedule && schedule.type === "schedule" && schedule.missed === "skip"
+    ? tr("A run the Desk could not start on time is left out.")
+    : tr("A run the Desk could not start on time is started once when the Desk is back.");
+}
+
+// ---- a run and its place on the timetable (desk_engine/studio/schedule.py) --------------------------------------
+export type RunRow = {
+  id: string; status: string; mode: string; agent_version: number | null; trigger: string | null; error: string | null;
+  started_at: number; finished_at: number | null;
+  slot: string | null; attempt: number; tries: number | null; retry_of: string | null; start_after: number | null;
+  due: number | null; late: number | null; missed: number | null; reason: string | null;
+};
+
+/** A run that is under way, and a try that waits for its time: the two a person can stop. */
+export const RUN_WORKING = ["running", "waiting", "waiting_approval"];
+export const RUN_WAITING = "scheduled";
+export const RUN_PASSED_OVER = "skipped";
+
+/** Every reason the engine gives for passing a time over or ending a run (schedule.REASONS; engine/tests keeps the
+ *  two the same). */
+export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
+  "cancelled", "undecided", "cannot_start"] as const;
+
+/** Why the Studio passed a time over or ended a run, said to a person; null for a reason this page has no words
+ *  for, where the engine's own sentence is shown. */
+export function runReasonWords(reason: string | null | undefined, tr: Tr): string | null {
+  switch (reason) {
+    case "busy": return tr("Its last run was still under way when this one was due, so it did not start.");
+    case "owner_cannot_act": return tr("Its owner can no longer act in this workspace, so it did not go on.");
+    case "missed": return tr("The Desk could not start it on time, and its timetable says to leave such a run out.");
+    case "superseded": return tr("A newer run started before this try's time came, so it was not made.");
+    case "not_active": return tr("The agent was paused, put in the archive or switched off, so it did not go on.");
+    case "deleted": return tr("The agent was deleted, so it did not go on.");
+    case "deadline": return tr("It had not finished a day after it started, so it was ended.");
+    case "cancelled": return tr("A person stopped it.");
+    case "undecided": return tr("Nobody decided on it before the next run was due, so it was ended.");
+    case "cannot_start": return tr("It could not start. Its owner and the workspace's admins can read why.");
+    default: return null;
+  }
+}
+
+/** The same for a test, which has an hour and not a day. */
+export function testReasonWords(reason: string | null | undefined, tr: Tr): string | null {
+  return reason === "deadline" ? tr("The test had not finished an hour after it started, so it was ended.") : runReasonWords(reason, tr);
+}
+
+/** The time of the timetable a run was for, as its own clock showed it. The engine keeps it as that clock's
+ *  time with the zone (2026-10-25T01:30[Europe/London]), so it is shown as written and never moved to the reader's
+ *  own clock. Null when it is not a slot this page can read. */
+export function slotParts(slot: string | null | undefined): { year: number; month: number; day: number; hour: number;
+  minute: number; zone: string } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})\[([^\]]+)\]$/.exec(slot || "");
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]), hour: Number(m[4]), minute: Number(m[5]), zone: m[6] };
+}
+
+export function slotWords(slot: string | null | undefined, locale: string): string | null {
+  const p = slotParts(slot);
+  if (!p) return null;
+  const shape = { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23", timeZone: "UTC" } as const;
+  const shown = new Intl.DateTimeFormat(locale, shape).format(new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute)));
+  return `${shown} (${p.zone})`;
+}
+
+/** A moment on the clock a run's slot is written on, with that clock's zone beside it: when a run on a timetable
+ *  really started, said on the timetable's own clock and not the reader's, so the two times of one run are read
+ *  on one clock. Null for a run that has no slot. */
+export function onSlotClock(ts: number, slot: string | null | undefined, locale: string): string | null {
+  const p = slotParts(slot);
+  return p ? `${clockIn(ts, p.zone, locale)} (${p.zone})` : null;
 }
 
 // ---- words ----------------------------------------------------------------------------------------------------
@@ -327,6 +406,9 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_unknown_names": return tr("The agent names an ability or a skill that does not exist here any more. Remove it and save again.");
     case "agent_unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
     case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
+    case "agent_running": return tr("This agent is already running. Wait for that run to end, or stop it.");
+    case "run_ended": return tr("It has already ended.");
+    case "run_busy": return tr("It is in the middle of a step that cannot be interrupted. Try again in a moment.");
     case "test_running": return tr("A test of this agent is still under way. Wait for it to end.");
     case "tests_busy": return tr("Too many tests are under way on this Desk. Try again in a moment.");
     case "test_period": return tr("Choose the last 7, 30 or 90 days, or a first and a last day that is not after today.");
@@ -379,8 +461,8 @@ export type TestDataset = { name: string; rows: number; kept: number; later: num
   by: "posting_date" | "earliest_date" | "no_date" | null; first?: string | null; last?: string | null };
 export type TestData = { kind: "sample" | "workspace"; company: string | null; from: string | null; to: string | null;
   today?: string | null; datasets?: TestDataset[]; closes?: number };
-export type TestRow = { id: string; status: string; agent_version: number; error: string | null; started_at: number;
-  finished_at: number | null; data: TestData };
+export type TestRow = { id: string; status: string; agent_version: number; error: string | null; reason: string | null;
+  started_at: number; finished_at: number | null; data: TestData };
 export type TestCall = { name: string; title: string; status: string; ran: "copy" | "stand_in" | null; kind: AbilityKind | null;
   arguments: Record<string, unknown>; what: string | null; error: string | null; ms: number | null };
 export type BankFigures = { statement_lines: number; matched: number; statement_only: number; statement_only_total: number;

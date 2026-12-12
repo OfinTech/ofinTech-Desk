@@ -104,7 +104,8 @@ Payloads never carry credentials: keys named `secret`, `token`, `password`, `api
 the detail, and events about webhooks themselves are not sent. A payload is at most 64 KB.
 
 A test run of a Studio agent sends no event, to a hook that asked for every event (`*`) as to any other: a test
-triggers nothing outside the Desk. What it did is in the audit log (`agent.test`, `tool.test`) and stays there.
+triggers nothing outside the Desk, and neither does a person stopping one. What it did is in the audit log
+(`agent.test`, `tool.test`, `agent.test.stop`) and stays there.
 The `test` group above is something else: the event the Connections page sends when you press **Send a test**.
 
 ## Security

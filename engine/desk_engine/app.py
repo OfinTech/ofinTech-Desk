@@ -158,9 +158,14 @@ class Engine:
         # Runs that were mid-flight when the engine stopped. A turn that a workflow's run was waiting for can no
         # longer tell that run how it ended, so its id is kept until the background starts
         # (``Workflows.resume_interrupted``): without that the run would wait for an answer that never comes.
+        # The turn's stored state says why it ended (``interrupted``): a run that an agent's timetable started and
+        # that ended this way is tried again (desk_engine.studio.schedule).
         cut = self.db.all("SELECT id, state FROM agent_runs WHERE status = 'running'")
-        self.db.execute("UPDATE agent_runs SET status = 'error', error = 'Interrupted by a restart.' "
-                        "WHERE status = 'running'")
+        with self.db.tx() as c:
+            for r in cut:
+                state = loads(r["state"], {}) or {}
+                c.execute("UPDATE agent_runs SET status = 'error', error = 'Interrupted by a restart.', state = ? "
+                          "WHERE id = ? AND status = 'running'", (dumps(state | {"error_code": "interrupted"}), r["id"]))
         self.cut_short = [r["id"] for r in cut
                           if ((loads(r["state"], {}) or {}).get("parent") or {}).get("type") == "workflow_run"]
         # a test of a Studio agent reads a copy that lives only as long as the process: none is carried over

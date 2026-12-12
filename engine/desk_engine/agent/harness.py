@@ -578,6 +578,10 @@ class Agent:
                                   (dumps(state), dumps(usage.__dict__), now(), run["id"]))
                 continue
 
+            if agent_scope is not None:
+                # The model may have taken a minute to answer. An agent that was paused meanwhile, or whose owner
+                # can no longer act, calls nothing of what it has just asked for.
+                self._agent_may_go_on(workspace["id"], agent_scope)
             pending: list[dict[str, Any]] = []
             for call in result.tool_calls:
                 tool = tools.get(call.name)

@@ -8,6 +8,8 @@ import {
   chosen, clock, clockIn, cronOf, draftProblems, emptyConfig, grouped, listed, matches, problemWords, readConfig, reasonWords, recipientsWords,
   questionWords, refusalWords, reviewedFirst, rulesWords, sameConfig, scheduleWords, toSave, weekdayName, zoneOf,
   LEFT_OUT, TEST_DAYS, TEST_LIMITS, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords,
+  RUN_PASSED_OVER, RUN_REASONS, RUN_WAITING, RUN_WORKING, missedWords, onSlotClock, runReasonWords, slotParts, slotWords,
+  testReasonWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -92,9 +94,14 @@ test("a stored document that is not what it should be is still readable by the p
   assert.deepEqual(readConfig({ abilities: [1, "ok", null] }).abilities, ["ok"]);
   const kept = { schema_version: 1, name: "Cash watch", description: "Every morning", responsibilities: ["Read the bank balance"],
     instructions: "Round nothing.", abilities: ["ledger_summary"], knowledge: ["cash-flow"],
-    schedule: { type: "schedule", cron: "0 8 * * 0-4", timezone: "Asia/Riyadh" },
+    schedule: { type: "schedule", cron: "0 8 * * 0-4", timezone: "Asia/Riyadh", missed: "skip" },
     output: { recipients: "admins", channels: ["in_app", "email"] }, review: { before_delivery: true } };
   assert.deepEqual(readConfig(kept), kept);
+  // a timetable kept before it could say what to do with a run it could not start on time, or one that says
+  // something else, is read as the rule every timetable has unless told otherwise
+  for (const missed of [undefined, "run", "twice", 7]) {
+    assert.equal(readConfig({ schedule: { type: "schedule", cron: "0 8 * * *", missed } }).schedule.missed, "run", String(missed));
+  }
   assert.deepEqual(readConfig({ output: { channels: ["email", "in_app", "email"] } }).output.channels, ["in_app", "email"]);
 });
 
@@ -106,7 +113,9 @@ test("what is saved is the person's words, without the rows they left empty", ()
   assert.deepEqual([saved.name, saved.description, saved.responsibilities, saved.instructions],
     ["Cash watch", "d", ["Read the balance"], "Round nothing."]);
   assert.deepEqual([saved.abilities, saved.knowledge], [["a", "b"], ["k"]]);
-  assert.deepEqual(saved.schedule, { type: "schedule", cron: "0 8 * * 1", timezone: null });
+  assert.deepEqual(saved.schedule, { type: "schedule", cron: "0 8 * * 1", timezone: null, missed: "run" });
+  assert.equal(toSave({ ...draft, schedule: { ...draft.schedule, missed: "skip" } }).schedule.missed, "skip");
+  assert.deepEqual(toSave({ ...draft, schedule: { type: "manual", missed: "skip" } }).schedule, { type: "manual" });
   assert.deepEqual(draft.abilities, ["b", "a", "b"]);                          // the draft itself is not changed
   // an untouched form, or one with a row added and left empty, has nothing to save
   assert.ok(sameConfig(emptyConfig(), { ...emptyConfig(), responsibilities: ["", "", ""] }));
@@ -236,4 +245,49 @@ test("what a test was tried on is said with its days, and its refusals have word
   assert.deepEqual([orderWords("DMY", tr), orderWords("MDY", tr)], ["day first", "month first"]);
   assert.deepEqual(TEST_DAYS, [7, 30, 90]);
   for (const code of ["test_running", "tests_busy", "test_period", "test_too_large", "no_sample"]) assert.ok(refusalWords(code, tr), code);
+});
+
+test("a run's time on the timetable is shown as its own clock had it, never moved to the reader's", () => {
+  assert.deepEqual(slotParts("2026-10-25T01:30[Europe/London]"),
+    { year: 2026, month: 10, day: 25, hour: 1, minute: 30, zone: "Europe/London" });
+  // the same words whatever zone this machine is in: the time is the timetable's, with its zone beside it
+  const shown = slotWords("2026-12-14T08:00[Asia/Riyadh]", "en-GB");
+  assert.ok(shown.includes("08:00") && shown.includes("14") && shown.includes("Dec") && shown.includes("2026"), shown);
+  assert.ok(shown.endsWith("(Asia/Riyadh)"), shown);
+  assert.ok(slotWords("2026-12-14T08:00[Asia/Riyadh]", "ar-SA-u-nu-latn-ca-gregory").endsWith("(Asia/Riyadh)"));
+  // when a run on a timetable really started is said on that same clock: 02:27 in Riyadh is 23:27 the day before in UTC
+  const started = Date.UTC(2026, 11, 11, 23, 27) / 1000;
+  const late = onSlotClock(started, "2026-12-11T20:00[UTC]", "en-GB");
+  assert.ok(late.includes("23:27") && late.includes("11") && late.endsWith("(UTC)"), late);
+  assert.ok(onSlotClock(started, "2026-12-11T23:00[Asia/Riyadh]", "en-GB").includes("02:27"));
+  assert.equal(onSlotClock(started, null, "en-GB"), null);
+  // a run started by hand has none, and something that is not a slot is not shown as one
+  for (const not of [null, undefined, "", "2026-12-14T08:00", "2026-12-14 08:00[Asia/Riyadh]", "08:00[Asia/Riyadh]", "x[UTC]"]) {
+    assert.equal(slotParts(not), null, String(not));
+    assert.equal(slotWords(not, "en-GB"), null, String(not));
+  }
+});
+
+test("every reason a run was ended or passed over has words, and a test says an hour where a run says a day", () => {
+  const said = RUN_REASONS.map((code) => runReasonWords(code, tr));
+  assert.ok(said.every(Boolean));
+  assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
+  assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
+    "cancelled", "undecided", "cannot_start"]);
+  for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
+  assert.ok(runReasonWords("deadline", tr).includes("a day"));
+  assert.ok(testReasonWords("deadline", tr).includes("an hour"));
+  assert.equal(testReasonWords("cancelled", tr), runReasonWords("cancelled", tr));
+  assert.equal(testReasonWords(null, tr), null);
+  // the states a run can be stopped in, and the two only an agent's run has
+  assert.deepEqual([RUN_WORKING, RUN_WAITING, RUN_PASSED_OVER], [["running", "waiting", "waiting_approval"], "scheduled", "skipped"]);
+  for (const code of ["agent_running", "run_ended", "run_busy"]) assert.ok(refusalWords(code, tr), code);
+});
+
+test("what a timetable does with a run it could not start on time is said in a sentence", () => {
+  const timed = (missed) => ({ type: "schedule", cron: "0 8 * * *", timezone: null, missed });
+  assert.ok(missedWords(timed("run"), tr).includes("started once"));
+  assert.ok(missedWords(timed("skip"), tr).includes("left out"));
+  assert.equal(missedWords(timed(undefined), tr), missedWords(timed("run"), tr));
+  assert.equal(missedWords({ type: "manual" }, tr), missedWords(timed("run"), tr));
 });

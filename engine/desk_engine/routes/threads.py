@@ -175,6 +175,12 @@ async def _stop_turns(ctx: Ctx, thread_id: str, *, gone: bool = False) -> None:
     engine.db.execute("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND source = 'agent' AND "
                       "source_id IN (SELECT id FROM agent_runs WHERE thread_id = ?)", (thread_id,))
     for r in was:
+        # the turn says in its stored state that a person stopped it: what was waiting for it can tell that from a
+        # failure of the turn's own (a Studio agent's run is then stopped, not failed)
+        state = loads(engine.db.scalar("SELECT state FROM agent_runs WHERE id = ?", (r["id"],)), {}) or {}
+        engine.db.execute("UPDATE agent_runs SET state = ? WHERE id = ?",
+                          (dumps(state | {"error_code": "stopped_by_user"}), r["id"]))
+    for r in was:
         if r["status"] != "waiting_approval" and not gone:
             continue
         turn = engine.db.one("SELECT * FROM agent_runs WHERE id = ?", (r["id"],))

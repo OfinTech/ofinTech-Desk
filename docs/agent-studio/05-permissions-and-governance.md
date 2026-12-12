@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step S2. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step S7. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -31,7 +31,8 @@ The counts are from the registry in a local run on 11 December 2026: 58 abilitie
 Worked out on the server each time, never taken from a request, an instruction or a model. A tool is offered to a
 run only if **all** of these hold:
 
-1. The agent's owner is, at that moment, an active member with the editor role. Otherwise the run does not go on.
+1. The agent's owner is, at that moment, an active member with the editor role. Otherwise the run does not go on
+   (below, "Whose a run is").
 2. The owner's role is high enough for the tool, the tool has what it needs in the workspace (a connection, a
    ledger), and the workspace is not sealed against it. These are the registry's own filters.
 3. The tool is one of the abilities of the version the run started with.
@@ -45,6 +46,29 @@ The list can only take away. An ability on an agent's list that its owner may no
 (`test_a_list_cannot_add_what_its_owners_role_lacks`); a name written into a stored version that is not an ability
 is not offered (`test_a_configuration_cannot_enable_a_forbidden_ability`); one agent's list is never another's
 (`test_one_agent_does_not_inherit_anothers_abilities`).
+
+## Whose a run is
+
+A run acts as the agent's owner. The owner is a column of the agent's own row; a run reads it from there and
+keeps no session, no token and nothing else a browser was given, so a timetable goes on while nobody is signed in
+and stops when the person can no longer act (`test_nothing_here_needs_anybody_to_be_signed_in`). Whether that
+person is still an active member with the editor role is asked again, from the membership as it is then:
+
+| When | What happens when the owner can no longer act |
+|---|---|
+| A time of the timetable comes | Nothing starts. The time is written down as passed over (`owner_cannot_act`) and the workspace's admins are told once |
+| Before each step of a run, before each step of the assistant's turn, before any call the model has just asked for, and before an approved call is carried out | The run ends as `stopped` with the reason. Nothing further is read, called or delivered |
+| A decision on the run arrives (a result approved for delivery) | The approval is closed unused and the run stops |
+| A try that was waiting reaches its time | It is not made |
+| An admin removes the member or makes them a viewer | At that moment: every run and test of their agents that is under way is stopped, their open approvals are closed, and their waiting tries are dropped |
+
+An account that is disabled is met at the first of these that comes next. The agent is not deleted and its state
+is not changed: its page says that its owner can no longer act, and when the owner can act again the timetable
+goes on. There is still no way to give an agent to another owner; another member copies it.
+
+The same question is asked about the agent itself (paused, archived, deleted) at the same moments, and about each
+ability each time the turn is entered (the conditions above). So a permission that is taken away while a call
+waits for approval is not used when the approval comes (`test_a_revoked_permission_stops_a_sensitive_step`).
 
 ## What a test is given instead
 
@@ -75,8 +99,9 @@ and a test under way loses what its agent's list or its owner's role loses
 | Trying an agent | Its owner, on the newest version saved, switched on or not. Not an admin: a test works as the owner |
 | Reading what a test did | The owner and the workspace's admins. Nobody else, and it is delivered to nobody |
 | Switching an ability off for every agent of the workspace, or back on | An admin (`PUT /api/w/{ws}/agent-abilities/{id}`). The default is on |
-| Starting a run by hand | The owner, and only while the agent is switched on |
-| Stopping a run | Whoever may pause the agent: its owner or an admin |
+| Starting a run by hand | The owner, and only while the agent is switched on and no run of it is under way |
+| Stopping a run or a test that is under way, or a try that waits for its time | Whoever may pause the agent: its owner or an admin (`POST …/runs/{run}/stop`). When an admin does, the owner is told who. Pausing the agent stops a run at its next step instead |
+| What a timetable does with a run the Desk could not start on time | Its owner, in the version: run it once when the Desk is back, or leave it out |
 | Approving a call that writes or sends | An editor or above, as for any approval |
 
 Switching an ability off takes effect at once: an agent that is on is no longer offered it from its next step, and

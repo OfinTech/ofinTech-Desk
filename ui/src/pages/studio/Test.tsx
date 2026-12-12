@@ -10,7 +10,7 @@ import { lang, tr } from "../../lib/i18n";
 import { Markdown } from "../../lib/markdown";
 import { ErrorBox, Icon, Loading, Modal, StatusTag, useAction, useLoad } from "../../components/ui";
 import {
-  TEST_DAYS, TEST_WORKING, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords,
+  TEST_DAYS, TEST_WORKING, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords, testReasonWords,
   type Agent, type BankFigures, type Firmness, type TestAsk, type TestCall, type TestReport, type TestRow,
 } from "../../lib/studio";
 import { filled, translated } from "./parts";
@@ -101,7 +101,7 @@ export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: stri
           </ul>
         )}
       </section>
-      {open && <TestPanel agentId={agent.id} runId={open} onClose={() => onOpen(null)} onSettled={list.reload} />}
+      {open && <TestPanel agentId={agent.id} runId={open} mayStop={agent.can.stop} onClose={() => onOpen(null)} onSettled={list.reload} />}
     </div>
   );
 }
@@ -167,9 +167,12 @@ function Firm({ f, currency }: { f: Firmness; currency: string }): ReactNode {
 }
 
 /** What one test did. It is read again while the test is under way. */
-function TestPanel({ agentId, runId, onClose, onSettled }: { agentId: string; runId: string; onClose: () => void; onSettled: () => void }): ReactNode {
+function TestPanel({ agentId, runId, mayStop, onClose, onSettled }: { agentId: string; runId: string; mayStop: boolean;
+  onClose: () => void; onSettled: () => void }): ReactNode {
   const { ws } = useApp();
-  const r = useLoad(() => get<TestReport>(wsPath(ws, `/agents/${agentId}/tests/${runId}?lang=${lang()}`)), [agentId, runId]);
+  const path = wsPath(ws, `/agents/${agentId}/tests/${runId}`);
+  const r = useLoad(() => get<TestReport>(`${path}?lang=${lang()}`), [agentId, runId]);
+  const { busy, run } = useAction();
   const top = useRef<HTMLDivElement>(null);
   const shown = r.data?.id;
   // the report opens under the lists, which may be below what is on screen: it is brought into view once it is there
@@ -187,6 +190,7 @@ function TestPanel({ agentId, runId, onClose, onSettled }: { agentId: string; ru
   if (!r.data) return <div className="panel panel-pad"><Loading /></div>;
   const d = r.data;
   const working = TEST_WORKING.includes(d.status);
+  const ended = testReasonWords(d.reason, tr);
   const sets = d.data.datasets || [];
   const own = d.data.kind === "workspace";
   const seconds = d.finished_at ? Math.max(0, d.finished_at - d.started_at) : null;
@@ -195,8 +199,12 @@ function TestPanel({ agentId, runId, onClose, onSettled }: { agentId: string; ru
     <section className="panel panel-pad stack studio-test" aria-label={tr("Test report")}>
       <div className="spread" ref={top}><h3>{filled(tr("Test of {when}"), { when: fmtDateTime(d.started_at) })}</h3><span className="row"><StatusTag status={d.status} />
         <button className="btn ghost small" onClick={onClose} aria-label={tr("Close test")}><Icon name="x" /></button></span></div>
-      {working && <p className="small muted" style={{ margin: 0 }}>{tr("The test is under way. This page reads it again by itself.")}</p>}
-      {d.error && <div className="notice error small" dir="auto">{d.error}</div>}
+      {working && <p className="small muted row wrap" style={{ margin: 0 }}><span>{tr("The test is under way. This page reads it again by itself.")}</span>
+        {mayStop && <button className="btn small" disabled={busy} onClick={async () => {
+          await run(() => translated(post(`${path}/stop`)), tr("Stopped"));
+          r.reload();
+        }}><Icon name="stop" />{tr("Stop the test")}</button>}</p>}
+      {ended ? <div className="notice warn small">{ended}</div> : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
 
       <div className="studio-test-cols">
       <div className="stack">

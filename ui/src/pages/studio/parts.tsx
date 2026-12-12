@@ -6,10 +6,10 @@ import { ApiError, get } from "../../lib/api";
 import { useApp, wsPath } from "../../lib/app";
 import { formatLocale } from "../../lib/format";
 import { lang, tr } from "../../lib/i18n";
-import { errorText, useLoad } from "../../components/ui";
+import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
-  KINDS, KIND_WORDS, STATE_WORDS, channelWord, chosen, clockIn, listed, problemWords, recipientsWords, refusalWords,
-  reviewedFirst, scheduleWords, zoneOf,
+  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, channelWord, chosen, clockIn, listed, missedWords, problemWords,
+  recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
   type Ability, type AgentConfig, type AgentState, type Problem,
 } from "../../lib/studio";
 
@@ -43,6 +43,14 @@ const STATE_CLASS: Record<AgentState, string> = { draft: "", ready: "blue", acti
 
 export function StateTag({ state }: { state: AgentState }): ReactNode {
   return <span className={`tag ${STATE_CLASS[state] ?? ""}`}>{tr(STATE_WORDS[state] || state)}</span>;
+}
+
+/** How a run stands, in the Studio's own words for the two states only an agent's run has: a try that waits for
+ *  its time, and a time of the timetable that was passed over. */
+export function RunTag({ status }: { status: string }): ReactNode {
+  if (status === RUN_WAITING) return <span className="tag amber">{tr("will try again")}</span>;
+  if (status === RUN_PASSED_OVER) return <span className="tag">{tr("did not run")}</span>;
+  return <StatusTag status={status} />;
 }
 
 /** What stands between an agent and being switched on. */
@@ -114,7 +122,8 @@ export function Facts({ config, abilities, mine, nextRun }: { config: AgentConfi
         <dd>{scheduleWords(config.schedule, tr, formatLocale())}
           {config.schedule.type === "schedule" && <div className="small muted">
             {nextRun ? filled(tr("Next run: {when}, {zone} time"), { when: clockIn(nextRun, zone, formatLocale()), zone })
-              : filled(tr("Times are in {zone}."), { zone })}</div>}</dd>
+              : filled(tr("Times are in {zone}."), { zone })}</div>}
+          {config.schedule.type === "schedule" && <div className="small muted">{missedWords(config.schedule, tr)}</div>}</dd>
       </div>
       <div>
         <dt>{tr("Result goes to")}</dt>

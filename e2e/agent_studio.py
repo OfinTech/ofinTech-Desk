@@ -2,7 +2,9 @@
 
 A person who has never seen the Studio makes an agent in English, switches it on and runs it, changes it, pauses it,
 brings an earlier version back, copies it, archives it and deletes the copy. Then the same person makes an agent in
-Arabic, right to left, and last starts one from a template, before and after the workspace has a general ledger.
+Arabic, right to left, starts one from a template, before and after the workspace has a general ledger, tries one
+without anything being done for real, and last meets what a timetable does: a run stopped by hand, a run that
+started late, a time that came while the last run was still waiting, and a time that was left out.
 Every word the checks wait for is a word the interface shows; the Arabic ones are read from the dictionary the app
 ships, so a change of wording moves the check with it.
 
@@ -15,7 +17,9 @@ Needs: Python Playwright with Chromium (`pip install playwright && playwright in
 from __future__ import annotations
 
 import json
+import math
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -31,6 +35,17 @@ ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "e2e" + "s" * 40
 PORT = 47826
 NPV = "Calculate net present value and internal rate of return"     # the catalog's title for calc_npv_irr
+# A refusal a journey asks for on purpose, as (status, method, end of the address): the next response that matches
+# is taken off the list instead of being counted as an error.
+MEANT: list[tuple[int, str, str]] = []
+
+
+def refused_on_purpose(status: int, method: str, url: str) -> bool:
+    for i, (s, m, end) in enumerate(MEANT):
+        if s == status and m == method and url.endswith(end):
+            del MEANT[i]
+            return True
+    return False
 
 
 def wait_line(proc: subprocess.Popen, needle: str, timeout: float = 60) -> str:
@@ -143,13 +158,15 @@ def main() -> int:
             # a request of the Studio's that the engine refused is an error too: nothing in these journeys should be.
             # (Other pages have refusals of their own: the Overview answers 422 until there is a ledger.)
             pg.on("response", lambda r: errors.append(f"{r.status} {r.request.method} {r.url}")
-                  if r.status >= 400 and ("/agent" in r.url or "schedule-preview" in r.url) else None)
+                  if r.status >= 400 and ("/agent" in r.url or "schedule-preview" in r.url)
+                  and not refused_on_purpose(r.status, r.request.method, r.url) else None)
             try:
                 in_english(pg, base, out, ws)
                 from_a_sentence(pg, base, out, ws)
                 in_arabic(pg, base, out, ws)
                 from_a_template(pg, base, out, ws)
                 a_test(pg, base, out, ws)
+                on_its_timetable(pg, base, out, ws, data)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -234,6 +251,9 @@ def in_english(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("text=Step 4 of 5: When it runs and who hears")
     pg.get_by_label("On a timetable").check()
     pg.wait_for_selector("text=Next:")                                              # the engine says when that is
+    # what happens to a run the Desk could not start on time is its owner's to say; unsaid, it runs once, late
+    assert pg.get_by_label("Start it once when the Desk is back").is_checked()
+    assert not pg.get_by_label("Leave it out and wait for the next time").is_checked()
     pg.get_by_label("How often").select_option("sun_thu")
     pg.get_by_label("At what time").select_option("07:30")
     review = pg.get_by_label("A person reads the result before it is delivered")
@@ -251,7 +271,7 @@ def in_english(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("text=Step 5 of 5: Check and save")
     facts = pg.locator(".facts").inner_text()
     for said in ("Work out the NPV and the IRR", "never estimate", NPV, "Sunday to Thursday at 07:30", "Only me",
-                 "Nobody reads it first"):
+                 "Nobody reads it first", "A run the Desk could not start on time is started once when the Desk is back."):
         assert said in facts, f"the summary does not say {said!r}:\n{facts}"
     assert pg.locator(".notice.warn:has-text('To finish')").count() == 0
     shot(pg, out / "studio-step-5.png")
@@ -699,6 +719,140 @@ def a_test(pg: Page, base: str, out: Path, ws: str) -> None:
     no_sideways_scroll(pg, "the report of a test in Arabic")
     shot(pg, out / "studio-ar-test-report.png")
     whole(pg, arabic, out / "studio-ar-test-report-panel.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def on_its_timetable(pg: Page, base: str, out: Path, ws: str, data: Path) -> None:
+    """What a timetable does, as the agent's owner meets it. The engine here is the real one with its own scheduler,
+    which comes round every fifteen seconds; a time "comes" by writing the moment into the agent's own row of the
+    engine's database, the way the engine leaves it when it was switched off before that time."""
+    made = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+        "name": "Hourly note", "description": "Says each hour what it can do.",
+        "responsibilities": ["Say in one line what you can help with."], "abilities": ["calc_arithmetic"],
+        "schedule": {"type": "schedule", "cron": "0 * * * *", "timezone": None},
+        "output": {"recipients": "everyone", "channels": ["in_app"]}}})
+    aid = made["id"]
+    runs_path = f"/api/w/{ws}/agents/{aid}/runs"
+
+    def a_time_comes(hours_ago: int) -> None:
+        at = math.floor(time.time() / 3600) * 3600 - hours_ago * 3600
+        with sqlite3.connect(data / "desk.sqlite3", timeout=30) as db:
+            db.execute("UPDATE workflows SET next_run_at = ? WHERE agent_id = ?", (at, aid))
+
+    def rows(wanted: int, timeout: float = 45) -> list[dict[str, Any]]:
+        """The agent's runs, newest first, once there are this many: the scheduler needs up to fifteen seconds."""
+        end = time.time() + timeout
+        found: list[dict[str, Any]] = []
+        while time.time() < end:
+            found = api(base, "GET", runs_path)["runs"]
+            if len(found) >= wanted:
+                return found
+            time.sleep(0.5)
+        raise AssertionError(f"the agent has {len(found)} runs, not {wanted}")
+
+    # -- the builder: what its timetable does with a run it could not start on time --------------------------------
+    pg.goto(f"{base}/#/agents/{aid}/edit")
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    pg.get_by_role("button", name="When it runs and who hears").click()
+    pg.wait_for_selector("text=If the Desk is off when a run is due")
+    assert pg.get_by_label("Start it once when the Desk is back").is_checked()
+    every_control_is_named(pg, "the timetable step")
+    shot(pg, out / "studio-timetable-step.png")
+    pg.get_by_role("button", name="Check and save").click()
+    assert "A run the Desk could not start on time is started once when the Desk is back." in pg.locator(".facts").inner_text()
+    pg.get_by_role("button", name="Save and switch on").click()
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+    assert "A run the Desk could not start on time is started once when the Desk is back." in pg.locator(".facts").inner_text()
+
+    # -- one run at a time, and a run stopped by hand ---------------------------------------------------------------
+    pg.get_by_role("button", name="Run now").click()
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator(".tag.amber:text-is('waiting approval')").wait_for(timeout=60000)      # somebody reads the result first
+    MEANT.append((409, "POST", f"/agents/{aid}/run"))
+    pg.get_by_role("button", name="Run now").click()
+    pg.wait_for_selector("text=This agent is already running. Wait for that run to end, or stop it.")
+    assert not MEANT, "the second start was not refused"
+    assert len(api(base, "GET", runs_path)["runs"]) == 1
+    shot(pg, out / "studio-run-waiting.png")
+    panel.get_by_role("button", name="Stop this run").click()
+    panel.locator(".notice:has-text('A person stopped it.')").wait_for()
+    assert panel.get_by_role("button", name="Stop this run").count() == 0
+    stopped = api(base, "GET", runs_path)["runs"][0]
+    assert (stopped["status"], stopped["reason"]) == ("stopped", "cancelled"), stopped
+    assert all(a["status"] != "pending" for a in api(base, "GET", f"/api/w/{ws}/approvals"))
+    shot(pg, out / "studio-run-stopped.png")
+
+    # -- a time of the timetable comes, three hours late: it runs once and says so ----------------------------------
+    a_time_comes(3)
+    late = rows(2)[0]
+    assert (late["trigger"], late["attempt"], late["missed"]) == ("schedule", 1, 3), late
+    assert late["late"] >= 3 * 3600 and late["slot"].endswith("[UTC]"), late
+    # the page was open all along: the run its timetable started shows up in its list without anybody reloading
+    pg.wait_for_selector(".studio-run:has-text('on its timetable') .tag.amber:text-is('waiting approval')", timeout=60000)
+    pg.locator(".studio-run:has-text('on its timetable')").first.click()
+    panel.locator(".tag.amber:text-is('waiting approval')").wait_for(timeout=60000)
+    said = panel.inner_text()
+    for words in ("On its timetable, for ", "(UTC).", "It started late, at ", "(UTC): the Desk was off",
+                  "Later times of the timetable that had passed by then and were not run: 3"):
+        assert words in said, f"a run that started late does not say {words!r}:\n{said}"
+    shot(pg, out / "studio-run-late.png")
+    whole(pg, panel, out / "studio-run-late-panel.png")
+
+    # -- the next time comes while that run still waits for somebody: it is ended, and the new one starts ------------
+    a_time_comes(0)
+    newest = rows(3)[0]
+    undecided = next(r for r in api(base, "GET", runs_path)["runs"] if r["id"] == late["id"])
+    assert (undecided["status"], undecided["reason"]) == ("stopped", "undecided"), undecided
+    panel.locator(".notice:has-text('Nobody decided on it before the next run was due, so it was ended.')").wait_for(timeout=45000)
+    assert panel.locator("ol.timeline li").nth(1).inner_text().split("\n")[-1] == "stopped", panel.inner_text()
+    shot(pg, out / "studio-run-undecided.png")
+    api(base, "POST", f"{runs_path}/{newest['id']}/stop")                              # so that nothing of it is left waiting
+
+    # -- its owner changes the timetable's rule: a late time is left out ------------------------------------------------
+    pg.goto(f"{base}/#/agents/{aid}/edit")
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    pg.get_by_role("button", name="When it runs and who hears").click()
+    pg.get_by_label("Leave it out and wait for the next time").check()
+    pg.get_by_role("button", name="Check and save").click()
+    assert "A run the Desk could not start on time is left out." in pg.locator(".facts").inner_text()
+    pg.get_by_role("button", name="Save and switch on").click()
+    pg.wait_for_selector("text=Switched on. It runs version 2.")
+    a_time_comes(2)
+    left_out = rows(4)[0]
+    assert (left_out["status"], left_out["reason"], left_out["missed"]) == ("skipped", "missed", 2), left_out
+    pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("li:has-text('Hourly note') .tag:text-is('did not run')")     # the list of agents says it too
+    pg.goto(f"{base}/#/agents/{aid}?run={left_out['id']}")
+    panel.locator(".tag:text-is('did not run')").first.wait_for()
+    panel.locator(".notice:has-text('The Desk could not start it on time, and its timetable says to leave such a run out.')").wait_for()
+    assert panel.locator("ol.timeline").count() == 0                                   # nothing of it ran: no steps to show
+    assert "It started late" not in panel.inner_text(), panel.inner_text()             # and it is not said to have started
+    assert "did not run" in pg.locator(".studio-run").first.inner_text()
+    no_sideways_scroll(pg, "an agent's runs on a timetable")
+    every_control_is_named(pg, "an agent's runs on a timetable")
+    shot(pg, out / "studio-run-left-out.png")
+    assert next(a for a in api(base, "GET", f"/api/w/{ws}/agents") if a["id"] == aid)["last_run"]["status"] == "skipped"
+
+    # -- the same in Arabic ----------------------------------------------------------------------------------------------
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{aid}?run={left_out['id']}")
+    arabic = pg.locator(f"section[aria-label={q(table['Run'])}]")
+    arabic.wait_for()
+    arabic.locator(f".tag:text-is({q(table['did not run'])})").first.wait_for()
+    read = arabic.inner_text()
+    for words in (table["The Desk could not start it on time, and its timetable says to leave such a run out."],
+                  table["Later times of the timetable that had passed by then and were not run: {n}"].replace("{n}", "2")):
+        assert words in read, f"a time that was left out does not say {words!r} in Arabic:\n{read}"
+    for english in ("did not run", "The Desk could not start it", "Later times of the timetable"):
+        assert english not in read, f"English left in the Arabic run: {english!r}"
+    assert table["A run the Desk could not start on time is left out."] in pg.locator(".facts").first.inner_text()
+    no_sideways_scroll(pg, "a run that was left out, in Arabic")
+    shot(pg, out / "studio-ar-run-left-out.png")
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")

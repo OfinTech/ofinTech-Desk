@@ -4,9 +4,9 @@ import { get } from "../../lib/api";
 import { can, useApp, wsPath } from "../../lib/app";
 import { fmtRelative, formatLocale } from "../../lib/format";
 import { tr } from "../../lib/i18n";
-import { Empty, ErrorBox, Icon, Loading, PageHead, StatusTag, go, useLoad } from "../../components/ui";
+import { Empty, ErrorBox, Icon, Loading, PageHead, go, useLoad } from "../../components/ui";
 import { clockIn, scheduleWords, zoneOf, type AgentSummary } from "../../lib/studio";
-import { StateTag, filled } from "./parts";
+import { RunTag, StateTag, filled } from "./parts";
 
 type Tab = "mine" | "all" | "archive";
 
@@ -72,7 +72,7 @@ function Row({ agent: a, mine }: { agent: AgentSummary; mine: boolean }): ReactN
       <div className="xs muted row wrap" style={{ marginTop: 2 }}>
         <span>{mine ? tr("Yours") : filled(tr("Owner: {name}"), { name: a.owner.name || "—" })}</span>
         {a.state === "draft" && a.problems_count > 0 && <span>{tr("To finish: {n}", { n: a.problems_count })}</span>}
-        {a.last_run && <span className="row"><span>{filled(tr("Last run {when}"), { when: fmtRelative(a.last_run.started_at) })}</span><StatusTag status={a.last_run.status} /></span>}
+        {a.last_run && <span className="row"><span>{filled(tr("Last run {when}"), { when: fmtRelative(a.last_run.started_at) })}</span><RunTag status={a.last_run.status} /></span>}
       </div>
     </a>
   );

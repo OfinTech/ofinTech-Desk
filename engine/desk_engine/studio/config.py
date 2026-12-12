@@ -98,10 +98,15 @@ class Manual(_Strict):
 
 
 class Timetable(_Strict):
-    """Runs on a timetable: a five-field cron expression, read in ``timezone`` or, without one, in the workspace's."""
+    """Runs on a timetable: a five-field cron expression, read in ``timezone`` or, without one, in the workspace's.
+
+    ``missed`` is what happens to a run whose time came while the Desk was off or could not start it: ``run`` starts
+    it once when the Desk is back, however many of its times had passed by then; ``skip`` leaves it out and waits
+    for the next one. Either way the list of runs says what happened (``desk_engine.studio.schedule``)."""
     type: Literal["schedule"]
     cron: str = Field(min_length=1, max_length=100)
     timezone: str | None = Field(default=None, max_length=64)
+    missed: Literal["run", "skip"] = "run"
 
     @field_validator("cron")
     @classmethod

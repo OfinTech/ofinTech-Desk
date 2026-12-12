@@ -101,7 +101,7 @@ class WhatIsTaken(unittest.TestCase):
         def cron(schedule: Any) -> Any:
             return self.take({"schedule": schedule})["config"]["schedule"]
 
-        self.assertEqual(cron({"every": "day", "hour": 9, "minute": 30}), {"type": "schedule", "cron": "30 9 * * *", "timezone": None})
+        self.assertEqual(cron({"every": "day", "hour": 9, "minute": 30}), {"type": "schedule", "cron": "30 9 * * *", "timezone": None, "missed": "run"})
         self.assertEqual(cron({"every": "mon_fri"})["cron"], "0 8 * * 1-5")
         self.assertEqual(cron({"every": "sun_thu", "hour": 7, "minute": 45})["cron"], "45 7 * * 0-4")
         self.assertEqual(cron({"every": "week", "weekday": 0})["cron"], "0 8 * * 0")
@@ -212,7 +212,7 @@ class OverTheApi(unittest.TestCase):
         self.assertEqual(out["config"]["name"], "Overdue invoices")
         self.assertEqual(out["config"]["abilities"], ["calc_arithmetic"])          # the report has no ledger to read here yet
         self.assertEqual(question(out, "abilities_not_usable")["names"], ["ageing_report"])
-        self.assertEqual(out["config"]["schedule"], {"type": "schedule", "cron": "0 8 * * 1", "timezone": None})
+        self.assertEqual(out["config"]["schedule"], {"type": "schedule", "cron": "0 8 * * 1", "timezone": None, "missed": "run"})
         self.assertEqual(self.unchanged(), before)
         self.assertEqual(self.h.api("GET", f"/api/w/{self.ws}/agents"), [])
         # the model was given no tool, the sentence as data between its markers, and the catalog by id

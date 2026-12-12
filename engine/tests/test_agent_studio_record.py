@@ -151,9 +151,16 @@ class ConfigRules(unittest.TestCase):
     def test_a_timetable_is_a_cron_expression_in_a_real_time_zone(self) -> None:
         kept = AgentConfig.model_validate({"name": "x", "schedule": {"type": "schedule", "cron": " 0  8 * * 1-5 ",
                                                                       "timezone": "Asia/Riyadh"}}).stored()
-        self.assertEqual(kept["schedule"], {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh"})
+        self.assertEqual(kept["schedule"], {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh",
+                                            "missed": "run"})
         self.assertIsNone(AgentConfig.model_validate({"name": "x", "schedule": {"type": "schedule", "cron": "0 8 * * *"}})
                           .stored()["schedule"]["timezone"])
+        # what it does with a time it could not start on: run it once when the Desk is back, unless it says skip
+        self.assertEqual(AgentConfig.model_validate({"name": "x", "schedule": {"type": "schedule", "cron": "0 8 * * *",
+                                                                               "missed": "skip"}}).stored()["schedule"]["missed"], "skip")
+        self.refused({"name": "x", "schedule": {"type": "schedule", "cron": "0 8 * * *", "missed": "twice"}},
+                     "schedule.schedule.missed")
+        self.refused({"name": "x", "schedule": {"type": "manual", "missed": "skip"}}, "schedule.manual.missed")
         self.refused({"name": "x", "schedule": {"type": "schedule", "cron": "every morning"}}, "schedule.schedule.cron")
         self.refused({"name": "x", "schedule": {"type": "schedule", "cron": "61 8 * * *"}}, "schedule.schedule.cron")
         self.refused({"name": "x", "schedule": {"type": "schedule", "cron": "0 8 * * *", "timezone": "Mars/Olympus"}},
@@ -478,10 +485,10 @@ class Record(unittest.TestCase):
         # what each person is told they may do matches what the server just did
         self.assertEqual(self.call("second", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": False, "resume": False, "archive": False, "unarchive": False,
-            "delete": False, "duplicate": True, "run": False, "test": False, "tests": False})
+            "delete": False, "duplicate": True, "run": False, "stop": False, "test": False, "tests": False})
         self.assertEqual(self.call("admin", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": True, "resume": False, "archive": True, "unarchive": False,
-            "delete": True, "duplicate": True, "run": False, "test": False, "tests": True})
+            "delete": True, "duplicate": True, "run": False, "stop": True, "test": False, "tests": True})
         self.assertTrue(self.call("editor", "GET", f"/{aid}")["can"]["run"])       # switched on, and its owner's
         # an admin stops it; only its owner starts it again
         self.assertEqual(self.call("admin", "POST", f"/{aid}/pause")["state"], "paused")

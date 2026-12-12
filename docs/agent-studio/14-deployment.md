@@ -1,0 +1,111 @@
+# Agent Studio: running it
+
+**What this file is.** What somebody who runs a Desk (the desktop app, or a Team Server) needs to know about
+Agent Studio, as the code stands after step S7. It says what the code does. The general guide is
+`docs/DEPLOYMENT.md`; this file only adds what the Studio adds.
+
+## Nothing to install and nothing to set
+
+The Studio is part of the engine. It adds no service, no queue, no worker process, no port and no setting. An
+agent runs through the workflow engine, in the engine's own process.
+
+## The database
+
+Three migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
+
+| Migration | What it adds |
+|---|---|
+| 27 | `agents` and `agent_versions` |
+| 28 | An agent's own row in `workflows`; on `workflow_runs` the agent, the version, `mode` and the run's own copy of its steps; `agent_ability_settings` |
+| 29 | On `workflow_runs`: `slot`, `attempt`, `retry_of`, `start_after`, `deadline_at`, `reason`; a unique index on the agent, the slot and the try; an index over the runs that have not ended |
+
+A backup taken before an upgrade is restored the usual way (`docs/DEPLOYMENT.md`, Backups). The health check
+reports a database that is ahead of the build, or behind it, as it does for every migration.
+
+Agents, their versions and their runs are rows of the main database, so they are in every backup. A test's copy
+of data is not (below).
+
+## The scheduler
+
+The engine has one background loop. Every fifteen seconds it reads the timetables, and for agents it does three
+things in this order (`engine/desk_engine/studio/schedule.py`):
+
+1. ends the runs that have run out of time (a day for a run, an hour for a test);
+2. for each agent whose time has come, starts its run or writes down why it did not start;
+3. starts the tries whose time has come.
+
+What follows from that for whoever runs the Desk:
+
+- **A time is met within about fifteen seconds of the clock.** A run says how late it started when that is five
+  minutes or more.
+- **A Desk that was off starts each agent once when it is back**, for the time that was due, however many times
+  passed meanwhile. A desktop Desk on a computer that sleeps at night behaves this way every morning. An agent's
+  owner can choose to leave such a run out instead.
+- **One engine process per database.** The engine is built to be the only process that writes its database. If a
+  second one is ever pointed at the same file, a time of a timetable still has one run, because the table
+  refuses a second row for it; nothing else about two processes is supported.
+- **The health check's `scheduler` line** (`docs/DEPLOYMENT.md`) covers this loop: a loop that has not come round
+  for sixty seconds makes the engine unready.
+- **Failures are counted.** `desk_background_failures_total` has two more kinds: `agent_schedule`, when starting
+  an agent's run failed in a way the code did not expect (the timetable is moved on and the error is logged), and
+  `agent_retry`, the same for a try.
+
+## The clock
+
+Times of a timetable are read on the clock of a time zone, the timetable's own or the workspace's, with the time
+zone data of the machine the engine runs on (Python's `zoneinfo`). The engine's own clock decides when a time has
+come. A machine whose clock is wrong starts agents at the wrong time; one whose clock is moved back does not
+start a time twice, because a time has one run.
+
+Changing a workspace's time zone moves the next run of every timetable that follows the workspace, at once.
+
+## When the engine restarts
+
+| What was happening | After the restart |
+|---|---|
+| A run between two steps | Carries on with the next step |
+| A run waiting for a person's decision | Still waiting; the decision finds it |
+| A run whose assistant was working | Ends as failed with "Interrupted by a restart."; for an agent on a timetable that is tried again, five minutes later, unless it had already done something a second try would do again |
+| A try waiting for its time | Still waiting: it is a row of the database |
+| A test | Ended, and says that the Desk restarted; its copy of data is deleted |
+
+Nothing an agent's run needs is kept in memory only, except the copy a test reads.
+
+## What a test puts on disk
+
+A test reads a copy of data, never the workspace's own tables. The copy is a SQLite file of its own under
+`<data dir>/sandbox/`, a directory only the engine's user may open (mode 700). It is deleted when the test ends,
+whichever way it ends, and every file left in that directory is deleted when the engine starts.
+
+- A test on the sample company copies 2,575 invented rows (2,038 ledger lines, 501 invoices and bills, 36
+  statement lines; counted on this commit with `sandbox.of_sample`).
+- A test on a workspace's own data copies its datasets up to the last day asked for: at most 2,000,000 rows, and
+  a workspace with more is refused. Leave room for that on the data volume.
+- Four tests at most are under way on a Desk at once, and one for an agent.
+
+The sample company and the synthetic books the templates are checked against are part of the engine's package
+(`engine/desk_engine/studio/sample_data/`, about 360 KB). They are invented, and they are never copied into a
+workspace.
+
+## What is fixed
+
+These are constants of the code. There is no setting for any of them.
+
+| What | Value | Where |
+|---|---|---|
+| How often timetables are read | every 15 seconds | `app.py` |
+| A run is ended after | 24 hours | `schedule.RUN_SECONDS` |
+| A test is ended after | 1 hour | `schedule.TEST_SECONDS` |
+| "Late" begins at | 5 minutes | `schedule.LATE` |
+| Tries of one time | 3, after 5 and then 30 minutes | `schedule.MAX_ATTEMPTS`, `RETRY_AFTER` |
+| Tests kept for an agent | 20 | `service.TESTS_KEPT` |
+| Tests under way on a Desk | 4 | `service.TESTS_AT_ONCE` |
+| Rows a test may copy | 2,000,000 | `sandbox.ROWS_MAX` |
+
+## What there is not
+
+- No stop for a whole workspace or a whole server that the operator holds. An admin pauses or archives an agent,
+  and the owner or an admin stops a run.
+- No limit on how many agents a workspace has, on how many agents run at the same moment, or on how often a
+  timetable may run (a cron expression may name every minute).
+- No pausing of an agent whose runs keep failing.

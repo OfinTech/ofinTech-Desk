@@ -338,32 +338,44 @@ class Workflows:
 
     # -- runs ------------------------------------------------------------------------------------
     def start(self, workspace: dict[str, Any], wf: dict[str, Any], trigger: dict[str, Any], started_by: str, *,
-              mode: str = "real") -> str:
+              mode: str = "real", slot: str | None = None, waiting: dict[str, Any] | None = None,
+              advance: tuple[str, float | None] | None = None) -> str:
         # a run of a Studio agent starts from the version that is switched on and keeps its own copy of the steps;
         # the Studio refuses here when the agent is not switched on (see desk_engine.studio). A test starts from
         # the newest version saved and has one step: the agent's own.
+        #
+        # ``slot``, ``waiting`` and ``advance`` are an agent's alone (desk_engine.studio.schedule): the time of
+        # its timetable this run is for, the row of a try that was waiting for its time and now becomes the run,
+        # and the timetable's row with its next time, moved on in the transaction that writes the run.
         agent = self.engine.studio.run_header(workspace, wf["agent_id"], mode, trigger) if wf.get("agent_id") else None
         definition = agent["definition"] if agent else wf.get("definition")
         if isinstance(definition, dict):
             require_complete(WorkflowDef.model_validate(definition), "run")
-        run_id = new_id("wr_")
+        run_id = waiting["id"] if waiting else new_id("wr_")
         context = {"trigger": trigger, "steps": {}, "workspace": {"name": workspace["name"],
                                                                   "currency": workspace.get("base_currency")},
                    "today": datetime.now(UTC).date().isoformat(), "workflow": {"name": wf["name"]}}
         if agent and agent.get("today"):
-            context["today"] = agent["today"]          # a test stands on the day its data ends
+            # an agent's day is its workspace's, as the assistant's own is; a test stands on the day its data ends
+            context["today"] = agent["today"]
+        ts = now()
         values = {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"], "trigger": dumps(trigger),
                   "status": "running", "step_index": 0, "context": dumps(context), "log": "[]",
-                  "started_by": started_by, "started_at": now()}
+                  "started_by": started_by, "started_at": ts}
         if agent:
+            attempt = int(waiting["attempt"]) if waiting else 1
             values |= {"agent_id": agent["agent_id"], "agent_version": agent["agent_version"], "mode": agent["mode"],
-                       "definition": dumps(agent["definition"])}
-            self.engine.db.insert("workflow_runs", values)
+                       "definition": dumps(agent["definition"]), "slot": slot, "attempt": attempt,
+                       "retry_of": waiting["retry_of"] if waiting else None,
+                       "deadline_at": ts + self.engine.studio.run_seconds(agent["mode"])}
+            # one run of an agent at a time, and a time of its timetable once: refused here, before anything starts
+            self.engine.studio.admit(values, waiting=run_id if waiting else None, advance=advance)
             # a test is not a run of record: it is written down under a name of its own, so that nobody counting
             # an agent's runs counts its tests
             self.engine.audit(workspace["id"], started_by, "agent.test" if agent["mode"] == "test" else "agent.run",
                               agent["agent_id"], {"run_id": run_id, "trigger": trigger.get("type"),
                                                   "version": agent["agent_version"], "mode": agent["mode"]}
+                              | ({"slot": slot, "attempt": attempt} if slot else {})
                               | ({"data": (trigger.get("test") or {}).get("kind"),
                                   "to": (trigger.get("test") or {}).get("to")} if agent["mode"] == "test" else {}),
                               resource_type="agent")
@@ -421,31 +433,52 @@ class Workflows:
         run["log"] = dumps(log_items)
         self.engine.db.execute("UPDATE workflow_runs SET log = ? WHERE id = ?", (run["log"], run["id"]))
 
-    def _finish(self, run: dict[str, Any], status: str, error: str | None = None) -> None:
-        self.engine.db.execute("UPDATE workflow_runs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
-                               (status, error, now(), run["id"]))
-        wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
+    def _finish(self, run: dict[str, Any], status: str, error: str | None = None, *, code: str | None = None,
+                reason: str | None = None) -> bool:
+        """Ends a run, once: a run that has ended already is left as it ended, and False is returned.
+
+        ``code`` is why the assistant's step failed, where it has a code. ``reason`` is why the Studio ended an
+        agent's run, as a code its interface has words for. For a run an agent's timetable started, the Studio is
+        asked whether the run is tried again; the try is written in the transaction that ends this one, so a stop
+        of the engine between the two cannot lose it."""
         agent_id = run.get("agent_id")
         test = bool(agent_id) and run.get("mode") == "test"
+        again = self.engine.studio.retry_plan(run, status, code) if agent_id and not test else None
+        ts = now()
+        with self.engine.db.tx() as c:
+            ended = c.execute("UPDATE workflow_runs SET status = ?, error = ?, reason = ?, finished_at = ? WHERE id = ? "
+                              "AND finished_at IS NULL", (status, error, reason, ts, run["id"])).rowcount
+            if ended and again:
+                self.engine.studio.plan_retry(c, run, again, ts)
+        if not ended:
+            return False
+        wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ?", (run["workflow_id"],))
         if test:
             self.engine.studio.test_ended(run)      # the copy it read is thrown away, however the test ended
         if agent_id:
             self.engine.audit(run["workspace_id"], run.get("started_by"),
                               f"agent.test.{status}" if test else f"agent.run.{status}", agent_id,
                               {"run_id": run["id"], "version": run.get("agent_version"), "mode": run.get("mode"),
-                               "error": error}, resource_type="agent")
+                               "error": error} | ({"reason": reason} if reason else {})
+                              | ({"attempt": run.get("attempt")} if run.get("slot") else {})
+                              | ({"retry": {"attempt": again["attempt"], "after": again["start_after"]}} if again else {}),
+                              resource_type="agent")
         else:
             self.engine.audit(run["workspace_id"], run.get("started_by"), f"workflow.run.{status}", run["workflow_id"],
                               {"run_id": run["id"], "name": wf["name"] if wf else None, "error": error})
-        if wf and status in {"failed"} and not test:     # a test's owner is looking at it: nothing is sent about it
+        # a test's owner is looking at it, and a run that is tried again has not failed yet: nothing is sent
+        if wf and status in {"failed"} and not test and not again:
             if agent_id:
+                tries = int(run.get("attempt") or 1)
                 self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
-                                   f"Agent '{wf['name']}' failed: {error}", f"/agents/{agent_id}?run={run['id']}")
+                                   f"Agent '{wf['name']}' failed" + (f" after {tries} tries" if tries > 1 else "")
+                                   + f": {error}", f"/agents/{agent_id}?run={run['id']}")
             else:
                 self.engine.notify(run["workspace_id"], wf["created_by"], "workflow",
                                    f"Workflow '{wf['name']}' failed: {error}", f"/workflows/{wf['id']}?run={run['id']}")
         if status in {"done", "failed", "stopped", "rejected"}:
             asyncio.get_running_loop().create_task(self.engine.channels.on_workflow_finished(run["id"]))
+        return True
 
     async def _advance_safely(self, run_id: str) -> None:
         try:
@@ -478,6 +511,14 @@ class Workflows:
         # the run acts as the workflow's creator; a creator who left the workspace or whose account was disabled
         # can no longer act, so the run stops here rather than with that person's old rights
         if not self._may_act(workspace["id"], owner):
+            if run.get("agent_id"):
+                # for an agent this is not a failure of its work: it is stopped, and says in whose name it ran
+                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real")
+                reason, why = cause or ("owner_cannot_act", "The agent's owner can no longer act in this workspace, "
+                                                             "so its run stopped.")
+                self._log(run, "-", why, "error")
+                self._finish(run, "stopped", why, reason=reason)
+                return
             self._log(run, "-", "The workflow's creator is no longer an active member of this workspace; the run stops.", "error")
             self._finish(run, "failed", "The workflow's creator is no longer an active member of this workspace.")
             return
@@ -492,12 +533,12 @@ class Workflows:
                 break
             if run.get("agent_id"):
                 # an agent that was paused, archived or deleted while this run was under way goes no further
-                why = engine.studio.stop_reason(workspace["id"], run["agent_id"], run.get("mode") or "real")
-                if why:
+                cause = engine.studio.stop_cause(workspace["id"], run["agent_id"], run.get("mode") or "real")
+                if cause:
                     engine.db.execute("UPDATE workflow_runs SET step_index = ?, context = ? WHERE id = ?",
                                       (index, dumps(context), run_id))
-                    self._log(run, "-", why, "error")
-                    self._finish(run, "stopped", why)
+                    self._log(run, "-", cause[1], "error")
+                    self._finish(run, "stopped", cause[1], reason=cause[0])
                     return
             step = definition.steps[index]
             jump: int | None = None
@@ -805,9 +846,17 @@ class Workflows:
             return
         if agent_run["status"] == "error":
             self._log(run, step.id, agent_run.get("error") or "Agent failed.", "error")
-            if loads(agent_run["state"], {}).get("error_code") == "agent_stopped":
-                # its agent was paused, archived or deleted: stopped by a person, which is not a failure
-                self._finish(run, "stopped", agent_run.get("error"))
+            code = loads(agent_run["state"], {}).get("error_code")
+            if code == "agent_stopped":
+                # its agent was paused, archived or deleted, or its owner can no longer act: stopped, which is not
+                # a failure of its work
+                cause = self.engine.studio.stop_cause(run["workspace_id"], run.get("agent_id"), run.get("mode") or "real")
+                self._finish(run, "stopped", agent_run.get("error"), reason=cause[0] if cause else None)
+                return
+            if code == "stopped_by_user" and run.get("agent_id"):
+                # its owner stopped the conversation the agent was working in, or deleted it: that person stopped
+                # the run, which is not a failure of its work (a workflow's run fails here, as it always has)
+                self._finish(run, "stopped", agent_run.get("error"), reason="cancelled")
                 return
             if step.on_error == "continue":
                 context = loads(run["context"], {})
@@ -816,7 +865,7 @@ class Workflows:
                                        "WHERE id = ?", (parent["step"] + 1, dumps(context), run["id"]))
                 self._spawn(run["id"])
                 return
-            self._finish(run, "failed", agent_run.get("error"))
+            self._finish(run, "failed", agent_run.get("error"), code=code)
             return
         if agent_run["status"] != "done":
             return
@@ -841,6 +890,16 @@ class Workflows:
             self._log(run, step.id, "Rejected.", "error")
             self._finish(run, "rejected", "An approver rejected this step.")
             return
+        if run.get("agent_id"):
+            # an agent that was paused, archived or deleted while its run waited, or whose owner can no longer act,
+            # goes no further whatever was decided: the approval is closed unused and the run stops
+            cause = self.engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real")
+            if cause:
+                self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'approved'",
+                                       (approval["id"],))
+                self._log(run, step.id, cause[1], "error")
+                self._finish(run, "stopped", cause[1], reason=cause[0])
+                return
         context = loads(run["context"], {})
         if approval["tool"] != "workflow.approval":
             workspace = self.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (run["workspace_id"],))
@@ -897,6 +956,8 @@ class Workflows:
     # -- triggers --------------------------------------------------------------------------------
     async def tick(self) -> None:
         ts = now()
+        # an agent's runs that have run out of time are ended first (desk_engine.studio.schedule)
+        await self.engine.studio.out_of_time(ts)
         # the scheduler asks this every fifteen seconds; off the event loop, like the Telegram poller's read
         due = await self.engine.read(self.engine.db.all, "SELECT * FROM workflows WHERE enabled = 1 AND next_run_at "
                                      "IS NOT NULL AND next_run_at <= ?", (ts,))
@@ -905,6 +966,17 @@ class Workflows:
             if workspace is None:
                 continue
             definition = loads(wf["definition"], {})
+            if wf.get("agent_id"):
+                # an agent's timetable has rules of its own: a time runs once, one run at a time, and a time that
+                # does not start is written down with the reason. The Studio moves the timetable on.
+                try:
+                    self.engine.studio.due(workspace, {**wf, "definition": definition}, ts)
+                except Exception:  # noqa: BLE001 -- one agent that cannot be started must not keep the others waiting
+                    log.exception("scheduled start of agent %s failed", wf["agent_id"])
+                    self.engine.background_failed("agent_schedule")
+                    self.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ? AND enabled = 1",
+                                           (self.next_run(definition, workspace), wf["id"]))
+                continue
             self.engine.db.execute("UPDATE workflows SET next_run_at = ? WHERE id = ?",
                                    (self.next_run(definition, workspace), wf["id"]))
             try:
@@ -912,6 +984,8 @@ class Workflows:
             except AppError as exc:
                 # one workflow or agent that cannot start must not keep the others that are due from starting
                 log.warning("scheduled start of %s refused: %s", wf["id"], exc.message)
+        # and last an agent's tries whose time has come: a time of its timetable that came just now is the newer run
+        await self.engine.studio.tries(ts)
 
     async def poll_email(self) -> None:
         from ..connectors.google import GoogleClient
@@ -981,6 +1055,10 @@ def timeline(definition: dict[str, Any], run: dict[str, Any]) -> list[dict[str, 
             status = "skipped"
         if run["status"] in {"stopped", "failed", "rejected"} and status == "pending" and i > run.get("step_index", 0):
             status = "not run"
+        if run["status"] in {"stopped", "failed", "rejected"} and status in {"running", "waiting"}:
+            # the run was ended from outside while this step was in flight (stopped by a person, out of time): the
+            # step is not still running
+            status = "stopped"
         started = entries[0]["at"] if entries else None
         finished = entries[-1]["at"] if entries and status in {"done", "failed"} else None
         ms = sum(e.get("ms", 0) for e in entries if "ms" in e) or (

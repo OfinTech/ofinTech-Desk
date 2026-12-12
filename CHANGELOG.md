@@ -79,8 +79,27 @@ migrations are applied automatically on start-up and are never rewritten once re
     answered; the model's calls and tokens, with the cost only where the workspace has entered a rate; and what a
     test cannot tell. Where the engine had to assume how a close's bank statement writes its dates, the report
     shows the reconciliation under both readings. The newest twenty tests of an agent are kept.
-  - Adds migrations 27 (`agents`, `agent_versions`) and 28 (an agent's runs, `agent_ability_settings`). What is
-    built and what is not is in `docs/agent-studio/`.
+  - *Timetable.* When an agent may run is decided in one place (`engine/desk_engine/studio/schedule.py`), and the
+    workflow engine asks it. A time of a timetable runs once: the run carries the time the timetable's own clock
+    showed, with the zone, the table has a unique index on it, and the run is written in the transaction that
+    moves the timetable on. One run of an agent at a time: a second start by hand is refused, a time that comes
+    while the last run is working is passed over and listed as such, and a time that comes while the last run only
+    waits for a decision ends that run. A time the Desk could not start on runs once when the Desk is back and says
+    how late it was and how many later times had passed; a timetable can say to leave such a run out instead
+    (`schedule.missed`, in the builder). A run its timetable started that failed because the model could not be
+    reached, or because the Desk restarted, is tried again after five and then thirty minutes, three tries at
+    most, and never when it had done anything a second try would do again: an action a person approved, or a
+    call that makes, changes or sends. A run is ended after a day and a test after an hour. The owner or an admin
+    stops a run or a test that is under way (`POST …/runs/{run}/stop`, `…/tests/{run}/stop`), and stopping or
+    deleting the conversation the agent works in stops its run. A run acts as the agent's owner as written on
+    the agent, with nobody signed in; an owner who is disabled, removed or made a viewer has nothing started,
+    and what their agents have under way stops, before any call the model has just asked for is made. "Today"
+    in what an agent is asked is the workspace's day. `docs/agent-studio/08-workflow-engine.md` and
+    `14-deployment.md`.
+  - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`) and 29 (a
+    run's place on its timetable). What is built and what is not is in `docs/agent-studio/`.
+  - In a run's list of steps, a step that was in flight when its run was ended from outside is shown as stopped,
+    not as still running. This is the workflow engine's own list, so a workflow's run reads the same way.
   - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled
     the order, the date it would have had read the other way (`docs/CLOSE.md`). Statements already stored are not
     changed.

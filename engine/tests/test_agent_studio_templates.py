@@ -623,7 +623,7 @@ class EachTemplate(unittest.TestCase):
         listed = self.h.api("GET", f"/api/w/{self.ws}/agent-templates")
         self.assertEqual([t["id"] for t in listed], list(templates.IDS))
         receivable = listed[0]
-        self.assertEqual((receivable["name"], receivable["schedule"]), ("Accounts receivable follow-up", {"type": "schedule", "cron": "0 8 * * 1", "timezone": None}))
+        self.assertEqual((receivable["name"], receivable["schedule"]), ("Accounts receivable follow-up", {"type": "schedule", "cron": "0 8 * * 1", "timezone": None, "missed": "run"}))
         self.assertEqual([a["id"] for a in receivable["abilities"]], ["ageing_report", "ledger_entries", "calc_arithmetic", "customer_contacts"])
         self.assertEqual(receivable["asks_first"], [{"id": "gmail_create_draft", "title": abilities.title("gmail_create_draft", "en")}])
         arabic = self.h.api("GET", f"/api/w/{self.ws}/agent-templates?lang=ar")

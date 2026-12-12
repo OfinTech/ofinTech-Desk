@@ -18,7 +18,11 @@ An agent that is switched on has one row in ``workflows`` that belongs to it: th
 schedules and runs, and it is the only thing the engine needs to know about agents. The row is never listed, read,
 changed or started as a workflow. A run acts as the agent's owner, starts from the version that is switched on,
 keeps that version until it ends, and may call nothing but the abilities of that version (``scope_for``). Before
-every step the engine asks ``stop_reason``: an agent that was paused, archived or deleted meanwhile goes no further.
+every step the engine asks ``stop_cause``: an agent that was paused, archived or deleted meanwhile goes no further,
+and neither does one whose owner can no longer act in the workspace.
+
+When an agent runs is decided in ``schedule``: a time of its timetable runs once, one run at a time, a run that
+failed for a reason that may pass is tried again, a run does not stay open for ever, and a person can stop one.
 """
 
 from __future__ import annotations
@@ -39,10 +43,11 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import sandbox as sandboxes, trial
+from . import sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, WORK, compile_agent
-from .config import NAME_CHARS, AgentConfig
+from .config import NAME_CHARS, AgentConfig, Timetable
+from .schedule import SCHEDULED, SKIPPED, UNDER_WAY
 from .scope import REAL, TEST, AgentScope
 
 if TYPE_CHECKING:
@@ -63,7 +68,6 @@ COPY_SUFFIX = " (copy)"
 TESTS_KEPT = 20
 TESTS_AT_ONCE = 4
 TEST_DAYS = (7, 30, 90)
-UNDER_WAY = ("running", "waiting", "waiting_approval")
 PERIOD = "The period to look at is {first} to {last}."
 RESTARTED = "The Desk restarted while this test was under way. Start it again."
 
@@ -231,6 +235,8 @@ class Studio:
                 "delete": may_stop,
                 "duplicate": editor,
                 "run": mine and state == ACTIVE,
+                # a run or a test that is under way is stopped by those who may pause the agent
+                "stop": may_stop,
                 # a test is the owner's own trial of the newest version; its report is read by those who oversee
                 "test": mine and state != ARCHIVED,
                 "tests": row["owner_id"] == user_id or role_at_least(role, "admin")}
@@ -388,7 +394,7 @@ class Studio:
                                code="agent_archived")
             newest = c.execute("SELECT config FROM agent_versions WHERE agent_id = ? AND workspace_id = ? AND "
                                "version = ?", (agent_id, ws_id, agent["current_version"])).fetchone()
-            if newest is not None and newest["config"] == dumps(stored):
+            if newest is not None and (newest["config"] == dumps(stored) or self._says_the_same(newest["config"], stored)):
                 return None
             number = agent["current_version"] + 1
             c.execute("INSERT INTO agent_versions (id, agent_id, workspace_id, version, config, note, restored_from, "
@@ -399,6 +405,16 @@ class Studio:
         self._audit(ws_id, user_id, action, agent_id,
                     {"version": number} | ({"restored_from": restored_from} if restored_from else {}))
         return number
+
+    @staticmethod
+    def _says_the_same(kept: str, stored: dict[str, Any]) -> bool:
+        """Whether a version as it was kept says what ``stored`` says, read as this Desk reads it today. A version
+        kept before a choice existed (what a timetable does with a time it could not start on) says what the
+        choice's default says, so saving it again unchanged is still not a new version."""
+        try:
+            return AgentConfig.model_validate(loads(kept, None)).stored() == stored
+        except (ValidationError, ValueError):
+            return False
 
     def save(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, config: AgentConfig,
              note: str = "") -> dict[str, Any]:
@@ -469,9 +485,13 @@ class Studio:
 
     @staticmethod
     def _anchor_off(c: Any, ws_id: str, agent_id: str, ts: float) -> None:
-        """Nothing schedules or starts the agent any more. Its row stays, because its runs hang on it."""
+        """Nothing schedules or starts the agent any more. Its row stays, because its runs hang on it. A try that
+        was waiting for its time is not made."""
         c.execute("UPDATE workflows SET enabled = 0, next_run_at = NULL, updated_at = ? WHERE workspace_id = ? AND "
                   "agent_id = ?", (ts, ws_id, agent_id))
+        c.execute("UPDATE workflow_runs SET status = ?, reason = ?, error = ?, finished_at = ? WHERE workspace_id = ? "
+                  "AND agent_id = ? AND status = ? AND finished_at IS NULL",
+                  (SKIPPED, schedule.NOT_ACTIVE, schedule.WORDS[schedule.NOT_ACTIVE], ts, ws_id, agent_id, SCHEDULED))
 
     def activate(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
         """The owner switches on the newest version. It is checked against the workspace as it is now, and it must
@@ -614,8 +634,11 @@ class Studio:
         if row["state"] != ACTIVE or row["active_version"] is None:
             raise Conflict("This agent is not switched on.", code="agent_not_active")
         config = self._config(ws_id, row["id"], row["active_version"])
+        # "today" in what the agent is asked is the workspace's day, the same day the assistant is told in its own
+        # instructions; the engine's default is the day in UTC, which is another day for part of every night
         return {"agent_id": row["id"], "agent_version": row["active_version"], "mode": mode,
-                "definition": compile_agent(config).model_dump(mode="json")}
+                "definition": compile_agent(config).model_dump(mode="json"),
+                "today": self._today(workspace).isoformat()}
 
     def scope_for(self, run: dict[str, Any]) -> AgentScope:
         """What this run may call: the abilities of the version it started with, as long as each is still an
@@ -637,16 +660,29 @@ class Studio:
         return AgentScope(scope.agent_id, scope.agent_version,
                           frozenset(n for n in scope.allow if n in known and n not in off), scope.mode)
 
-    def stop_reason(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> str | None:
-        """Why a run of this agent may go no further, or None. Asked before every step and before the assistant
-        does anything in a turn, so pausing an agent stops what it has under way and not only what it would start."""
-        row = self.engine.db.one("SELECT state FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
+    def stop_cause(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> tuple[str, str] | None:
+        """Why a run of this agent may go no further, as a code and a sentence, or None. Asked before every step,
+        before the assistant does anything in a turn and before a decision on the run is acted on, so pausing an
+        agent stops what it has under way and not only what it would start.
+
+        The owner is asked about each time too. A run acts as that person; when that person is disabled, removed
+        from the workspace or made a viewer, there is nobody for it to act as, and reading with the role of
+        somebody who has left is not something a run goes on doing until it happens to end."""
+        row = self.engine.db.one("SELECT state, owner_id FROM agents WHERE id = ? AND workspace_id = ?",
+                                 (agent_id, ws_id))
         if row is None:
-            return "This agent was deleted, so its run stopped."
+            return schedule.DELETED, schedule.WORDS[schedule.DELETED]
         if mode == REAL and row["state"] != ACTIVE:
             what = {PAUSED: "paused", ARCHIVED: "put in the archive"}.get(row["state"], "switched off")
-            return f"This agent was {what}, so its run stopped."
+            return schedule.NOT_ACTIVE, f"This agent was {what}, so its run stopped."
+        if not self.engine.workflows._may_act(ws_id, row["owner_id"]):  # noqa: SLF001 -- the engine's rule for who a run acts as
+            return schedule.OWNER, schedule.WORDS[schedule.OWNER]
         return None
+
+    def stop_reason(self, ws_id: str, agent_id: str | None, mode: str = REAL) -> str | None:
+        """The sentence of ``stop_cause``, for the assistant's loop, which only needs the words."""
+        cause = self.stop_cause(ws_id, agent_id, mode)
+        return cause[1] if cause else None
 
     def run_now(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
         """The owner starts a run by hand. The agent must be switched on: what runs is what was switched on."""
@@ -657,6 +693,110 @@ class Studio:
             raise Conflict("Switch the agent on before you run it.", code="agent_not_active")
         wf = self.engine.workflows.get(ws_id, row["workflow_id"], agents=True)
         return {"run_id": self.engine.workflows.start(workspace, wf, {"type": "manual"}, user_id)}
+
+    # -- the timetable --------------------------------------------------------------------------------------
+    # The rules are in ``schedule``. These are the doors the workflow engine and the routes come through.
+    async def out_of_time(self, ts: float) -> None:
+        await schedule.out_of_time(self.engine, ts)
+
+    async def tries(self, ts: float) -> None:
+        await schedule.tries(self.engine, ts)
+
+    def due(self, workspace: dict[str, Any], wf: dict[str, Any], ts: float) -> None:
+        schedule.due(self.engine, workspace, wf, ts)
+
+    def admit(self, values: dict[str, Any], *, waiting: str | None = None,
+              advance: tuple[str, float | None] | None = None) -> None:
+        schedule.admit(self.engine, values, waiting=waiting, advance=advance)
+
+    @staticmethod
+    def run_seconds(mode: str) -> int:
+        return schedule.run_seconds(mode)
+
+    def retry_plan(self, run: dict[str, Any], status: str, code: str | None) -> dict[str, Any] | None:
+        return schedule.retry_plan(self.engine, run, status, code)
+
+    @staticmethod
+    def plan_retry(c: Any, run: dict[str, Any], plan: dict[str, Any], ts: float) -> None:
+        """Writes the try that waits for its time, inside the transaction that ends the try before it."""
+        values = schedule.retry_row(run, plan, ts)
+        cols = list(values)
+        c.execute(f"INSERT INTO workflow_runs ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",  # noqa: S608
+                  [values[k] for k in cols])
+
+    def missed_rule(self, ws_id: str, agent_id: str, version: int | None) -> str:
+        """What this version's timetable does with a time it could not start on: ``run`` or ``skip``."""
+        try:
+            config = self._config(ws_id, agent_id, version)
+        except Invalid:
+            return schedule.RUN          # a version that cannot be read does not start at all; the start says so
+        return config.schedule.missed if isinstance(config.schedule, Timetable) else schedule.RUN
+
+    def owner_gone(self, ws_id: str, user_id: str) -> int:
+        """A member was removed from the workspace or made a viewer. What their agents have under way stops now,
+        and a try that was waiting for its time is not made: a run acts as its owner, and there is no longer
+        anybody for these to act as. (An account that is disabled is met at the run's next step, and at the next
+        time of the timetable: ``stop_cause``.) Returns how many runs were stopped."""
+        marks = ", ".join("?" for _ in UNDER_WAY)
+        rows = self.engine.db.all(
+            f"SELECT r.* FROM workflow_runs r JOIN agents a ON a.id = r.agent_id AND a.workspace_id = r.workspace_id "  # noqa: S608
+            f"WHERE r.workspace_id = ? AND a.owner_id = ? AND r.finished_at IS NULL AND r.status IN ({marks}, ?)",
+            (ws_id, user_id, *UNDER_WAY, SCHEDULED))
+        stopped = 0
+        for run in rows:
+            if run["status"] == SCHEDULED:
+                if self.engine.db.execute(
+                        "UPDATE workflow_runs SET status = ?, reason = ?, error = ?, finished_at = ? WHERE id = ? AND "
+                        "status = ?", (SKIPPED, schedule.OWNER, schedule.WORDS[schedule.OWNER], now(), run["id"], SCHEDULED)):
+                    self.engine.audit(ws_id, None, "agent.run.skipped", run["agent_id"],
+                                      {"run_id": run["id"], "slot": run["slot"], "reason": schedule.OWNER,
+                                       "attempt": run["attempt"]}, resource_type="agent")
+            elif schedule.halt(self.engine, run, "stopped", schedule.OWNER, schedule.WORDS[schedule.OWNER]):
+                stopped += 1
+        return stopped
+
+    def _stop(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str,
+              mode: str) -> dict[str, Any]:
+        """A person stops a run or a test that is under way, or a try that is waiting for its time. Those who may
+        pause the agent may: its owner and the workspace's admins."""
+        ws_id = workspace["id"]
+        agent = self._row(ws_id, agent_id)
+        self._must(agent, user_id, role, OWNER_OR_ADMIN)
+        run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ? AND workspace_id = ? AND agent_id = ? AND "
+                                 "mode = ?", (run_id, ws_id, agent_id, mode))
+        what = "test" if mode == TEST else "run"
+        if run is None:
+            raise NotFound("Test not found." if mode == TEST else "Run not found.")
+        if run["status"] == SCHEDULED:
+            # a try that has not started: there is nothing to interrupt, the row is closed
+            if not self.engine.db.execute(
+                    "UPDATE workflow_runs SET status = ?, reason = ?, error = ?, finished_at = ? WHERE id = ? AND "
+                    "status = ?", (SKIPPED, schedule.CANCELLED, schedule.WORDS[schedule.CANCELLED], now(), run_id,
+                                   SCHEDULED)):
+                raise Conflict(f"This {what} has already ended.", code="run_ended")
+        elif run["status"] not in UNDER_WAY:
+            raise Conflict(f"This {what} has already ended.", code="run_ended")
+        elif run["status"] == "running" or schedule.executing(self.engine, run):
+            # delivering its result, or carrying out what a person approved: a moment that is not cut in half
+            raise Conflict(f"This {what} is in the middle of a step that cannot be interrupted. Try again in a moment.",
+                           code="run_busy")
+        elif not schedule.halt(self.engine, run, "stopped", schedule.CANCELLED, schedule.WORDS[schedule.CANCELLED]):
+            raise Conflict(f"This {what} has already ended.", code="run_ended")
+        # the mode is what keeps a test's entry from an outgoing webhook (``webhooks.of_a_test``)
+        self._audit(ws_id, user_id, "agent.test.stop" if mode == TEST else "agent.run.stop", agent_id,
+                    {"run_id": run_id, "was": run["status"], "mode": mode})
+        if mode == REAL and user_id != agent["owner_id"]:
+            who = self.engine.db.one("SELECT name FROM users WHERE id = ?", (user_id,))
+            self.engine.notify(ws_id, agent["owner_id"], "workflow",
+                               f"{(who or {}).get('name') or 'An admin'} stopped a run of agent '{agent['name']}'.",
+                               f"/agents/{agent_id}?run={run_id}")
+        return {"id": run_id, "status": self.engine.db.scalar("SELECT status FROM workflow_runs WHERE id = ?", (run_id,))}
+
+    def stop_run(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str) -> dict[str, Any]:
+        return self._stop(workspace, user_id, role, agent_id, run_id, REAL)
+
+    def stop_test(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str) -> dict[str, Any]:
+        return self._stop(workspace, user_id, role, agent_id, run_id, TEST)
 
     # -- who reads what a run produced -------------------------------------------------------------------
     # Every member sees that an agent ran, when, with which version and how it went. What it produced is another
@@ -677,27 +817,40 @@ class Studio:
         return delivered and (audience == "everyone" or (audience == "editors" and role_at_least(role, "editor")))
 
     @staticmethod
-    def _without_result(run: dict[str, Any]) -> dict[str, Any]:
+    def _timing(run: dict[str, Any], trigger: dict[str, Any]) -> dict[str, Any]:
+        """What a run's row says about its place on the timetable, for the list and for the run itself: the time it
+        was for, which try it is and of how many, when a try that waits will start, how late it started, how many
+        later times had passed by then, and why the Studio ended it or passed it over. No words of the run."""
+        slot = run.get("slot")
+        return {"slot": slot, "attempt": int(run.get("attempt") or 1), "tries": schedule.MAX_ATTEMPTS if slot else None,
+                "retry_of": run.get("retry_of"), "start_after": run.get("start_after"),
+                "due": trigger.get("due"), "late": trigger.get("late"), "missed": trigger.get("missed"),
+                "reason": run.get("reason")}
+
+    @classmethod
+    def _without_result(cls, run: dict[str, Any]) -> dict[str, Any]:
         """The run as anybody in the workspace may see it: that it happened and how each step went, and no words."""
         shown = {k: run.get(k) for k in ("id", "status", "agent_id", "agent_version", "mode", "started_by", "started_at",
                                          "finished_at")}
         shown["trigger"] = {"type": (run.get("trigger") or {}).get("type")}
         shown["timeline"] = [{k: s.get(k) for k in ("id", "name", "type", "status", "started_at", "finished_at", "ms")}
                              for s in run.get("timeline") or []]
-        return shown | {"error": None, "result_hidden": True}
+        return shown | cls._timing(run, run.get("trigger") or {}) | {"error": None, "result_hidden": True}
 
     def runs(self, ws_id: str, agent_id: str, user_id: str, role: str, *, before: float | None = None,
              limit: int = RUNS_PAGE) -> dict[str, Any]:
         agent = self._row(ws_id, agent_id)
         limit = max(1, min(limit, RUNS_PAGE_MAX))
         rows = self.engine.db.all(
-            "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at FROM "
-            "workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND started_at < ? "
-            "ORDER BY started_at DESC LIMIT ?",
+            "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at, slot, attempt, "
+            "retry_of, start_after, reason FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
+            "started_at < ? ORDER BY started_at DESC LIMIT ?",
             (agent_id, ws_id, REAL, before if before is not None else now() + 1, limit + 1))
         overseen = self._oversees(agent, user_id, role)
         for r in rows:
-            r["trigger"] = (loads(r["trigger"], {}) or {}).get("type")
+            trigger = loads(r["trigger"], {}) or {}
+            r |= self._timing(r, trigger)
+            r["trigger"] = trigger.get("type")
             if not overseen:
                 r["error"] = None          # an error can quote what the run was reading
         more = len(rows) > limit
@@ -708,8 +861,10 @@ class Studio:
         out = self.engine.workflows.run_out(ws_id, run_id)
         if out.get("agent_id") != agent_id or out.get("mode") == TEST:      # a test is read through its report
             raise NotFound("Run not found.")
+        if out["status"] in (SKIPPED, SCHEDULED):
+            out["timeline"] = []            # nothing of it has run: there are no steps to show
         if self._reads_result(agent, out, user_id, role):
-            return out | {"result_hidden": False}
+            return out | self._timing(out, out.get("trigger") or {}) | {"result_hidden": False}
         return self._without_result(out)
 
     # -- tests ------------------------------------------------------------------------------------------------
@@ -881,7 +1036,7 @@ class Studio:
         agent = self._row(ws_id, agent_id)
         self._reads_tests(agent, user_id, role)
         rows = self.engine.db.all(
-            "SELECT id, status, agent_version, trigger, error, started_at, finished_at FROM workflow_runs WHERE "
+            "SELECT id, status, agent_version, trigger, error, reason, started_at, finished_at FROM workflow_runs WHERE "
             "agent_id = ? AND workspace_id = ? AND mode = ? ORDER BY started_at DESC LIMIT ?",
             (agent_id, ws_id, TEST, TESTS_KEPT))
         for r in rows:

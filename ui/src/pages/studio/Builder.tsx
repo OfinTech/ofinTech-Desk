@@ -11,8 +11,8 @@ import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
   draftProblems, emptyConfig, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst, rulesWords,
   sameConfig, scheduleWords, toSave, weekdayName,
-  type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Proposal, type Recipients, type Schedule,
-  type Template,
+  type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Missed, type Proposal, type Recipients,
+  type Schedule, type Template,
 } from "../../lib/studio";
 import { Facts, Problems, translated, useCatalog } from "./parts";
 
@@ -383,7 +383,8 @@ function WhenAndWho({ draft, set }: StepProps): ReactNode {
   const [own, setOwn] = useState(choice.every === "custom");      // "another timetable" stays open while it is typed
   const every: Every = own ? "custom" : choice.every;
   const zone = (draft.schedule.type === "schedule" && draft.schedule.timezone) || null;
-  const write = (c: Choice) => set({ schedule: { type: "schedule", cron: cronOf(c), timezone: zone } });
+  const missed: Missed = draft.schedule.type === "schedule" && draft.schedule.missed === "skip" ? "skip" : "run";
+  const write = (c: Choice) => set({ schedule: { type: "schedule", cron: cronOf(c), timezone: zone, missed } });
   const at = clock(choice.hour, choice.minute);   // a time the list does not offer (08:05, set elsewhere) is still shown as it is
   const reviewed = reviewedFirst(draft);
   const others = draft.output.recipients !== "me";
@@ -419,10 +420,21 @@ function WhenAndWho({ draft, set }: StepProps): ReactNode {
             {every === "custom" && (
               <Field label={tr("Timetable (cron)")} hint={tr("minute hour day month weekday, e.g. 0 8 * * 1 = Mondays 08:00")}>
                 <input className="input code-input" dir="ltr" value={draft.schedule.type === "schedule" ? draft.schedule.cron : ""} maxLength={100}
-                  onChange={(e) => set({ schedule: { type: "schedule", cron: e.target.value, timezone: zone } })} /></Field>
+                  onChange={(e) => set({ schedule: { type: "schedule", cron: e.target.value, timezone: zone, missed } })} /></Field>
             )}
             <NextRuns schedule={draft.schedule} />
             <p className="xs muted">{zone ? tr("Times are in {zone}.", { zone }) : tr("Times are in the workspace's time zone, {zone}.", { zone: ws.timezone })}</p>
+            <fieldset className="studio-rows studio-missed">
+              <legend className="small">{tr("If the Desk is off when a run is due")}</legend>
+              {(["run", "skip"] as Missed[]).map((rule) => (
+                <label key={rule} className="check small"><input type="radio" name="missed" checked={missed === rule}
+                  onChange={() => draft.schedule.type === "schedule" && set({ schedule: { ...draft.schedule, missed: rule } })} />
+                  <span>{rule === "run" ? tr("Start it once when the Desk is back") : tr("Leave it out and wait for the next time")}
+                    <span className="xs muted pick-why">{rule === "run"
+                      ? tr("However many of its times had passed by then, it runs once, and its page says how late it started.")
+                      : tr("A run that would start five minutes late or more does not start. Its page says that it was left out.")}</span></span></label>
+              ))}
+            </fieldset>
           </div>
         )}
       </fieldset>

@@ -1,8 +1,9 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step S4: from a sentence or by hand, through the
-five steps of the builder. It describes what the screens do today. Later steps add to it in the pull request that
-builds each part (templates, the test run, teams). The Arabic guide is `13-user-guide.ar.md`.
+**What this file is.** How to use Agent Studio as it stands after step S7: from a sentence, from a template or by
+hand, through the five steps of the builder, with a test before it is switched on and a timetable after. It
+describes what the screens do today. Later steps add to it in the pull request that builds each part (approvals
+and activity, teams). The Arabic guide is `13-user-guide.ar.md`.
 
 ## What an agent is
 
@@ -117,6 +118,9 @@ Things worth knowing at each step:
 - **Timetable.** Every day, Monday to Friday, Sunday to Thursday, once a week, once a month, or another timetable
   written as a cron expression. The working week is named in full because it is not the same week everywhere. Times
   are in the workspace's time zone, and the page shows the next three times the timetable would start the agent.
+  Under it you say what happens **if the Desk is off when a run is due**: *Start it once when the Desk is back*
+  (what a timetable does unless you say otherwise) or *Leave it out and wait for the next time*. "An agent on a
+  timetable" below says what each means.
 - **Who hears the result.** Only you, admins and owners, editors and above, or everyone in the workspace. There is
   no field for an address: a result goes to members of the workspace and to nobody else.
 - **Reading the result first.** When the result goes to anybody but you, a person reads it and approves it before it
@@ -136,8 +140,11 @@ with a button to start again from what is saved. Nothing of an agent's words is 
 - **To finish**: what stands between the agent and being switched on, when there is anything.
 - **What this agent does**: the same plain-words description as the last step of the builder, with the next run of
   a timetable on the timetable's own clock.
-- **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. Opening
-  one shows its steps and what the agent produced. A run that is under way is read again by itself. Everybody in
+- **Runs**: each run with how it started (by hand or on its timetable), the version it ran and how it went. A time
+  of the timetable that did not run is in the list too, marked *did not run*, and so is a try that is waiting for
+  its time, marked *will try again*. Opening one shows its steps and what the agent produced, and for a run on
+  its timetable the time it was for, whether it started late, and why it was passed over or ended when the Desk
+  did that. A run that is under way is read again by itself, and has a button to stop it. Everybody in
   the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
   admins, and to the people the result was delivered to. The conversation in which the agent did the work is a
   private conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
@@ -151,7 +158,8 @@ What you can do there:
 |---|---|---|
 | **Switch on** | The owner | The newest version is checked against the workspace as it is now and put to work. The page asks first, saying when it will run and that it works as you |
 | **Test** | The owner, unless the agent is in the archive | The newest version is tried once, switched on or not. Nothing is sent, created or changed |
-| **Run now** | The owner, while the agent is on | A run starts at once, whatever the timetable says |
+| **Run now** | The owner, while the agent is on and no run of it is under way | A run starts at once, whatever the timetable says. While another run is under way the page says so instead |
+| **Stop this run**, **Do not try again** | The owner or an admin | The run stops where it is: the assistant is cut off, and anything it was waiting to have approved can no longer be approved. A try that was waiting for its time is not made. When an admin stops a run, its owner is told who did |
 | **Pause** | The owner or an admin | Nothing starts the agent any more, and a run that is under way stops at its next step |
 | **Resume** | The owner | The version that was on is checked again and goes back to work |
 | **Edit** | The owner | Opens the builder. Saving makes a new version |
@@ -159,6 +167,36 @@ What you can do there:
 | **Make a copy** | Anybody with the editor role | A new draft that is yours, with none of the original's history and nothing switched on |
 | **Put in the archive** / **Take out of the archive** | The owner or an admin; the owner takes it out | In the archive an agent cannot run or be changed. It comes out as a draft |
 | **Delete** | The owner or an admin | The agent and its versions are removed, and its tests with them. Its runs and what the audit log says about it are kept |
+
+## An agent on a timetable
+
+An agent on a timetable starts by itself. Nobody has to be signed in for that: it works as its owner because the
+owner is written on the agent, and what that person may do is looked up again each time something is about to
+happen.
+
+- **A time runs once.** Each time of the timetable has one run, whatever else happens to the Desk at that moment.
+- **One run at a time.** While a run is under way, **Run now** is refused. If the next time of the timetable comes
+  while the last run is still working, that time is passed over and the list says *did not run*; you are told once,
+  not every time. If the last run is only waiting for somebody's decision, it is ended, because nobody decided in
+  time, and the new run starts: the reader finds the newer result in the Inbox, not the stale one.
+- **A time the Desk could not start on.** A Desk that was switched off, or a computer that was asleep, starts the
+  run once when it is back. The run says the time it was for, when it really started, and how many later times had
+  passed by then; those are not run. If you chose *Leave it out* in the builder, a run that would start five
+  minutes late or more does not start, and the list says so.
+- **Trying again.** When a run on its timetable fails because the model could not be reached, or because the Desk
+  restarted in the middle of it, it is tried again after five minutes and, if that fails too, after thirty more. You
+  are told it failed only when the third try has failed. It is not tried again when it had already done something
+  a second try would do twice: when a person had approved one of its actions, or when it had created, changed or
+  sent something. A run you start by hand is not tried again either; you are looking at it and you decide.
+- **A day at most.** A run that has not finished a day after it started is ended and marked as failed. The usual
+  cause is a decision nobody made.
+- **When its owner can no longer act.** If the owner is removed from the workspace, made a viewer, or has their
+  account disabled, the agent's runs stop and its timetable starts nothing: each time is marked *did not run*, and
+  the workspace's admins are told once. Nothing is deleted. When the owner can act again the timetable goes on.
+- **Whose clock.** A timetable with no time zone of its own follows the workspace: if an admin changes the
+  workspace's time zone, the next run moves to the new clock at once. On the night a clock is put back and shows an
+  hour twice, a time in that hour runs once; on the night it is put forward, a time it never shows runs when the
+  clock jumps over it. "Today" in what the agent is asked is the workspace's day.
 
 ## Testing an agent
 
@@ -202,7 +240,8 @@ What a test cannot tell you is written at the end of every report. The two that 
 model may word its result differently the next time; and a copy of your data up to a past day is your data as it
 stands today less the later rows, not your data as it stood on that day.
 
-The newest twenty tests of an agent are kept. One test of an agent runs at a time.
+The newest twenty tests of an agent are kept. One test of an agent runs at a time. A test that is under way has a
+**Stop the test** button, for the owner and for admins, and a test that has not finished after an hour is ended.
 
 ## Changing an agent that is switched on
 
@@ -220,8 +259,14 @@ engine on every step and not by the screens; `05-permissions-and-governance.md` 
 
 - An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
   already repeats comes with later steps, and so do teams of agents.
-- A test cannot be stopped once it has started; it ends by itself. A workspace whose datasets hold more than two
-  million rows up to the last day cannot be copied for a test; the sample company can still be used.
+- A workspace whose datasets hold more than two million rows up to the last day cannot be copied for a test; the
+  sample company can still be used.
+- An agent whose runs keep failing is not paused by the Desk. Each time of its timetable is tried, and you are
+  told each time one finally fails; pausing it is yours to do.
+- The numbers above are the same for every agent and cannot be changed: a day for a run, an hour for a test, five
+  minutes for "late", three tries.
+- A run cannot be stopped in the moment it is delivering its result or carrying out something a person approved.
+  The page says so; a moment later it can.
 - A test's own messages (why it failed, for example) and the words of each action it lists are in English.
 - A template is part of the Desk. There is no catalog to add templates from and no file to import one from yet.
 - The engine's own messages (for example why a field was refused) are in English in every language of the

@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S4. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step S7. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -29,12 +29,14 @@ translates from.
 | `POST agents/{id}/archive` | editor | owner or admin | | The agent |
 | `POST agents/{id}/unarchive` | editor | owner | | The agent, a draft again |
 | `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
-| `POST agents/{id}/run` | editor | owner; the agent is switched on | | `{"run_id"}` |
-| `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=` |
-| `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
+| `POST agents/{id}/run` | editor | owner; the agent is switched on and has no run under way | | `{"run_id"}` |
+| `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=`. A time of the timetable that was passed over and a try that waits for its time are rows here too (below) |
+| `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its place on the timetable and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
+| `POST agents/{id}/runs/{run}/stop` | editor | owner or admin | | `{"id", "status"}`: `stopped` for a run that was under way, `skipped` for a try that was waiting for its time |
 | `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
 | `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests"}`: the tests that are kept, newest first, each with what it was tried on and how it ended |
 | `GET agents/{id}/tests/{run}` | viewer | owner or admin | | A test's report (below). `?lang=` for the titles of the abilities |
+| `POST agents/{id}/tests/{run}/stop` | editor | owner or admin | | `{"id", "status": "stopped"}`. The copy the test was reading is thrown away |
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
@@ -62,7 +64,7 @@ person's own language.
   "current_version": 3,
   "active_version": 2,
   "pending_changes": true,
-  "schedule": {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh"},
+  "schedule": {"type": "schedule", "cron": "0 8 * * 1-5", "timezone": "Asia/Riyadh", "missed": "run"},
   "next_run_at": 1797051600.0,
   "last_run": {"id": "wfr_81c0…", "status": "done", "started_at": 1796965200.3, "finished_at": 1796965241.9},
   "problems_count": 0,
@@ -71,14 +73,17 @@ person's own language.
   "config": {"schema_version": 1, "name": "Overdue invoices", "…": "…"},
   "problems": [],
   "can": {"edit": true, "activate": true, "pause": true, "resume": false, "archive": true, "unarchive": false,
-          "delete": true, "duplicate": true, "run": true}
+          "delete": true, "duplicate": true, "run": true, "stop": true, "test": true, "tests": true}
 }
 ```
 
 The example is invented. A summary in the list has the fields down to `updated_at`. `state` is `draft`, `ready`,
 `active`, `paused` or `archived`. `pending_changes` is true when the agent is on or paused and a newer version than
 the one switched on has been saved. `next_run_at` is when the timetable next starts the agent, and is empty for an
-agent that is not switched on or has no timetable. `last_run` is the newest real run, or empty. `problems_count` is
+agent that is not switched on or has no timetable. `schedule.missed` is what the timetable does with a run the Desk
+could not start on time: `run` (start it once when the Desk is back; what a timetable does unless told otherwise)
+or `skip`. `last_run` is the newest real run, or empty; it may be a time that was passed over (`skipped`) or a try
+that waits (`scheduled`). `problems_count` is
 how many things stand between the newest version and being switched on; the list itself, `problems`, comes with one
 agent and not with the list of them. `config` is the newest version. `can` says what this caller may do now, so an
 interface need not repeat the rules; the server decides again on every request.
@@ -87,6 +92,24 @@ Each problem is `{"field", "code", "message"}`, with `name` when it is about one
 `unreadable`, `owner_cannot_act`, `no_work`, `no_abilities`, `unknown_ability`, `role_too_low`, `ability_off`,
 `sealed`, `not_available` and `skill_off` (`PROBLEM_CODES` in `desk_engine/studio/service.py`). The interface has a
 sentence for each in its four languages, and `tests/test_agent_studio_interface.py` fails when a code has none.
+
+## A run and the timetable
+
+A row of `GET agents/{id}/runs`, and the run itself, carry the run's place on the timetable. Every member sees
+these; they hold none of the run's words.
+
+| Field | Meaning |
+|---|---|
+| `status` | `running`, `waiting` (the assistant is working), `waiting_approval`, `done`, `failed`, `stopped`, `rejected`; and two only an agent's run has: `scheduled`, a try that waits for its time, and `skipped`, a time of the timetable that did not run |
+| `trigger` | `schedule` or `manual` |
+| `slot` | For a run its timetable started: the time the timetable's own clock showed, with the zone, as in `2026-12-14T08:00[Asia/Riyadh]`. Empty for a run started by hand |
+| `due`, `late`, `missed` | The moment the time was due; how many seconds late the run started, when that is five minutes or more; how many later times of the timetable had also passed by then and were not run |
+| `attempt`, `tries`, `retry_of` | Which try of its time this is, out of how many at most (3), and the first try's run. `tries` is empty for a run started by hand, which is never tried again |
+| `start_after` | For `scheduled`: when the try starts |
+| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline` (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
+
+A `skipped` or `scheduled` row has no steps: `timeline` is empty. The interface has a sentence for each reason in
+its four languages, and `tests/test_agent_studio_interface.py` fails when a reason has none.
 
 ## A proposed draft
 
@@ -132,6 +155,7 @@ has ended (`done`, `failed`, `stopped`). A run is not served here and a test is 
 | Field | Meaning |
 |---|---|
 | `id`, `status`, `agent_version`, `started_at`, `finished_at`, `error` | The test |
+| `reason` | Why the Studio ended it, when it did: `cancelled` (a person stopped it), `deadline` (it had not finished after an hour), `owner_cannot_act`. Empty otherwise |
 | `data` | What it was tried on: `kind` (`sample` or `workspace`), `company` (the sample's name), `from`, `to`, `today` (the day the agent was told it is), `closes` (month-end closes copied) and `datasets` |
 | `data.datasets[]` | `name`; `rows` in the workspace; `kept` in the copy; `later`, left out as dated after `to`; `undated`, kept with no date; `in_period`, dated from `from` to `to`; `by`: `posting_date`, `earliest_date` or `no_date`; `first` and `last` date |
 | `result` | What the agent wrote, or null |
@@ -145,7 +169,8 @@ has ended (`done`, `failed`, `stopped`). A run is not served here and a test is 
 | `cost` | `model`, `model_calls`, `tokens`, and `money`: `{amount, currency}` at the rate the workspace entered for the model, or null when it entered none |
 | `limits[]` | What this test cannot tell its reader, as codes: `one_run`, `invented`, `as_it_is_now`, `earlier_rows_kept`, `not_copied`, `no_memory`, `not_delivered` |
 
-An agent's `can` has two more entries: `test` (the caller may start one) and `tests` (the caller may read them).
+An agent's `can` has three more entries: `test` (the caller may start one), `tests` (the caller may read them) and
+`stop` (the caller may stop a run or a test that is under way: the owner and admins).
 
 ## An ability
 
@@ -186,6 +211,9 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_changed` | The agent was saved or moved while this request was switching it on |
 | 409 | `agent_not_active` | Also: a run was asked of an agent that is not switched on |
 | 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
+| 409 | `agent_running` | `run` while a run of the agent is under way. One run of an agent at a time |
+| 409 | `run_ended` | `stop` for a run or a test that has already ended |
+| 409 | `run_busy` | `stop` in the moment an approved action is being carried out or the result is being delivered. Try again in a moment |
 | 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
 | 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
 | 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems. Also a test of an agent with nothing to do or nothing to do it with |
@@ -198,3 +226,6 @@ first time the version was switched on and is empty for a version that never was
 | 422 | `agent_not_compilable` | The workflow engine's validator refused what the version compiles to |
 
 Every `403` is written to the audit log as `access.denied` by the router.
+
+`slot_taken` is a code the engine uses with itself (a time of a timetable that has its run already); no request
+of a person's is answered with it.

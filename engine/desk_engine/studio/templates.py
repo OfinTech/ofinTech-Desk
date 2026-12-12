@@ -503,7 +503,8 @@ def fields(template: dict[str, Any], lang: str) -> dict[str, Any]:
     cron = _cron(s.get("every"), s.get("weekday"), s.get("month_day"), s.get("hour"), s.get("minute"))
     return {"name": text["name"], "description": text["description"], "responsibilities": list(text["responsibilities"]),
             "instructions": "\n".join(text["instructions"]),
-            "schedule": {"type": "schedule", "cron": cron, "timezone": None}, "output": {"recipients": "me"}}
+            "schedule": {"type": "schedule", "cron": cron, "timezone": None, "missed": "run"},
+            "output": {"recipients": "me"}}
 
 
 def catalog(engine: Engine, lang: str | None) -> list[dict[str, Any]]:

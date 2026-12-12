@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step S6: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step S7: where a figure
 comes from, what it was held against, what that comparison found, and what is not enforced. It says what the code
 does. It is not an audit and claims no standard.
 
@@ -146,6 +146,24 @@ worked out and that the statement can be added again, and gives no figure.
 
 The importer makes the same kind of choice when it reads a dataset's dates and does not record that it did; that
 is not covered, and is listed in `20-implementation-progress.md`.
+
+## The day a run stands on, and a run that started late
+
+A run's task ends with "Today is" and a date. From S7 that date is the workspace's day, read on the workspace's own
+clock, and it is the same day the assistant is told in its own instructions. Before that the task carried the
+engine's default, the day in UTC, which for a workspace east or west of Greenwich is another day for part of every
+night: an agent that ran at one in the morning in Riyadh was asked about "today" with yesterday's date while the
+assistant's instructions gave today's. Nothing had been released
+(`test_todays_date_is_the_workspaces_and_what_the_agent_is_asked_agrees_with_what_the_assistant_is_told`).
+
+A run its timetable could not start on time runs when the Desk is back, and it reads the books as they are then,
+with that day as "today": it is not a report of the day it was due. The run says so on its row: the time it was
+for, how late it started, and how many later times had passed by then. Whether a late figure is still the figure
+somebody needs is the owner's to judge, which is why the timetable can say to leave such a run out
+(`08-workflow-engine.md`).
+
+A run that is tried again starts from nothing: it reads the books again and works its figures out again. It is
+never handed what the failed try had read.
 
 ## What is compared, and how exactly
 

@@ -827,6 +827,8 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-state { gap: var(--s2) var(--s3); margin-bottom: var(--s4); }
 .studio-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s4); align-items: start; margin-top: var(--s4); }
 .studio-run { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
+/* how a run stands is read at a glance: the tag keeps to one line, and the words beside it wrap instead */
+.studio .tag { white-space: nowrap; flex: none; }
 .studio-run[aria-pressed="true"] { background: var(--blue-wash); }
 .studio-result { max-height: 420px; overflow: auto; padding: var(--s3); background: var(--sunk); border-radius: var(--radius); }
 .studio-part { margin: 0 0 4px; font-weight: 600; }
@@ -875,6 +877,10 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-when { display: grid; gap: var(--s2); padding-inline-start: 26px; }
 .studio-when .select { width: auto; }
 .studio-when p { margin: 0; }
+/* what a timetable does with a run it could not start on time: a choice inside the timetable's own block */
+.studio-missed { margin-block-start: var(--s2); padding-block-start: var(--s2); border-top: 1px solid var(--rule); }
+.studio-missed legend { float: inline-start; width: 100%; font-weight: 520; }
+.studio-missed legend + * { clear: both; }
 .studio-sentence, .studio-proposal { margin-bottom: var(--s4); }
 /* the templates a new agent can start from: a card each, as many across as fit */
 .studio-templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
