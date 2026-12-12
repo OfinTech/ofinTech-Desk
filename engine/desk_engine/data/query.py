@@ -177,6 +177,8 @@ def compile_query(engine: Engine, workspace: dict[str, Any], spec: QuerySpec) ->
         out_cols.append({"key": f"m{i}", "label": label,
                          "format": "number" if m.agg in {"count", "count_distinct"} else "money"})
 
+    if not select:
+        raise Invalid("A query needs at least one measure or one column to group by.")
     where, params = _where(ds, col, spec.filters, fy_start)
 
     sql = f"SELECT {', '.join(select)} FROM {table_name(ds['id'])}"

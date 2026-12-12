@@ -154,6 +154,9 @@ class DataApi(unittest.TestCase):
         r = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": [
             {"column": "Amount); DROP TABLE users; --", "agg": "sum"}]}, expect=422)
         self.assertIn("has no column", r["message"])
+        # a query that asks for nothing says so; it used to be sent to the database as "SELECT  FROM ..."
+        r = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": []}, expect=422)
+        self.assertIn("at least one measure", r["message"])
         res = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": [{"agg": "count"}],
                                                         "filters": [{"column": "Account", "op": "eq",
                                                                      "value": "x' OR '1'='1"}]})

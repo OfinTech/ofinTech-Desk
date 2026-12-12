@@ -354,6 +354,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A query that asks for nothing is refused with the reason.** A dataset query with an empty list of measures and
+  no column to group by was sent to the database as `SELECT  FROM …`: the page got a server error, and the assistant
+  was told that `query_dataset` "failed unexpectedly", with a traceback in the server log each time. It is now
+  refused before the database is asked, with what a query needs: at least one measure or one column to group by.
+  A query that leaves `measures` out still counts the rows, as before. (`tests/test_data.py`.)
 - **Stopping or deleting the conversation of a workflow's step ends the run that was waiting for it.** Stopping a
   conversation while the assistant is working has always ended the workflow's run as failed. Stopping it while the
   assistant waits for an approval did not, and neither did deleting the conversation: in the first case no task was
