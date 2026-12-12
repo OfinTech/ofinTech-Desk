@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..conversations import may_open
 from ..db import loads
+from ..studio import review
 from ..web import Ctx, Router
 
 router = Router()
@@ -26,6 +27,10 @@ async def list_approvals(ctx: Ctx) -> list[dict[str, Any]]:
     for r in rows:
         r["arguments"] = loads(r["arguments"], {})
         r["result"] = loads(r["result"], None)
+    # who may decide each one; and an approval a Studio agent asked for keeps its words for those who oversee the
+    # agent (desk_engine.studio.review): any other member sees that it waits, and not what it says
+    review.shade(ctx.engine, rows, ctx.user_id, ctx.role or "viewer")
+    for r in rows:
         if r["source"] == "agent":
             # the link to the conversation is for a reader who may open it; the action itself is on the card
             t = ctx.engine.db.one("SELECT t.id, t.visibility, t.created_by FROM agent_runs r JOIN threads t ON "
@@ -35,6 +40,7 @@ async def list_approvals(ctx: Ctx) -> list[dict[str, Any]]:
             run = ctx.engine.db.one("SELECT workflow_id, agent_id FROM workflow_runs WHERE id = ?", (r["source_id"],))
             r["workflow_id"] = run["workflow_id"] if run else None
             r["agent_id"] = run["agent_id"] if run else None        # a Studio agent's run: its page is the agent's
+            r.setdefault("run_id", r["source_id"])
     return rows
 
 

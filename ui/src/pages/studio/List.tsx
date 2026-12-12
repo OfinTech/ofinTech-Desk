@@ -6,7 +6,7 @@ import { fmtRelative, formatLocale } from "../../lib/format";
 import { tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Icon, Loading, PageHead, go, useLoad } from "../../components/ui";
 import { clockIn, scheduleWords, zoneOf, type AgentSummary } from "../../lib/studio";
-import { RunTag, StateTag, filled } from "./parts";
+import { RunTag, SectionTabs, StateTag, filled } from "./parts";
 
 type Tab = "mine" | "all" | "archive";
 
@@ -29,6 +29,7 @@ export function AgentList(): ReactNode {
       <PageHead title={tr("Agent Studio")}
         sub={tr("Give the assistant a job of its own: what it is responsible for, what it may read and do, when it runs and who hears the result.")}
         actions={editor && all.length > 0 && <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button>} />
+      <SectionTabs at="agents" />
       <ErrorBox error={list.error} />
       {list.loading ? <Loading /> : all.length === 0 ? <FirstVisit editor={editor} /> : (
         <>

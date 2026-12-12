@@ -1182,7 +1182,7 @@ class TheOwner(unittest.TestCase):
         asked = self.db.one("SELECT * FROM approvals WHERE status = 'pending'") or {}
         self.assertEqual((asked["tool"], asked["requested_by"]), ("message_colleague", self.ids["editor"]))
         self.call("admin", "PUT", "/agent-abilities/message_colleague", 200, json={"enabled": False})
-        self.call("second", "POST", f"/approvals/{asked['id']}/decide", 200, json={"approve": True})
+        self.call("admin", "POST", f"/approvals/{asked['id']}/decide", 200, json={"approve": True})
         self.until(lambda: self.last(aid)["status"] == "done")
         self.assertEqual(self.tools_run(), [("message_colleague", "error")])
         self.assertEqual(self.told("second"), [n for n in self.told("second") if not n.startswith("From ")])
@@ -1197,7 +1197,7 @@ class TheOwner(unittest.TestCase):
         self.until(lambda: self.last(reviewed)["status"] == "waiting_approval")
         review = self.db.one("SELECT * FROM approvals WHERE status = 'pending'") or {}
         self.call("editor", "POST", f"/agents/{reviewed}/pause", 200)
-        self.call("second", "POST", f"/approvals/{review['id']}/decide", 200, json={"approve": True})
+        self.call("admin", "POST", f"/approvals/{review['id']}/decide", 200, json={"approve": True})
         self.assertEqual(self.shape(reviewed), [("stopped", "not_active")])
         self.assertEqual(self.db.scalar("SELECT status FROM approvals WHERE id = ?", (review["id"],)), "expired")
         self.assertEqual(self.db.scalar("SELECT COUNT(*) FROM notifications WHERE title LIKE 'Second: %'"), 0)
@@ -1209,7 +1209,7 @@ class TheOwner(unittest.TestCase):
         self.until(lambda: self.last(third)["status"] == "waiting_approval")
         pending = self.db.one("SELECT * FROM approvals WHERE status = 'pending'") or {}
         self.clients["owner"].patch(f"/api/w/{self.ws}/members/{self.ids['editor']}", json={"role": "viewer"}, headers=ORIGIN)
-        self.assertEqual(self.call("second", "POST", f"/approvals/{pending['id']}/decide", 409, json={"approve": True})["error"],
+        self.assertEqual(self.call("admin", "POST", f"/approvals/{pending['id']}/decide", 409, json={"approve": True})["error"],
                          "approval_decided")
         self.assertEqual(self.shape(third), [("stopped", "owner_cannot_act")])
         self.assertEqual(self.db.scalar("SELECT COUNT(*) FROM notifications WHERE title LIKE 'From %'"), 0)

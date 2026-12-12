@@ -43,7 +43,7 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import sandbox as sandboxes, schedule, trial
+from . import activity, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, WORK, compile_agent
 from .config import NAME_CHARS, AgentConfig, Timetable
@@ -698,6 +698,7 @@ class Studio:
     # The rules are in ``schedule``. These are the doors the workflow engine and the routes come through.
     async def out_of_time(self, ts: float) -> None:
         await schedule.out_of_time(self.engine, ts)
+        await review.sweep(self.engine, ts)     # approvals nobody decided in time, and those that no longer stand
 
     async def tries(self, ts: float) -> None:
         await schedule.tries(self.engine, ts)
@@ -797,6 +798,92 @@ class Studio:
 
     def stop_test(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str) -> dict[str, Any]:
         return self._stop(workspace, user_id, role, agent_id, run_id, TEST)
+
+    # -- an approval an agent asked for (review.py) ---------------------------------------------------------
+    # The approval is a row of ``desk_engine.approvals`` and is decided through its one route. These are the doors
+    # the engine comes through when one is asked for, decided or used, and those the Studio's own pages read from.
+    def asked(self, approval_id: str, parent: Any, *, tool: str | None = None, arguments: Any = None
+              ) -> tuple[str, str] | None:
+        """An approval was just made in a run of an agent: by a step of the run (``tool`` is None: the result waits
+        to be read) or by the assistant inside one. What it was asked for is written beside it. Returns None, or
+        the code and the sentence of why it cannot stand from the start; the caller then ends the run."""
+        run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (parent.get("id"),)) \
+            if isinstance(parent, dict) and parent.get("type") == "workflow_run" else None
+        if run is None or not run.get("agent_id"):
+            why: str | None = schedule.UNVERIFIABLE      # an agent's turn with no run behind it: nothing to hold it to
+            self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'",
+                                   (approval_id,))
+        else:
+            why = review.bind(self.engine, approval_id, run, review.REVIEW if tool is None else review.ACTION,
+                              tool=tool or review.REVIEW_TOOL, arguments=arguments)
+        return (why, schedule.WORDS[why]) if why else None
+
+    def approval_summary(self, ws_id: str, agent_id: str, tool: str | None = None) -> str:
+        """What the approval's own row says of an agent's request: that it waits, and nothing of what it holds."""
+        agent = self.engine.db.one("SELECT name FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
+        return review.summary((agent or {}).get("name"), tool)
+
+    def before_decision(self, appr: dict[str, Any], user_id: str, role: str, approve: bool) -> None:
+        review.before_decision(self.engine, appr, user_id, role, approve)
+
+    def before_claim(self, appr: dict[str, Any]) -> str | None:
+        return review.before_claim(self.engine, appr)
+
+    def decided(self, appr: dict[str, Any], user_id: str, status: str, note: str | None, changes: bool) -> None:
+        review.decided(self.engine, appr, user_id, status, note, changes)
+
+    def lapsed(self, appr: dict[str, Any]) -> None:
+        """An approval was found to have run out of time when somebody tried to decide it."""
+        review.lapse(self.engine, appr, written=True)
+
+    @staticmethod
+    def changes_asked(appr: dict[str, Any] | None) -> str | None:
+        return review.changes_words(appr)
+
+    @staticmethod
+    def void_code(code: Any) -> str | None:
+        """The reason inside the code of a turn that ended because its approval could not stand, or None."""
+        why = code[len("approval_"):] if isinstance(code, str) and code.startswith("approval_") else None
+        return why if why in schedule.VOID else None
+
+    def end_void(self, run: dict[str, Any], why: str) -> None:
+        schedule.halt(self.engine, run, "stopped", why, schedule.WORDS[why])
+
+    def approvals(self, workspace: dict[str, Any], user_id: str, role: str, lang: str | None, *, status: str = "waiting",
+                  before: float | None = None, limit: int = review.PAGE) -> dict[str, Any]:
+        return review.cards(self.engine, workspace, user_id, role, lang, status=status, before=before, limit=limit)
+
+    def approval(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str, lang: str | None) -> dict[str, Any]:
+        return review.one(self.engine, workspace, approval_id, user_id, role, lang)
+
+    async def ask_changes(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str, text: str) -> dict[str, Any]:
+        return await review.ask_changes(self.engine, workspace, approval_id, user_id, role, text)
+
+    def comment(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str, text: str) -> dict[str, Any]:
+        return review.comment(self.engine, workspace, approval_id, user_id, role, text)
+
+    def section(self, ws_id: str, user_id: str, role: str) -> dict[str, Any]:
+        return review.section(self.engine, ws_id, user_id, role)
+
+    # -- what an agent did (activity.py) ---------------------------------------------------------------------
+    def abilities_of(self, ws_id: str, agent_id: str | None, version: Any) -> list[str]:
+        """The abilities a version names, as it was saved; none for a version that cannot be read."""
+        try:
+            return sorted(self._config(ws_id, agent_id or "", version).abilities)
+        except (Invalid, NotFound):
+            return []
+
+    def run_activity(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str, lang: str | None) -> dict[str, Any]:
+        """What one run did, in the order it happened. Those who oversee the agent read all of it; any other member
+        reads that it started and how it ended."""
+        agent = self._row(ws_id, agent_id)
+        out = self.engine.workflows.run_out(ws_id, run_id)
+        if out.get("agent_id") != agent_id or out.get("mode") == TEST:
+            raise NotFound("Run not found.")
+        return activity.of_run(self.engine, out, lang) if self._oversees(agent, user_id, role) else activity.outline(out)
+
+    def activity(self, ws_id: str, lang: str | None, *, before: float | None = None, limit: int = activity.PAGE) -> dict[str, Any]:
+        return activity.feed(self.engine, ws_id, lang, before=before, limit=limit)
 
     # -- who reads what a run produced -------------------------------------------------------------------
     # Every member sees that an agent ran, when, with which version and how it went. What it produced is another

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from ..studio import abilities, templates
 from ..studio.config import NAME_CHARS, AgentConfig, words
+from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
 from ..web import Ctx, Router
 
@@ -87,8 +88,36 @@ class TestIn(_Strict):
         return self
 
 
+class WordsIn(_Strict):
+    """What a person writes on an agent's approval: the changes they ask for, or a comment. It is held to the rules
+    of an agent's own words, because the first of the two is read by the agent."""
+    text: str = Field(min_length=1, max_length=NOTE_CHARS_APPROVAL * 4)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _as_any_words(cls, value: Any) -> Any:
+        return words(value, lines=True)
+
+    @field_validator("text")
+    @classmethod
+    def _some_words(cls, value: str) -> str:
+        if not value:
+            raise ValueError("write what you mean")
+        if len(value) > NOTE_CHARS_APPROVAL:
+            raise ValueError(f"keep it to {NOTE_CHARS_APPROVAL} characters")
+        return value
+
+
 def _aid(ctx: Ctx) -> str:
     return ctx.request.path_params["aid"]
+
+
+def _before(ctx: Ctx) -> float | None:
+    raw = ctx.request.query_params.get("before") or ""
+    try:
+        return float(raw) if raw else None
+    except ValueError:
+        return None
 
 
 def _whole(ctx: Ctx, name: str) -> int | None:
@@ -231,19 +260,22 @@ async def run_now(ctx: Ctx) -> dict[str, Any]:
 
 @router.get("/api/w/{ws}/agents/{aid}/runs", role="viewer")
 async def runs(ctx: Ctx) -> dict[str, Any]:
-    raw = ctx.request.query_params.get("before") or ""
-    try:
-        before = float(raw) if raw else None
-    except ValueError:
-        before = None
     limit = _whole(ctx, "limit")
-    return ctx.engine.studio.runs(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, before=before,
+    return ctx.engine.studio.runs(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, before=_before(ctx),
                                   **({"limit": limit} if limit is not None else {}))
 
 
 @router.get("/api/w/{ws}/agents/{aid}/runs/{rid}", role="viewer")
 async def run(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.run(ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"], ctx.user_id, ctx.role)
+
+
+@router.get("/api/w/{ws}/agents/{aid}/runs/{rid}/activity", role="viewer")
+async def run_activity(ctx: Ctx) -> dict[str, Any]:
+    """What one run did, in the order it happened. Its owner and admins read all of it; any other member reads that
+    it started and how it ended."""
+    return await ctx.engine.read(ctx.engine.studio.run_activity, ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"],
+                                 ctx.user_id, ctx.role, _lang(ctx))
 
 
 @router.post("/api/w/{ws}/agents/{aid}/runs/{rid}/stop", role="editor")
@@ -278,3 +310,54 @@ async def test_report(ctx: Ctx) -> dict[str, Any]:
     """What a test did: what it could read, what it read, what it would have done, and what it cannot tell."""
     return await ctx.engine.read(ctx.engine.studio.test_report, ctx.ws_id, _aid(ctx), ctx.request.path_params["rid"],
                                  ctx.user_id, ctx.role, _lang(ctx))
+
+
+
+# -- approvals agents asked for, and what agents did ---------------------------------------------------------
+# An agent's approval is decided through the workspace's one route, POST /api/w/{ws}/approvals/{id}/decide. These
+# routes are what the Studio's own pages read, and the two things only an agent's approval has.
+@router.get("/api/w/{ws}/agent-section", role="viewer")
+async def section(ctx: Ctx) -> dict[str, Any]:
+    """Which of the section's tabs have something to show, and how many approvals wait for this person."""
+    return ctx.engine.studio.section(ctx.ws_id, ctx.user_id, ctx.role)
+
+
+@router.get("/api/w/{ws}/agent-approvals", role="viewer")
+async def agent_approvals(ctx: Ctx) -> dict[str, Any]:
+    status = ctx.request.query_params.get("status") or "waiting"
+    limit = _whole(ctx, "limit")
+    return ctx.engine.studio.approvals(ctx.workspace, ctx.user_id, ctx.role, _lang(ctx),
+                                       status=status if status in ("waiting", "decided", "all") else "waiting",
+                                       before=_before(ctx), **({"limit": limit} if limit is not None else {}))
+
+
+@router.get("/api/w/{ws}/agent-approvals/{approval}", role="viewer")
+async def agent_approval(ctx: Ctx) -> dict[str, Any]:
+    """One approval an agent asked for. Those who decide it read what it says, who it would reach, what it was
+    worked out from and what the agent did to get there; any other member reads that it waits."""
+    return await ctx.engine.read(ctx.engine.studio.approval, ctx.workspace, ctx.request.path_params["approval"],
+                                 ctx.user_id, ctx.role, _lang(ctx))
+
+
+@router.post("/api/w/{ws}/agent-approvals/{approval}/changes", role="editor", body=WordsIn)
+async def ask_changes(ctx: Ctx) -> dict[str, Any]:
+    """The agent's owner or an admin asks for changes: nothing is done, and the agent is told their words."""
+    return await ctx.engine.studio.ask_changes(ctx.workspace, ctx.request.path_params["approval"], ctx.user_id, ctx.role,
+                                               ctx.body.text)
+
+
+@router.post("/api/w/{ws}/agent-approvals/{approval}/comments", role="editor", body=WordsIn)
+async def comment(ctx: Ctx) -> dict[str, Any]:
+    return ctx.engine.studio.comment(ctx.workspace, ctx.request.path_params["approval"], ctx.user_id, ctx.role,
+                                     ctx.body.text)
+
+
+@router.get("/api/w/{ws}/agent-activity", role="viewer")
+async def agent_activity(ctx: Ctx) -> dict[str, Any]:
+    """What the workspace's agents did and what was done to them, newest first. No words of a run or an approval."""
+    limit = _whole(ctx, "limit")
+    return await ctx.engine.read(_feed, ctx.engine, ctx.ws_id, _lang(ctx), _before(ctx), limit)
+
+
+def _feed(engine: Any, ws_id: str, lang: str | None, before: float | None, limit: int | None) -> dict[str, Any]:
+    return engine.studio.activity(ws_id, lang, before=before, **({"limit": limit} if limit is not None else {}))

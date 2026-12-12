@@ -310,9 +310,10 @@ class Agent:
             await task
 
     async def decide(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str,
-                     approve: bool, note: str | None = None) -> dict[str, Any]:
-        """A person decides (see ``desk_engine.approvals``); a run waiting on it resumes once nothing is pending."""
-        appr = self.engine.approvals.decide(workspace, approval_id, user_id, role, approve, note)
+                     approve: bool, note: str | None = None, *, changes: bool = False) -> dict[str, Any]:
+        """A person decides (see ``desk_engine.approvals``); a run waiting on it resumes once nothing is pending.
+        ``changes`` is a rejection that asks for the thing to be done again differently, in the words of ``note``."""
+        appr = self.engine.approvals.decide(workspace, approval_id, user_id, role, approve, note, changes=changes)
         if appr["source"] == "agent":
             run = self.engine.db.one("SELECT * FROM agent_runs WHERE id = ?", (appr["source_id"],))
             if run:
@@ -326,7 +327,8 @@ class Agent:
                     self.engine.events.start_run(run["thread_id"])
                     self._spawn(run["thread_id"], run["id"])
         elif appr["source"] == "workflow":
-            await self.engine.workflows.on_approval(appr, approve)
+            await self.engine.workflows.on_approval(appr, approve, changes=(note if changes and not approve else None),
+                                                    by=user_id)
         return self.approval_out(approval_id)
 
     def approval_out(self, approval_id: str) -> dict[str, Any]:
@@ -608,7 +610,7 @@ class Agent:
                     self._tool_message(ctx, call, ToolOutput(f"Unknown tool '{call.name}'."), "error")
                     continue
                 if tool.needs_approval():
-                    approval_id = self._request_approval(ctx, tool, call)
+                    approval_id = self._request_approval(ctx, tool, call, agent_scope, state.get("parent"))
                     pending.append({"call": {"id": call.id, "name": call.name, "arguments": call.arguments},
                                     "approval_id": approval_id})
                     continue
@@ -778,7 +780,7 @@ class Agent:
             return
         for item in pending:
             call = ToolCall(item["call"]["id"], item["call"]["name"], item["call"]["arguments"])
-            appr = self.engine.db.one("SELECT status FROM approvals WHERE id = ?", (item["approval_id"],))
+            appr = self.engine.db.one("SELECT status, result FROM approvals WHERE id = ?", (item["approval_id"],))
             status = appr["status"] if appr else "rejected"
             if status == "approved":
                 tool = tools.get(call.name)
@@ -802,6 +804,13 @@ class Agent:
                 self._tool_message(ctx, call, ToolOutput("The approval for this action expired before anyone decided. "
                                                          "Ask the user again if it is still wanted."), "rejected",
                                    approval_id=item["approval_id"])
+            elif "agent_scope" in state and self.engine.studio.changes_asked(appr):
+                # a person who read what a Studio agent proposed wants it done differently: their words reach the
+                # agent as the answer to its call, and what it proposes next waits for approval again
+                self._tool_message(ctx, call, ToolOutput(
+                    "Not done. A person read this before it happened and asked for changes:\n\n"
+                    + self.engine.studio.changes_asked(appr) + "\n\nChange it as they ask and propose it again, or "
+                    "say in your result why you cannot."), "rejected", approval_id=item["approval_id"])
             else:
                 self._tool_message(ctx, call, ToolOutput("The user rejected this action. Do not retry it unless "
                                                          "they ask; offer an alternative."), "rejected",
@@ -809,12 +818,23 @@ class Agent:
         state["pending"] = []
         self.engine.db.execute("UPDATE agent_runs SET state = ? WHERE id = ?", (dumps(state), run["id"]))
 
-    def _request_approval(self, ctx: ToolContext, tool: Tool, call: ToolCall) -> str:
+    def _request_approval(self, ctx: ToolContext, tool: Tool, call: ToolCall, agent_scope: Any = None,
+                          parent: Any = None) -> str:
+        # A Studio agent's action holds what the agent read with its owner's rights. Its summary, which the
+        # workspace's overview shows to every member, therefore says only that something waits; the action itself
+        # is in the arguments, which are served to those who decide it.
+        summary = tool.describe_call(call.arguments) if agent_scope is None else \
+            self.engine.studio.approval_summary(ctx.ws_id, agent_scope.agent_id, call.name)
         approval_id = self.engine.approvals.request(workspace_id=ctx.ws_id, source="agent", source_id=ctx.run_id or "",
-                                                    tool=call.name, arguments=call.arguments,
-                                                    summary=tool.describe_call(call.arguments), requested_by=ctx.user_id,
-                                                    request_id=ctx.run_id)
+                                                    tool=call.name, arguments=call.arguments, summary=summary,
+                                                    requested_by=ctx.user_id, request_id=ctx.run_id)
         self.engine.events.publish(ctx.thread_id or "", {"type": "approval", "approval": self.approval_out(approval_id)})
+        if agent_scope is not None:
+            # what it was asked for is written beside it, and the people who decide it are told, and nobody else
+            void = self.engine.studio.asked(approval_id, parent, tool=call.name, arguments=call.arguments)
+            if void:
+                raise AppError(void[1], code=f"approval_{void[0]}")
+            return approval_id
         self.engine.notify_role(ctx.ws_id, "editor", "approval", f"Approval needed: {tool.describe_call(call.arguments)}",
                                 f"/inbox?approval={approval_id}", exclude=None)
         return approval_id

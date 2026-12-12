@@ -33,6 +33,7 @@ translates from.
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=`. A time of the timetable that was passed over and a try that waits for its time are rows here too (below) |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its place on the timetable and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
 | `POST agents/{id}/runs/{run}/stop` | editor | owner or admin | | `{"id", "status"}`: `stopped` for a run that was under way, `skipped` for a try that was waiting for its time |
+| `GET agents/{id}/runs/{run}/activity` | viewer | | | What the run did, in the order it happened (below). The owner and admins get all of it; any other member gets that it started and how it ended (`hidden: true`). `?lang=` for the titles |
 | `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
 | `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests"}`: the tests that are kept, newest first, each with what it was tried on and how it ended |
 | `GET agents/{id}/tests/{run}` | viewer | owner or admin | | A test's report (below). `?lang=` for the titles of the abilities |
@@ -42,6 +43,16 @@ translates from.
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
+| `GET agent-section` | viewer | | | `{"approvals", "activity", "waiting", "for_me"}`: whether any agent has asked for an approval or run, how many approvals wait, and how many of them this person may decide |
+| `GET agent-approvals` | viewer | | | `{"approvals", "next_before"}`: the approvals agents asked for, newest first, as short cards (below). `?status=waiting` (the default), `decided` or `all`; `?limit=` (1 to 100, 30) and `?before=` |
+| `GET agent-approvals/{id}` | viewer | | | One card, whole for the agent's owner and admins, with what the agent did before it asked (`evidence`) |
+| `POST agent-approvals/{id}/changes` | editor | owner of the agent or admin; the approval waits; fewer than three requests in the run | `{"text": "…"}` | `{"id", "status": "rejected", "changes": true}`. The agent does it again with these words |
+| `POST agent-approvals/{id}/comments` | editor | owner of the agent or admin | `{"text": "…"}` | `{"id"}`. Decides nothing |
+| `GET agent-activity` | viewer | | | `{"items", "next_before"}`: what the workspace's agents did and what was done to them, newest first; `?limit=` (1 to 100, 50) and `?before=`. No words of a run or of an approval |
+
+An agent's approval is decided through the workspace's one route, `POST approvals/{id}/decide` with
+`{"approve": true|false, "note": "…"}`; for an agent's it needs the agent's owner or an admin
+(`05-permissions-and-governance.md`, "An approval an agent asked for").
 
 `note` is optional. A body may hold nothing but the fields shown; anything else is refused with `422`.
 
@@ -106,10 +117,51 @@ these; they hold none of the run's words.
 | `due`, `late`, `missed` | The moment the time was due; how many seconds late the run started, when that is five minutes or more; how many later times of the timetable had also passed by then and were not run |
 | `attempt`, `tries`, `retry_of` | Which try of its time this is, out of how many at most (3), and the first try's run. `tries` is empty for a run started by hand, which is never tried again |
 | `start_after` | For `scheduled`: when the try starts |
-| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline` (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
+| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable` (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
 
 A `skipped` or `scheduled` row has no steps: `timeline` is empty. The interface has a sentence for each reason in
 its four languages, and `tests/test_agent_studio_interface.py` fails when a reason has none.
+
+## An approval an agent asked for
+
+A card. Every member gets the first group of fields; the second only those who decide it (`hidden: false`).
+
+| Field | Meaning |
+|---|---|
+| `id`, `status`, `created_at`, `expires_at`, `expired`, `decided_at` | The approval itself. `status` is the approvals' own: `pending`, `approved`, `executing`, `executed`, `rejected`, `expired` |
+| `kind` | `review`: the result waits to be read before it is delivered; `action`: a call that writes or sends |
+| `agent` | `{"id", "name", "version", "owner", "deleted"}` |
+| `run_id`, `run` | The run it was asked in, and how that run stands (`{"status", "reason"}`) |
+| `action` | `{"name", "title", "does"}`: the ability and what approving it does, as a code: `delivers`, `sends_email`, `prepares_draft`, `messages_member`, `changes_file`, `adds_document`, `adds_dataset`, or `acts` for anything else |
+| `needs` | `{"who": "owner_or_admin", "fresh"}`: `fresh` when approving may ask for the password again, as for anything that leaves the Desk |
+| `round`, `rounds`, `sent_back` | How many times changes were asked for in the run, out of 3; and whether this one was closed by asking for changes |
+| `void` | Why it no longer stands, once it does not (`agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable`) |
+| `can` | `{"read", "decide", "changes", "comment"}` for this person |
+| `content`, `content_cut` | What it says: the whole result, or every argument of the action, the ability's own first |
+| `recipients` | Who it reaches, as it would now: members with their role and how each is told, or the addresses of an e-mail with `outside: true` |
+| `context` | `{"today", "asked_at", "datasets"}`: the day the run was told it is, and the workspace's datasets with their rows and when each was last written |
+| `still` | For one that waits: why it can no longer be approved as things are now, or empty |
+| `history` | What happened to it, oldest first: `asked`, `comment`, `changes`, `approved`, `rejected`, `closed`, each with who and their words |
+| `evidence` | On the single card: the calls the agent made before it asked (as in a run's activity) and, for a result, how many of its figures were found in what its abilities answered |
+
+A decision on an approval that no longer stands is refused with `409 approval_<reason>` and the reason's sentence,
+and the run is ended with that reason. The interface has words for each code in its four languages.
+
+## What a run did
+
+`GET agents/{id}/runs/{run}/activity`, for the owner and admins:
+
+| Field | Meaning |
+|---|---|
+| `events` | In the order they happened: `started` (with `how`: `hand`, `timetable` or `try`, and `late`), `called` (the ability's `name` and `title`, `status`), `asked`, `approved`, `rejected`, `changes`, `closed` (with `reason`), `result`, `delivered` (`count`, `ways`), `retry`, `ended` (`status`, `reason`) |
+| `calls` | Each call of an ability: what the ability says of it, its arguments cut to 200 characters, how it went (`ok`, `error`, `rejected`, or `refused` for one that was not on its list and did not run), how long it took |
+| `decisions` | Each approval of the run, with who decided, the words they wrote and the comments |
+| `inputs` | The version, the day the run was told it is, and the abilities the version names |
+| `exceptions` | The calls that failed or were refused |
+| `figures`, `duration`, `usage` | How many figures of the result were found in what its abilities answered; how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
+
+Nothing in it was written by a model: not its words between calls, not its instructions, not a key or an address.
+Any other member gets `{"hidden": true, "events": [...]}` with only `started` and `ended`.
 
 ## A proposed draft
 
@@ -214,6 +266,10 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_running` | `run` while a run of the agent is under way. One run of an agent at a time |
 | 409 | `run_ended` | `stop` for a run or a test that has already ended |
 | 409 | `run_busy` | `stop` in the moment an approved action is being carried out or the result is being delivered. Try again in a moment |
+| 403 | `approval_not_yours` | A decision, a request for changes or a comment on an agent's approval by somebody who is neither the agent's owner nor an admin |
+| 409 | `approval_decided`, `approval_expired` | The approval was decided or closed already, or its time ran out (its run is then ended) |
+| 409 | `approval_rounds` | Changes were asked for three times in this run already |
+| 409 | `approval_agent_changed`, `approval_recipients_changed`, `approval_data_changed`, `approval_content_changed`, `approval_unverifiable` | Approving an agent's approval that no longer stands. It is closed and its run ended with that reason |
 | 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
 | 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
 | 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems. Also a test of an agent with nothing to do or nothing to do it with |

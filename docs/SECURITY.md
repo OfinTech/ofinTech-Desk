@@ -19,7 +19,10 @@
   importing e-mail attachments or Drive files into the workspace, editing a person's own file, and MCP tools set to
   *ask*. Refreshing datasets from a read-only accounting connection and creating a new evidence-linked workbook or
   report (a new version the reviewer checks) run without approval.
-- Approving needs the editor role or higher. Decisions are audited.
+- Approving needs the editor role or higher. Decisions are audited. An approval that an agent of the Agent
+  Studio asked for is decided by the agent's owner or an admin of the workspace, only while the agent, the
+  people it would reach and the workspace's data are what they were when it was asked for
+  (`docs/agent-studio/05-permissions-and-governance.md`).
 - Tools carry the role their API route needs. A viewer's assistant is not offered — and, if a model names them
   anyway, is refused — the tools that create or refresh workspace records without an approval: dashboards,
   generated workbooks and reports, editable copies of documents, month-end close preparation, accounting refreshes

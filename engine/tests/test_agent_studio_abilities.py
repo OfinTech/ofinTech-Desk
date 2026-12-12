@@ -9,6 +9,7 @@ for a call the agent must not be allowed. Every person, company and figure is in
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import time
@@ -16,13 +17,14 @@ import unittest
 from typing import Any
 from unittest import mock
 
+import httpx2 as httpx
 from starlette.testclient import TestClient
 
 from desk_engine.agent.tools import Tool, ToolContext, ToolOutput
 from desk_engine.studio import abilities
 from desk_engine.studio.scope import AgentScope
 
-from .helpers import Harness
+from .helpers import FakeLLM, Harness
 
 PW = "Correct-Horse-9"
 ORIGIN = {"origin": "https://desk.example.com"}
@@ -297,7 +299,7 @@ class Runs(unittest.TestCase):
                              [("list_datasets", {})], "I told them."]
         run = self.wait(self.start(aid), {"waiting_approval"})
         approval = self.pending()[0]
-        self.assertEqual((approval["tool"], approval["agent_id"] if "agent_id" in approval else None), ("message_colleague", None))
+        self.assertEqual((approval["tool"], approval["agent_id"], approval["run_id"]), ("message_colleague", aid, run["id"]))
         self.assertEqual(approval["thread_id"], run["context"].get("steps", {}).get("work", {}).get("thread_id")
                          or self.h.engine.db.one("SELECT thread_id FROM agent_runs WHERE id = ?", (approval["source_id"],))["thread_id"])
         self.assertEqual(self.notices(), [n for n in self.notices() if "Approval needed" in n])   # nothing was sent yet
@@ -436,18 +438,27 @@ class Runs(unittest.TestCase):
             self.assertIn(said, self.wait(run["id"], {"stopped"})["error"])
 
     def test_a_run_keeps_the_version_it_started_with(self) -> None:
-        aid = self.agent(output={"recipients": "everyone"})                   # version 1: read first, then to everyone
+        aid = self.agent()                                                    # version 1: straight to its owner
         self.assertIsNone(self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}")["last_run"])
+        gate = asyncio.Event()
+
+        async def held(request: httpx.Request) -> httpx.Response:            # the model answers when the test lets it
+            await gate.wait()
+            return self.h.llm.handle(request)
+        self.h.router.add("POST", f"{FakeLLM.BASE}/chat/completions", held)
         self.h.llm.script = ["Version one's result.", "Version two's result."]
-        waiting = self.wait(self.start(aid), {"waiting_approval"})
-        self.h.api("PUT", f"/api/w/{self.ws}/agents/{aid}", json={"config": cfg(instructions="Round nothing.")})
+        working = self.wait(self.start(aid), {"waiting"})
+        # while that run is at work, another version is switched on: other instructions, and to everyone
+        self.h.api("PUT", f"/api/w/{self.ws}/agents/{aid}", json={"config": cfg(
+            instructions="Round nothing.", output={"recipients": "everyone"}, review={"before_delivery": False})})
         self.assertEqual(self.h.api("POST", f"/api/w/{self.ws}/agents/{aid}/activate")["active_version"], 2)
-        self.decide(self.pending()[0]["id"])
-        first = self.wait(waiting["id"], {"done"})
-        self.assertEqual((first["agent_version"], [t["id"] for t in first["timeline"]]), (1, ["work", "review", "deliver"]))
-        self.assertEqual(first["definition"]["steps"][2]["recipients"], "everyone")
-        second = self.run_to(aid, "done")                                     # version 2: straight to its owner
+        self.h.client.portal.call(gate.set)
+        first = self.wait(working["id"], {"done"})
+        self.assertEqual((first["agent_version"], [t["id"] for t in first["timeline"]]), (1, ["work", "deliver"]))
+        self.assertEqual(first["definition"]["steps"][1]["recipients"], "me")
+        second = self.run_to(aid, "done")                                     # version 2
         self.assertEqual((second["agent_version"], [t["id"] for t in second["timeline"]]), (2, ["work", "deliver"]))
+        self.assertEqual(second["definition"]["steps"][1]["recipients"], "everyone")
         self.assertIn("Round nothing.", second["definition"]["steps"][0]["prompt"])
         self.assertNotIn("Round nothing.", first["definition"]["steps"][0]["prompt"])
         listed = self.h.api("GET", f"/api/w/{self.ws}/agents/{aid}/runs")
@@ -745,7 +756,17 @@ class WhoMayRun(unittest.TestCase):
         for who in ("editor", "owner", "second", "viewer"):
             card = [a for a in self.call(who, "GET", "/approvals", 200) if a["tool"] == "message_colleague"]
             self.assertEqual([a["thread_id"] for a in card], [thread if who == "editor" else None], who)
-            self.assertEqual(card[0]["arguments"]["message"], "Northwind owes 48,211.07.")     # the action is on the card itself
+            if who in ("editor", "owner"):
+                # the action is on the card itself, for the agent's owner and for the workspace's admins
+                self.assertEqual((card[0]["arguments"]["message"], card[0]["can_decide"]), ("Northwind owes 48,211.07.", True))
+            else:
+                # anybody else sees that an agent's action waits, and nothing of what it says
+                self.assertEqual((card[0]["arguments"], card[0]["can_decide"], card[0]["hidden"]), ({}, False, True))
+                self.assertNotIn("48,211.07", json.dumps(self.call(who, "GET", "/approvals", 200)))
+        # the approval's own summary is read more widely than the approval is decided (the workspace's overview lists
+        # what waits), so it says that something waits and nothing of what
+        self.assertEqual(self.h.engine.db.scalar("SELECT summary FROM approvals WHERE tool = 'message_colleague'"),
+                         "Agent 'Overdue invoices': “Send a message to a member of the workspace” waits for approval.")
 
 
 if __name__ == "__main__":

@@ -96,8 +96,27 @@ migrations are applied automatically on start-up and are never rewritten once re
     and what their agents have under way stops, before any call the model has just asked for is made. "Today"
     in what an agent is asked is the workspace's day. `docs/agent-studio/08-workflow-engine.md` and
     `14-deployment.md`.
-  - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`) and 29 (a
-    run's place on its timetable). What is built and what is not is in `docs/agent-studio/`.
+  - *Approvals and activity.* What an agent asks to do before it does it is on a page of its own,
+    **Approvals**, and is decided there by the agent's owner or an admin of the workspace: a result a person
+    reads before it is delivered, or an action that sends or changes something. The card says what approving
+    does, who it reaches, what it says (the whole of it), what it was worked out from and what the agent did to
+    get there. The person can approve, reject, ask for changes (the agent does the work again with their words,
+    three times at most in a run) or leave a comment. An approval is held to what it was asked for: it is closed,
+    its run is ended and nothing is sent when another version of the agent is switched on that does other work
+    or is for other people, when the people it would reach are no longer the same, when a dataset of the
+    workspace was written again, added or removed, or when nobody decided in time. That is asked when it is
+    approved, again when it is used, and every fifteen seconds meanwhile. **Activity** lists what the
+    workspace's agents did and what was done to them, and a run's panel tells what happened in order, from what
+    the Desk recorded and never from a model's own account. The approval mechanism is the Desk's one
+    (`engine/desk_engine/approvals.py`); its digest is unchanged. `docs/agent-studio/05-permissions-and-governance.md`.
+  - **Changed for every member:** an approval that an agent asked for no longer shows its content to the whole
+    workspace. Before this, the workspace's list of approvals and its overview gave an agent's proposed action,
+    and the first 4,000 characters of a result waiting to be read, to every member including viewers. Now the
+    agent's owner and admins read it, and anybody else sees that something waits. Approvals of conversations
+    and of workflows are as they were, decided by any editor.
+  - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`), 29 (a
+    run's place on its timetable) and 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
+    that wait). What is built and what is not is in `docs/agent-studio/`.
   - In a run's list of steps, a step that was in flight when its run was ended from outside is shown as stopped,
     not as still running. This is the workflow engine's own list, so a workflow's run reads the same way.
   - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled

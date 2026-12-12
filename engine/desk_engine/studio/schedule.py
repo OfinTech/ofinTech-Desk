@@ -76,6 +76,10 @@ RETRIABLE = frozenset(TRANSIENT_MODEL_ERRORS) | {INTERRUPTED}
 BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDECIDED, CANNOT_START = (
     "busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline", "cancelled", "undecided",
     "cannot_start")
+# Why an approval the run was waiting for became void, which ends the run (desk_engine.studio.review).
+AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE = (
+    "agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable")
+VOID = (AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE)
 WORDS = {
     BUSY: "The agent's last run was still under way when this one was due, so it did not start.",
     OWNER: "The agent's owner can no longer act in this workspace, so its run stopped.",
@@ -85,9 +89,19 @@ WORDS = {
     DELETED: "This agent was deleted, so its run stopped.",
     DEADLINE: "This run had not finished a day after it started, so it was ended.",
     CANCELLED: "A person stopped this run.",
-    UNDECIDED: "Nobody decided on this run before the next one was due, so it was ended.",
+    UNDECIDED: "Nobody decided on this run in time, so it was ended.",
     # with this code the row's own sentence says what stood in the way (a version this Desk cannot read, say)
     CANNOT_START: "This run could not start.",
+    AGENT_CHANGED: "The agent was changed while this run waited for approval, so the approval no longer stands and "
+                   "the run was ended. Nothing was sent.",
+    RECIPIENTS_CHANGED: "The people this would have reached changed while it waited for approval, so the approval no "
+                        "longer stands and the run was ended. Nothing was sent.",
+    DATA_CHANGED: "The workspace's data changed while this run waited for approval, so what it prepared may no longer "
+                  "be right. The approval no longer stands and the run was ended. Nothing was sent.",
+    CONTENT_CHANGED: "What this run would have done is no longer what the approval was asked for, so the approval no "
+                     "longer stands and the run was ended. Nothing was sent.",
+    UNVERIFIABLE: "What this approval was asked for can no longer be checked, so it was closed and the run was ended. "
+                  "Nothing was sent.",
 }
 REASONS = tuple(WORDS)
 TEST_DEADLINE = "This test had not finished an hour after it started, so it was ended."

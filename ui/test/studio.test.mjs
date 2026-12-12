@@ -10,6 +10,8 @@ import {
   LEFT_OUT, TEST_DAYS, TEST_LIMITS, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords,
   RUN_PASSED_OVER, RUN_REASONS, RUN_WAITING, RUN_WORKING, missedWords, onSlotClock, runReasonWords, slotParts, slotWords,
   testReasonWords,
+  APPROVAL_NOTE_CHARS, APPROVAL_ROUNDS, CONSEQUENCE_CODES, LIFECYCLE, RUN_EVENTS, VOID_REASONS, approvalEventWords,
+  approvalStandsWords, approvalTag, callSeenWords, consequenceWords, feedWords, partWords, roleWord, runEventWords, stillWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -273,7 +275,8 @@ test("every reason a run was ended or passed over has words, and a test says an 
   assert.ok(said.every(Boolean));
   assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
   assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-    "cancelled", "undecided", "cannot_start"]);
+    "cancelled", "undecided", "cannot_start", "agent_changed", "recipients_changed", "data_changed", "content_changed",
+    "unverifiable"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
   assert.ok(runReasonWords("deadline", tr).includes("a day"));
   assert.ok(testReasonWords("deadline", tr).includes("an hour"));
@@ -290,4 +293,96 @@ test("what a timetable does with a run it could not start on time is said in a s
   assert.ok(missedWords(timed("skip"), tr).includes("left out"));
   assert.equal(missedWords(timed(undefined), tr), missedWords(timed("run"), tr));
   assert.equal(missedWords({ type: "manual" }, tr), missedWords(timed("run"), tr));
+});
+
+test("an approval that no longer stands says why, before anybody presses anything and when it is refused", () => {
+  assert.deepEqual([...VOID_REASONS], ["agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable"]);
+  for (const why of VOID_REASONS) {
+    assert.ok(RUN_REASONS.includes(why), why);                               // each is also why its run ended
+    assert.ok(stillWords(why, tr).startsWith("This can no longer be approved:"), why);
+    assert.equal(refusalWords(`approval_${why}`, tr), runReasonWords(why, tr));
+    assert.ok(runReasonWords(why, tr).endsWith("Nothing was sent."), why);
+  }
+  assert.equal(new Set(VOID_REASONS.map((why) => stillWords(why, tr))).size, VOID_REASONS.length);
+  for (const none of [null, undefined, "", "cancelled", "something_new"]) assert.equal(stillWords(none, tr), null);
+  // the approvals' own refusals, and one this page has no words for, which is left to the engine's sentence
+  for (const code of ["approval_not_yours", "approval_rounds", "approval_decided", "approval_expired"]) assert.ok(refusalWords(code, tr), code);
+  assert.equal(refusalWords("approval_something_new", tr), null);
+  assert.ok(refusalWords("approval_rounds", tr).includes("three times"));
+  assert.deepEqual([APPROVAL_ROUNDS, APPROVAL_NOTE_CHARS], [3, 1000]);
+});
+
+test("how an approval stands, what approving does and who it reaches are said in the reader's words", () => {
+  const card = (status, over = {}) => ({ status, expired: false, sent_back: false, ...over });
+  assert.deepEqual(approvalTag(card("pending"), tr), ["waiting", "amber"]);
+  assert.deepEqual(approvalTag(card("pending", { expired: true }), tr), ["its time ran out", ""]);
+  for (const given of ["approved", "executing", "executed"]) assert.deepEqual(approvalTag(card(given), tr), ["approved", "green"]);
+  assert.deepEqual(approvalTag(card("rejected"), tr), ["rejected", "red"]);
+  assert.deepEqual(approvalTag(card("rejected", { sent_back: true }), tr), ["sent back for changes", "amber"]);
+  assert.deepEqual(approvalTag(card("expired"), tr), ["closed", ""]);
+  // every code the engine can give says something of its own, and a code this page does not know says the least
+  const said = CONSEQUENCE_CODES.map((does) => consequenceWords(does, 3, tr));
+  assert.equal(new Set(said).size, CONSEQUENCE_CODES.length);
+  assert.ok(said.every((s) => s.startsWith("Approving ")));
+  assert.equal(consequenceWords("something_new", 1, tr), consequenceWords("acts", 1, tr));
+  assert.ok(consequenceWords("delivers", 5, tr).endsWith(": 5."));
+  assert.ok(consequenceWords("sends_email", 2, tr).includes("outside the Desk: 2") && consequenceWords("sends_email", 2, tr).includes("cannot be taken back"));
+  assert.ok(consequenceWords("prepares_draft", 1, tr).includes("Nothing is sent"));
+  assert.deepEqual(["owner", "admin", "editor", "viewer", "nobody"].map((r) => roleWord(r, tr)), ["owner", "admin", "editor", "viewer", "viewer"]);
+  // a part of an action goes by a name a person knows, and one this page has no name for keeps the ability's own
+  assert.deepEqual(["result", "to", "cc", "subject", "body", "message", "connection_id"].map((k) => partWords(k, tr)),
+    ["The result", "To", "Copy to", "Subject", "Message", "Message", "connection_id"]);
+  // what happened to it: each sentence leaves the person's name for the page to set apart
+  const happened = (kind, reason) => approvalEventWords({ at: 1, kind, by: "Sara", text: null, reason }, tr);
+  assert.deepEqual(["comment", "changes", "approved", "rejected"].map((k) => happened(k).includes("{name}")), [true, true, true, true]);
+  assert.equal(happened("asked"), "The agent asked for it.");
+  assert.equal(happened("closed", "data_changed"), runReasonWords("data_changed", tr));
+  assert.equal(happened("closed", null), "It was closed when its run ended.");
+});
+
+test("what a run did is said one event at a time, and never in a model's words", () => {
+  assert.deepEqual([...RUN_EVENTS], ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "delivered",
+    "retry", "ended"]);
+  const say = (e) => runEventWords({ at: 1, ...e }, tr);
+  assert.equal(say({ kind: "started", how: "timetable" }), "Started on its timetable.");
+  assert.equal(say({ kind: "started", how: "timetable", late: 900 }), "Started on its timetable, late.");
+  assert.equal(say({ kind: "started", how: "try", attempt: 2 }), "Started again: try 2.");
+  assert.equal(say({ kind: "started", how: "hand", by: "Sara" }), "Started by {name}.");
+  assert.equal(say({ kind: "started", how: "hand", by: null }), "Started by its owner.");
+  // a call is told by the ability's title, which the engine gives; how it went is the page's to say
+  assert.equal(say({ kind: "called", status: "ok" }), "{title}.");
+  assert.ok(say({ kind: "called", status: "refused" }).includes("not one of its abilities"));
+  assert.ok(say({ kind: "called", status: "error" }).includes("failed"));
+  assert.ok(say({ kind: "called", status: "rejected" }).includes("not done"));
+  assert.deepEqual(["ok", "refused", "rejected", "error"].map((s) => callSeenWords(s, tr)),
+    ["Done", "Refused: not one of its abilities", "Not done", "Failed"]);
+  assert.equal(say({ kind: "asked", what: "review" }), "It asked for its result to be read before delivery.");
+  assert.equal(say({ kind: "asked", what: "action" }), "Asked for approval: {title}.");
+  assert.equal(say({ kind: "delivered", count: 5 }), "Delivered to the people it is for: 5.");
+  assert.equal(say({ kind: "closed", reason: "undecided" }), runReasonWords("undecided", tr));
+  assert.equal(say({ kind: "closed", reason: null }), "The approval was closed when the run ended.");
+  assert.deepEqual(["done", "failed", "rejected", "skipped", "stopped"].map((status) => say({ kind: "ended", status })),
+    ["Done.", "It failed.", "Rejected: nothing was delivered.", "It did not run.", "It was stopped."]);
+  // every kind of event says something, and no two kinds say the same
+  const each = RUN_EVENTS.map((kind) => say({ kind, how: "timetable", status: "ok", what: "review" }));
+  assert.ok(each.every(Boolean));
+  assert.equal(new Set(each).size, RUN_EVENTS.length);
+});
+
+test("the feed says who did what to which agent, and how an approval stands", () => {
+  assert.deepEqual([...LIFECYCLE], ["created", "changed", "restored", "switched_on", "paused", "resumed", "archived", "unarchived",
+    "deleted", "run_stopped"]);
+  const agent = { id: "ag_1", name: "Overdue invoices", deleted: false };
+  const done = LIFECYCLE.map((did) => feedWords({ at: 1, kind: "agent", agent, did, by: "Sara" }, tr));
+  assert.equal(new Set(done).size, LIFECYCLE.length);
+  assert.ok(done.every((s) => s.includes("{name}") && s.includes("{agent}")));
+  const ran = (over) => feedWords({ at: 1, kind: "run", agent, ...over }, tr);
+  assert.equal(ran({ how: "timetable" }), "{agent} ran on its timetable.");
+  assert.equal(ran({ how: "try", attempt: 3 }), "{agent} was started again: try 3.");
+  assert.equal(ran({ how: "hand", by: "Sara" }), "{name} ran {agent}.");
+  assert.equal(ran({ how: "hand", by: null }), "{agent} ran.");
+  assert.ok(feedWords({ at: 1, kind: "approval", agent, what: "review" }, tr).includes("read before delivery"));
+  assert.equal(feedWords({ at: 1, kind: "approval", agent, what: "action", title: "Send an e-mail" }, tr), "{agent} asked for approval: {title}.");
+  assert.deepEqual(["pending", "approved", "executed", "rejected", "changes", "expired"].map((s) => approvalStandsWords(s, tr)),
+    ["waiting for a decision", "approved by {name}", "approved by {name}", "rejected by {name}", "{name} asked for changes", "closed"]);
 });

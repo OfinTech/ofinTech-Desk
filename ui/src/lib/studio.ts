@@ -231,7 +231,8 @@ export const RUN_PASSED_OVER = "skipped";
 /** Every reason the engine gives for passing a time over or ending a run (schedule.REASONS; engine/tests keeps the
  *  two the same). */
 export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-  "cancelled", "undecided", "cannot_start"] as const;
+  "cancelled", "undecided", "cannot_start", "agent_changed", "recipients_changed", "data_changed", "content_changed",
+  "unverifiable"] as const;
 
 /** Why the Studio passed a time over or ended a run, said to a person; null for a reason this page has no words
  *  for, where the engine's own sentence is shown. */
@@ -245,8 +246,13 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr): strin
     case "deleted": return tr("The agent was deleted, so it did not go on.");
     case "deadline": return tr("It had not finished a day after it started, so it was ended.");
     case "cancelled": return tr("A person stopped it.");
-    case "undecided": return tr("Nobody decided on it before the next run was due, so it was ended.");
+    case "undecided": return tr("Nobody decided on it in time, so it was ended.");
     case "cannot_start": return tr("It could not start. Its owner and the workspace's admins can read why.");
+    case "agent_changed": return tr("The agent was changed while this waited for approval, so the approval no longer stood. Nothing was sent.");
+    case "recipients_changed": return tr("The people it would have reached changed while it waited for approval, so the approval no longer stood. Nothing was sent.");
+    case "data_changed": return tr("The workspace's data changed while it waited for approval, so what it prepared might no longer be right. Nothing was sent.");
+    case "content_changed": return tr("What it would have done was no longer what the approval was asked for. Nothing was sent.");
+    case "unverifiable": return tr("What its approval was asked for could no longer be checked, so it was closed. Nothing was sent.");
     default: return null;
   }
 }
@@ -414,7 +420,13 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "test_period": return tr("Choose the last 7, 30 or 90 days, or a first and a last day that is not after today.");
     case "test_too_large": return tr("This workspace's datasets hold more rows than a test can copy. Try the agent on the sample company.");
     case "no_sample": return tr("This build of the Desk does not carry the sample company.");
-    default: return null;
+    case "approval_not_yours": return tr("An agent's approval is decided by the agent's owner or by an admin of the workspace.");
+    case "approval_rounds": return tr("Changes were asked for three times in this run already. Approve it, reject it, or run the agent again.");
+    case "approval_decided": return tr("This was decided or closed already.");
+    case "approval_expired": return tr("Its time ran out before anybody decided, so it was closed and its run was ended.");
+    default:
+      // an approval that no longer stands is refused with the reason its run ended for
+      return code.startsWith("approval_") ? runReasonWords(code.slice("approval_".length), tr) : null;
   }
 }
 
@@ -538,4 +550,197 @@ export function limitWords(code: string, tr: Tr): string {
 /** The two orders a statement's numeric dates can be read in. */
 export function orderWords(order: string, tr: Tr): string {
   return order === "MDY" ? tr("month first") : tr("day first");
+}
+
+// ---- an approval an agent asked for (desk_engine/studio/review.py) ------------------------------------------------
+/** Somebody or somewhere a thing would reach: a member of the workspace, or an address written in an e-mail. */
+export type Reached = { id?: string; name?: string; email?: string; role?: string | null; address?: string; as?: string;
+  how: string[]; outside?: boolean };
+export type ApprovalEvent = { at: number | null; kind: string; by: string | null; text: string | null; reason?: string | null };
+/** One call of an ability in a run, as the engine recorded it. */
+export type CallSeen = { at: number; name: string; title: string; kind: string | null; status: string; what: string | null;
+  arguments: Record<string, unknown>; error: string | null; ms: number | null; approval_id: string | null };
+export type Figures = { in_result: number; not_traced: string[] };
+/** An approval as its reader may see it. Everything after `hidden` is there for those who decide it, and only them. */
+export type ApprovalCard = {
+  id: string; status: string; kind: "review" | "action"; created_at: number; expires_at: number | null; expired: boolean;
+  decided_at: number | null;
+  agent: { id: string; name: string | null; version: number | null; owner: { id: string; name: string } | null; deleted: boolean };
+  run_id: string; action: { name: string | null; title: string | null; does: string };
+  needs: { who: string; fresh: boolean }; round: number; rounds: number; void: string | null; sent_back: boolean;
+  run: { status: string; reason: string | null };
+  can: { read: boolean; decide: boolean; changes: boolean; comment: boolean }; hidden: boolean;
+  content?: { key: string; text: string }[]; content_cut?: boolean; recipients?: Reached[];
+  context?: { today: string | null; asked_at: number; datasets: { name: string; rows: number; refreshed_at: number }[] };
+  still?: string | null; history?: ApprovalEvent[]; decided_by?: string | null;
+  evidence?: { calls: CallSeen[]; figures: Figures | null };
+};
+export type Section = { approvals: boolean; waiting: number; for_me: number; activity: boolean };
+
+/** The engine's limits for what a person writes on an approval and how often changes may be asked for
+ *  (review.NOTE_CHARS, review.MAX_ROUNDS; engine/tests keeps them the same). */
+export const APPROVAL_NOTE_CHARS = 1000;
+export const APPROVAL_ROUNDS = 3;
+
+/** Why an approval no longer stands (schedule.VOID). Each is also a reason a run ended, so each is in RUN_REASONS. */
+export const VOID_REASONS = ["agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable"] as const;
+
+/** Why an approval that still waits can no longer be given, said before anybody presses anything. */
+export function stillWords(reason: string | null | undefined, tr: Tr): string | null {
+  switch (reason) {
+    case "agent_changed": return tr("This can no longer be approved: the agent has been changed since it was asked for.");
+    case "recipients_changed": return tr("This can no longer be approved: the people it would reach are no longer the same.");
+    case "data_changed": return tr("This can no longer be approved: the workspace's data has changed since it was asked for.");
+    case "content_changed": return tr("This can no longer be approved: what it would do is no longer what was asked for.");
+    case "unverifiable": return tr("This can no longer be approved: what it was asked for can no longer be checked.");
+    default: return null;
+  }
+}
+
+/** How an approval stands, as the word on its tag and the tag's colour. */
+export function approvalTag(a: { status: string; expired: boolean; sent_back: boolean }, tr: Tr): [string, string] {
+  if (a.status === "pending") return a.expired ? [tr("its time ran out"), ""] : [tr("waiting"), "amber"];
+  if (a.status === "approved" || a.status === "executing" || a.status === "executed") return [tr("approved"), "green"];
+  if (a.status === "rejected") return a.sent_back ? [tr("sent back for changes"), "amber"] : [tr("rejected"), "red"];
+  return [tr("closed"), ""];
+}
+
+/** A member's role in a word. */
+export function roleWord(role: string, tr: Tr): string {
+  return role === "owner" ? tr("owner") : role === "admin" ? tr("admin") : role === "editor" ? tr("editor") : tr("viewer");
+}
+
+/** Every code for what approving does (review.CONSEQUENCE_CODES). */
+export const CONSEQUENCE_CODES = ["acts", "adds_dataset", "adds_document", "changes_file", "delivers", "messages_member",
+  "prepares_draft", "sends_email"] as const;
+
+/** What happens when this is approved. `n` is how many people or addresses it reaches. */
+export function consequenceWords(does: string, n: number, tr: Tr): string {
+  switch (does) {
+    case "delivers": return tr("Approving delivers the result to the members named below: {n}.", { n });
+    case "sends_email": return tr("Approving sends an e-mail from the connected Gmail account to addresses outside the Desk: {n}. It cannot be taken back.", { n });
+    case "prepares_draft": return tr("Approving puts a draft in the connected Gmail account. Nothing is sent.");
+    case "messages_member": return tr("Approving sends a message to one member of this workspace.");
+    case "changes_file": return tr("Approving changes a file of this workspace.");
+    case "adds_document": return tr("Approving adds a document to this workspace's documents.");
+    case "adds_dataset": return tr("Approving adds a dataset to this workspace.");
+    default: return tr("Approving carries out the action described below.");
+  }
+}
+
+/** The name a part of an action goes by on the card. A part this page has no name for keeps the ability's own. */
+export function partWords(key: string, tr: Tr): string {
+  switch (key) {
+    case "result": return tr("The result");
+    case "to": return tr("To");
+    case "cc": return tr("Copy to");
+    case "subject": return tr("Subject");
+    case "body": case "message": return tr("Message");
+    case "member": return tr("Member");
+    case "channel": return tr("Sent through");
+    case "note": return tr("Note");
+    default: return key;
+  }
+}
+
+/** One thing that happened to an approval. The sentence keeps `{name}` for the page to fill with the person's name. */
+export function approvalEventWords(e: ApprovalEvent, tr: Tr): string {
+  switch (e.kind) {
+    case "asked": return tr("The agent asked for it.");
+    case "comment": return tr("{name} commented.");
+    case "changes": return tr("{name} asked for changes.");
+    case "approved": return tr("{name} approved it.");
+    case "rejected": return tr("{name} rejected it.");
+    default: return runReasonWords(e.reason, tr) || tr("It was closed when its run ended.");
+  }
+}
+
+// ---- what an agent did (desk_engine/studio/activity.py) -----------------------------------------------------------
+export type RunEvent = { at: number; kind: string; how?: string; attempt?: number; late?: number | null; by?: string | null;
+  name?: string; title?: string | null; status?: string; ms?: number | null; approval_id?: string; what?: string;
+  reason?: string | null; count?: number; ways?: string[]; run_id?: string; start_after?: number | null };
+export type Decision = { approval_id: string; what: string; title: string | null; status: string; outcome: string | null;
+  asked_at: number; decided_at: number | null; by: string; note: string | null; void: string | null; round: number;
+  comments: { at: number; by: string; text: string }[] };
+export type RunActivity = { hidden: boolean; events: RunEvent[]; calls?: CallSeen[]; decisions?: Decision[]; figures?: Figures | null;
+  inputs?: { version: number | null; today: string | null; abilities: { name: string; title: string }[] };
+  exceptions?: CallSeen[]; error?: string | null; reason?: string | null; duration?: number | null;
+  usage?: { model: string | null; model_calls: number; tokens: Record<string, number>; money: { amount: number; currency: string } | null } };
+export type FeedItem = { at: number; kind: "run" | "approval" | "agent"; agent: { id: string | null; name: string | null; deleted: boolean };
+  run_id?: string; approval_id?: string; status?: string; reason?: string | null; how?: string; attempt?: number;
+  late?: number | null; finished_at?: number | null; by?: string | null; what?: string; title?: string | null;
+  void?: string | null; did?: string };
+
+/** Every kind of event in a run's activity (activity.EVENTS). */
+export const RUN_EVENTS = ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "delivered",
+  "retry", "ended"] as const;
+
+/** One event of a run, as a sentence. `{name}` and `{title}` are left for the page to fill. */
+export function runEventWords(e: RunEvent, tr: Tr): string {
+  switch (e.kind) {
+    case "started":
+      if (e.how === "try") return tr("Started again: try {n}.", { n: e.attempt || 2 });
+      if (e.how === "timetable") return e.late ? tr("Started on its timetable, late.") : tr("Started on its timetable.");
+      return e.by ? tr("Started by {name}.") : tr("Started by its owner.");
+    case "called":
+      // a call that went through is told by the ability's own title, which the engine gives in the reader's language
+      return e.status === "ok" ? "{title}." : e.status === "refused" ? tr("{title}: not one of its abilities, so nothing ran.")
+        : e.status === "rejected" ? tr("{title}: not done.") : tr("{title}: it failed.");
+    case "asked": return e.what === "review" ? tr("It asked for its result to be read before delivery.") : tr("Asked for approval: {title}.");
+    case "approved": return tr("{name} approved it.");
+    case "rejected": return tr("{name} rejected it.");
+    case "changes": return tr("{name} asked for changes.");
+    case "closed": return runReasonWords(e.reason, tr) || tr("The approval was closed when the run ended.");
+    case "result": return tr("It ended its work with a result.");
+    case "delivered": return tr("Delivered to the people it is for: {n}.", { n: e.count ?? 0 });
+    case "retry": return tr("It will be tried again.");
+    default:
+      return e.status === "done" ? tr("Done.") : e.status === "failed" ? tr("It failed.") : e.status === "rejected"
+        ? tr("Rejected: nothing was delivered.") : e.status === "skipped" ? tr("It did not run.") : tr("It was stopped.");
+  }
+}
+
+/** How a call went, in a word. */
+export function callSeenWords(status: string, tr: Tr): string {
+  return status === "ok" ? tr("Done") : status === "refused" ? tr("Refused: not one of its abilities")
+    : status === "rejected" ? tr("Not done") : tr("Failed");
+}
+
+/** Everything the feed says was done to an agent (activity.LIFECYCLE). */
+export const LIFECYCLE = ["created", "changed", "restored", "switched_on", "paused", "resumed", "archived", "unarchived", "deleted",
+  "run_stopped"] as const;
+
+/** One line of the workspace's feed. `{name}` is the person, `{agent}` the agent, `{title}` an ability. */
+export function feedWords(i: FeedItem, tr: Tr): string {
+  if (i.kind === "run") {
+    if (i.how === "try") return tr("{agent} was started again: try {n}.", { n: i.attempt || 2 });
+    if (i.how === "timetable") return tr("{agent} ran on its timetable.");
+    return i.by ? tr("{name} ran {agent}.") : tr("{agent} ran.");
+  }
+  if (i.kind === "approval") {
+    return i.what === "review" ? tr("{agent} asked for its result to be read before delivery.") : tr("{agent} asked for approval: {title}.");
+  }
+  switch (i.did) {
+    case "created": return tr("{name} created {agent}.");
+    case "changed": return tr("{name} saved a new version of {agent}.");
+    case "restored": return tr("{name} brought back an earlier version of {agent}.");
+    case "switched_on": return tr("{name} switched {agent} on.");
+    case "paused": return tr("{name} paused {agent}.");
+    case "resumed": return tr("{name} resumed {agent}.");
+    case "archived": return tr("{name} put {agent} in the archive.");
+    case "unarchived": return tr("{name} took {agent} out of the archive.");
+    case "deleted": return tr("{name} deleted {agent}.");
+    default: return tr("{name} stopped a run of {agent}.");
+  }
+}
+
+/** How an approval in the feed stands, in a word or two. `{name}` is who decided. */
+export function approvalStandsWords(status: string, tr: Tr): string {
+  switch (status) {
+    case "pending": return tr("waiting for a decision");
+    case "approved": case "executing": case "executed": return tr("approved by {name}");
+    case "rejected": return tr("rejected by {name}");
+    case "changes": return tr("{name} asked for changes");
+    default: return tr("closed");
+  }
 }

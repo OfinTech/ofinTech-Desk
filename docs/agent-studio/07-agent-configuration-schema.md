@@ -2,7 +2,7 @@
 
 **What this file is.** What an agent is in the database, what its configuration may hold, what happens to a version,
 and who may do what to an agent. It describes the code as it stands (`engine/desk_engine/studio/`,
-`engine/desk_engine/routes/studio.py`, migrations 27 to 29). The routes are listed in `09-api-reference.md`, how an
+`engine/desk_engine/routes/studio.py`, migrations 27 to 30). The routes are listed in `09-api-reference.md`, how an
 agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
 **What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
@@ -276,7 +276,11 @@ to the templates and the test run (S5, S6).
 `agent.unarchive` and `agent.delete`, each with the person, the agent's id and the version number concerned; and
 since S2 `agent.run`, `agent.run.done`, `.failed`, `.stopped` and `.rejected` for its runs, and `agent.ability.off`
 and `.on` when an admin switches an ability; since S7 `agent.run.skipped` for a time of the timetable that did not
-run, with the reason, and `agent.run.stop` and `agent.test.stop` when a person stops one, with who. A copy
+run, with the reason, and `agent.run.stop` and `agent.test.stop` when a person stops one, with who; since S8
+`agent.approval.changes` and `agent.approval.comment` when a person asks for changes to what an agent prepared or
+comments on its approval, with the approval and the run and none of the words. The decisions themselves are the
+approvals' own entries (`approval.requested`, `.approved`, `.rejected`, `.expired`, `.denied`); an approval that
+was closed because it no longer stood is an `approval.expired` with the reason. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a
 note; the entry for a deletion keeps the agent's name, its state and how many versions it had. A refusal for lack of
 role or ownership is an `access.denied` entry, written by the router as for every other route

@@ -38,9 +38,22 @@ async def _run(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                         "label": wf["name"]}], {"run_id": run_id})
 
 
+def members_of(engine: Any, ws_id: str) -> list[dict[str, Any]]:
+    return engine.db.all("SELECT u.id, u.email, u.name FROM users u JOIN members m ON m.user_id = u.id "
+                         "WHERE m.workspace_id = ?", (ws_id,))
+
+
+def the_member(engine: Any, ws_id: str, needle: str) -> dict[str, Any] | None:
+    """The one member a name or an e-mail address stands for, or nobody when none or several answer to it. Written
+    once: it is how ``message_colleague`` finds who to write to, and how an approval of that message says who it
+    would reach."""
+    needle = str(needle).strip().lower()
+    matches = [m for m in members_of(engine, ws_id) if needle in (m["email"].lower(), m["name"].lower())]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _members(ctx: ToolContext) -> list[dict[str, Any]]:
-    return ctx.engine.db.all("SELECT u.id, u.email, u.name FROM users u JOIN members m ON m.user_id = u.id "
-                             "WHERE m.workspace_id = ?", (ctx.ws_id,))
+    return members_of(ctx.engine, ctx.ws_id)
 
 
 @registry.tool("message_colleague", "Send a short message to a workspace member through the app's inbox and, if they "
@@ -52,11 +65,9 @@ def _members(ctx: ToolContext) -> list[dict[str, Any]]:
                effect="write", category="collaboration",
                summarize=lambda a: f"Message {a.get('member')} via {a.get('channel', 'in_app')}: {a.get('message', '')[:500]}")
 async def _message(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
-    needle = a["member"].strip().lower()
-    matches = [m for m in _members(ctx) if needle in (m["email"].lower(), m["name"].lower())]
-    if len(matches) != 1:
+    member = the_member(ctx.engine, ctx.ws_id, a["member"])
+    if member is None:
         return ToolOutput("Member not found (or ambiguous). Members: " + ", ".join(m["name"] for m in _members(ctx)))
-    member = matches[0]
     channel = a.get("channel") or "in_app"
     sender = ctx.engine.db.one("SELECT name FROM users WHERE id = ?", (ctx.user_id,))
     text = f"From {sender['name'] if sender else 'a colleague'}: {a['message']}"

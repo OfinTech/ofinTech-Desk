@@ -11,6 +11,10 @@ export function Approval({ approval, onDecided }: { approval: any; onDecided: (a
   const { busy, run } = useAction();
   const [note, setNote] = useState("");
   const pending = approval.status === "pending";
+  // the engine says who may decide each approval; one that an agent of the Studio asked for is decided by the
+  // agent's owner or an admin, on the Studio's own page, where what it was asked for is shown whole
+  const mayDecide = approval.can_decide ?? can(ws, "editor");
+  const ofAgent = !!approval.agent_id;
 
   async function decide(approve: boolean) {
     const a = await run(() => post(wsPath(ws, `/approvals/${approval.id}/decide`), { approve, note: note || null }),
@@ -26,11 +30,14 @@ export function Approval({ approval, onDecided }: { approval: any; onDecided: (a
         <span className={`stamp ${approval.status}`}>{approval.status.toUpperCase()}</span>
       </div>
       <div className="vbody">{approval.summary}</div>
-      {approval.arguments && Object.keys(approval.arguments).length > 0 && approval.tool !== "workflow.approval" && (
+      {!ofAgent && approval.arguments && Object.keys(approval.arguments).length > 0 && approval.tool !== "workflow.approval" && (
         <details className="small"><summary className="muted">{tr("Exact arguments")}</summary>
           <pre className="xs" style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(approval.arguments, null, 2)}</pre></details>
       )}
-      {pending && can(ws, "editor") && (
+      {pending && ofAgent && <p className="small" style={{ margin: "10px 0 0" }}>
+        {mayDecide ? <a className="btn small primary" href={`#/agents/approvals?approval=${approval.id}`}>{tr("Read it and decide")}</a>
+          : <span className="muted">{tr("The agent's owner or an admin of the workspace decides this.")}</span>}</p>}
+      {pending && !ofAgent && mayDecide && (
         <div className="row wrap" style={{ marginTop: 10 }}>
           <input className="input grow" placeholder={tr("Note (optional)")} value={note} onChange={(e) => setNote(e.target.value)}
             aria-label={tr("Note")} style={{ maxWidth: 360 }} />
@@ -38,7 +45,7 @@ export function Approval({ approval, onDecided }: { approval: any; onDecided: (a
           <button className="btn danger" disabled={busy} onClick={() => decide(false)}>{tr("Reject")}</button>
         </div>
       )}
-      {pending && !can(ws, "editor") && <p className="small muted">{tr("An editor, admin or owner must approve this.")}</p>}
+      {pending && !ofAgent && !mayDecide && <p className="small muted">{tr("An editor, admin or owner must approve this.")}</p>}
       {!pending && approval.decided_by_name && (
         <p className="small muted">{approval.status === "approved" ? tr("Approved") : tr("Decided")}{" "}{tr("by")}{" "}{approval.decided_by_name},
           {" "}{fmtDateTime(approval.decided_at)}</p>

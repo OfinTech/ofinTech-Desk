@@ -573,15 +573,26 @@ class Workflows:
                                         source="agent_test" if test else "workflow", state_extra=scope)
                 return
             if step.type == "approval":
-                approval_id = engine.approvals.request(workspace_id=workspace["id"], source="workflow", source_id=run_id,
-                                                       tool="workflow.approval", arguments={"step": index},
-                                                       summary=f"{wf['name']}: {render(step.message, context)}",
-                                                       requested_by=owner, request_id=run_id)
+                # An agent's result is read by those who oversee the agent, and the approval's own row holds none of
+                # it: the card reads it from the run, for them (desk_engine.studio.review). A workflow's approval
+                # says what its step says, to the workspace's editors, as it always has.
+                of_agent = bool(run.get("agent_id"))
+                approval_id = engine.approvals.request(
+                    workspace_id=workspace["id"], source="workflow", source_id=run_id, tool="workflow.approval",
+                    arguments={"step": index}, requested_by=owner, request_id=run_id,
+                    summary=engine.studio.approval_summary(workspace["id"], run["agent_id"]) if of_agent
+                    else f"{wf['name']}: {render(step.message, context)}")
                 engine.db.execute("UPDATE workflow_runs SET status = 'waiting_approval', step_index = ? WHERE id = ?",
                                   (index, run_id))
+                self._log(run, step.id, "Waiting for approval.")
+                if of_agent:
+                    void = engine.studio.asked(approval_id, {"type": "workflow_run", "id": run_id})
+                    if void:
+                        self._log(run, step.id, void[1], "error")
+                        self._finish(run, "stopped", void[1], reason=void[0])
+                    return
                 engine.notify_role(workspace["id"], "editor", "approval", f"Approval needed: {wf['name']} – {step.name}",
                                    f"/inbox?approval={approval_id}")
-                self._log(run, step.id, "Waiting for approval.")
                 return
             if step.type == "tool":
                 ctx = ToolContext(engine, workspace, owner, None, run_id, "workflow")
@@ -794,17 +805,8 @@ class Workflows:
                       message: str) -> list[str]:
         """Notifications go only to members of the workspace (their app inbox, their own e-mail
         address via the connected Gmail, or their linked Telegram/WhatsApp chat)."""
-        from ..web import ROLES
-
         engine = self.engine
-        if step.recipients == "me":
-            members = engine.db.all("SELECT u.* FROM users u WHERE u.id = ?", (owner,))
-        else:
-            min_role = {"admins": "admin", "editors": "editor", "everyone": "viewer"}[step.recipients]
-            allowed = ROLES[ROLES.index(min_role):]
-            marks = ",".join("?" for _ in allowed)
-            members = engine.db.all(f"SELECT u.* FROM users u JOIN members m ON m.user_id = u.id WHERE m.workspace_id = ? "
-                                    f"AND m.role IN ({marks}) AND u.disabled = 0", (workspace["id"], *allowed))
+        members = audience(engine, workspace["id"], owner, step.recipients)
         sent: list[str] = []
         title = f"{wf['name']}: {message[:180]}"
         for u in members:
@@ -853,6 +855,11 @@ class Workflows:
                 cause = self.engine.studio.stop_cause(run["workspace_id"], run.get("agent_id"), run.get("mode") or "real")
                 self._finish(run, "stopped", agent_run.get("error"), reason=cause[0] if cause else None)
                 return
+            if run.get("agent_id") and self.engine.studio.void_code(code):
+                # the approval it had just asked for could not stand (its agent was changed while it worked): the
+                # run ends with that reason, and whatever else it had open is closed
+                self.engine.studio.end_void(run, self.engine.studio.void_code(code))
+                return
             if code == "stopped_by_user" and run.get("agent_id"):
                 # its owner stopped the conversation the agent was working in, or deleted it: that person stopped
                 # the run, which is not a failure of its work (a workflow's run fails here, as it always has)
@@ -877,7 +884,8 @@ class Workflows:
                                (parent["step"] + 1, dumps(context), run["id"]))
         self._spawn(run["id"])
 
-    async def on_approval(self, approval: dict[str, Any], approved: bool) -> None:
+    async def on_approval(self, approval: dict[str, Any], approved: bool, *, changes: str | None = None,
+                          by: str | None = None) -> None:
         run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ?", (approval["source_id"],))
         if run is None or run["status"] != "waiting_approval":
             return
@@ -887,6 +895,9 @@ class Workflows:
         definition = self._definition(run, wf)
         step = definition.steps[index]
         if not approved:
+            if changes and run.get("agent_id") and approval["tool"] == "workflow.approval" and \
+                    self._work_again(run, wf, definition, index, changes, by):
+                return
             self._log(run, step.id, "Rejected.", "error")
             self._finish(run, "rejected", "An approver rejected this step.")
             return
@@ -939,6 +950,42 @@ class Workflows:
         self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ? WHERE id = ?",
                                (index + 1, dumps(context), run["id"]))
         self._spawn(run["id"])
+
+    def _work_again(self, run: dict[str, Any], wf: dict[str, Any], definition: WorkflowDef, review: int,
+                    words: str, by: str | None) -> bool:
+        """A person who read an agent's result asked for changes. The agent does its work again, in the
+        conversation it worked in and with that person's words; the result is then read again before anything is
+        delivered. False when the run has no step of the agent's own before this one, or no conversation left."""
+        engine = self.engine
+        work = next((i for i in range(review - 1, -1, -1) if definition.steps[i].type == "agent"), None)
+        context = loads(run["context"], {})
+        thread_id = ((context.get("steps") or {}).get(definition.steps[work].id) or {}).get("thread_id") if work is not None else None
+        workspace = engine.db.one("SELECT * FROM workspaces WHERE id = ?", (run["workspace_id"],))
+        if work is None or not thread_id or workspace is None or \
+                engine.db.one("SELECT 1 FROM threads WHERE id = ? AND workspace_id = ?", (thread_id, run["workspace_id"])) is None:
+            return False
+        cause = engine.studio.stop_cause(run["workspace_id"], run["agent_id"], run.get("mode") or "real")
+        if cause:
+            self._log(run, definition.steps[review].id, cause[1], "error")
+            self._finish(run, "stopped", cause[1], reason=cause[0])
+            return True
+        who = engine.db.one("SELECT name FROM users WHERE id = ?", (by,)) if by else None
+        self._log(run, definition.steps[review].id, "Changes were asked for.", "again")
+        self._log(run, definition.steps[work].id, "Doing the work again with the changes that were asked for.")
+        engine.db.execute("UPDATE workflow_runs SET status = 'waiting', step_index = ? WHERE id = ?", (work, run["id"]))
+        try:
+            engine.agent.start_turn(
+                workspace, wf["created_by"], thread_id,
+                f"{(who or {}).get('name') or 'A person'} read the result before it was delivered and asked for "
+                f"changes:\n\n{words}\n\nDo the work again with this in mind, with the tools you have been given, and "
+                "end with the whole result as the people it is for should read it.",
+                parent={"type": "workflow_run", "id": run["id"], "step": work}, source="workflow",
+                state_extra={"agent_scope": engine.studio.scope_for(run).to_state()})
+        except AppError as exc:
+            # the conversation cannot take another turn: the run does not wait for one that will never come
+            self._log(run, definition.steps[work].id, exc.message, "error")
+            self._finish(run, "failed", exc.message)
+        return True
 
     async def resume_interrupted(self) -> None:
         """After a restart, continue runs that were executing plain steps, and tell the runs whose assistant was
@@ -1035,6 +1082,20 @@ class Workflows:
         return None
 
 
+def audience(engine: Engine, ws_id: str, owner: str, recipients: str) -> list[dict[str, Any]]:
+    """The people a ``notify`` step reaches at this moment: the run's own person, or the workspace's active members
+    at or above a role. Written once, so that what an approval says a delivery would reach is what it reaches."""
+    from ..web import ROLES
+
+    if recipients == "me":
+        return engine.db.all("SELECT u.* FROM users u WHERE u.id = ?", (owner,))
+    min_role = {"admins": "admin", "editors": "editor", "everyone": "viewer"}[recipients]
+    allowed = ROLES[ROLES.index(min_role):]
+    marks = ",".join("?" for _ in allowed)
+    return engine.db.all(f"SELECT u.* FROM users u JOIN members m ON m.user_id = u.id WHERE m.workspace_id = ? "  # noqa: S608
+                         f"AND m.role IN ({marks}) AND u.disabled = 0", (ws_id, *allowed))
+
+
 def timeline(definition: dict[str, Any], run: dict[str, Any]) -> list[dict[str, Any]]:
     """One row per step: what happened, when, how long it took and what it produced."""
     log_items = run["log"] if isinstance(run["log"], list) else loads(run["log"], [])
@@ -1048,7 +1109,8 @@ def timeline(definition: dict[str, Any], run: dict[str, Any]) -> list[dict[str, 
         status = "pending"
         if entries:
             last = entries[-1]["status"]
-            status = {"ok": "done", "error": "failed", "retry": "running"}.get(last, "running")
+            # "again": a person asked for changes at this step, so it will be come to again and is not under way
+            status = {"ok": "done", "error": "failed", "retry": "running", "again": "pending"}.get(last, "running")
             if last == "info" and run["status"] == "waiting_approval":
                 status = "waiting"
         elif i < run.get("step_index", 0) and run["status"] in {"done", "running", "waiting", "waiting_approval"}:

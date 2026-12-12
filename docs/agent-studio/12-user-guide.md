@@ -14,8 +14,8 @@ Three things are always true of an agent, whatever is written in it:
 
 - It works as its owner and never does more than its owner may do in the workspace.
 - It can use only the abilities its owner chose for it. An ability left out is not available to it at all.
-- A step that sends or changes something waits for a person's approval in the Inbox, as it does everywhere else in
-  the Desk.
+- A step that sends or changes something waits for a person's approval, as it does everywhere else in the Desk.
+  For an agent that person is its owner or an admin, on the Studio's **Approvals** page.
 
 ## Where it is
 
@@ -26,6 +26,9 @@ changing agents needs the editor role or higher.
 The first time anybody opens it, the page says what an agent is and offers **Create your first agent**. After that
 it lists the agents of the workspace under **My agents**, **All agents** and, once there is something in it, **In
 the archive**. Each row shows the agent's state, when it runs, whose it is and how its last run went.
+
+Once an agent has run or asked for something, two more pages appear beside the list: **Approvals**, with the
+number that wait for you, and **Activity**.
 
 ## Starting from a sentence
 
@@ -178,7 +181,7 @@ happen.
 - **One run at a time.** While a run is under way, **Run now** is refused. If the next time of the timetable comes
   while the last run is still working, that time is passed over and the list says *did not run*; you are told once,
   not every time. If the last run is only waiting for somebody's decision, it is ended, because nobody decided in
-  time, and the new run starts: the reader finds the newer result in the Inbox, not the stale one.
+  time, and the new run starts: the reader finds the newer result under **Approvals**, not the stale one.
 - **A time the Desk could not start on.** A Desk that was switched off, or a computer that was asleep, starts the
   run once when it is back. The run says the time it was for, when it really started, and how many later times had
   passed by then; those are not run. If you chose *Leave it out* in the builder, a run that would start five
@@ -197,6 +200,64 @@ happen.
   workspace's time zone, the next run moves to the new clock at once. On the night a clock is put back and shows an
   hour twice, a time in that hour runs once; on the night it is put forward, a time it never shows runs when the
   clock jumps over it. "Today" in what the agent is asked is the workspace's day.
+
+## Approvals
+
+When an agent wants to deliver a result that a person reads first, or to send or change something, it asks and
+waits. What it asks for is on the **Approvals** page.
+
+**Who decides.** The agent's owner and the workspace's admins. Everybody else sees that something waits, which
+agent asked and since when, and not what it says: an agent reads with its owner's rights, and its result has not
+been delivered to anybody yet. The Inbox lists an agent's request too and leads here.
+
+**What the card shows.**
+
+- *What approving does*: delivers the result to the members named, sends an e-mail to addresses outside the Desk,
+  sends a message to a member, changes a file, and so on.
+- *Who it reaches*: each member with their role and how they are told, or each address of an e-mail.
+- *What it says*: the whole result, or every part of the action.
+- *What it was worked out from*: the day the agent was told it is, and the workspace's datasets with when each was
+  last written.
+- *What the agent did to get here*: the abilities it used, and whether every figure in the result was found in
+  what they answered.
+- *What happened to it*: who asked for changes, who commented, who decided, in order.
+- When it stops waiting. A result waits a day; an action that leaves the Desk waits four hours.
+
+**What you can do.**
+
+| Action | What happens |
+|---|---|
+| **Approve** | The result is delivered, or the action is carried out, once. For something that leaves the Desk you may be asked for your password again |
+| **Ask for changes** | Nothing is sent. The agent reads your words and does the work again, or proposes the action again, and what it produces waits for a decision again. Three times at most in a run |
+| **Reject** | A result is not delivered and the run ends. An action is not carried out, and the agent goes on without it |
+| **Add a comment** | A note for the others who decide. It decides nothing |
+
+**When an approval no longer stands.** You approve what the card shows. If that stops being true while it waits,
+the approval is closed, the run is ended and nothing is sent; the card and the run say which of these happened:
+
+- the agent was changed: another version was switched on that does other work or is for other people (changing
+  only its timetable does not count);
+- the people it would reach are no longer the same: somebody joined or left the workspace, or changed role;
+- the workspace's data changed: a dataset was imported again, added or removed, so what the agent prepared may no
+  longer be right.
+
+The card says so before you press anything, and the Desk closes it by itself within a few seconds. Run the agent
+again to get a result on things as they are now.
+
+**When nobody decides.** At the end of its time the approval is closed, the run is ended, and the owner is told.
+
+## Activity
+
+**Activity** lists what the workspace's agents did and what was done to them, newest first: each run and how it
+went, each request for approval and how it stands, and each time an agent was created, changed, switched on,
+paused, archived or deleted, with who did it. Every member can read it. It holds no words of a result or of a
+request; a line leads to the run or to the approval, where you see what you may.
+
+On a run's own panel, the agent's owner and admins also see **What happened**, one line to a moment: when it
+started and how, each ability it used, what it asked for and who decided, when it delivered and to how many, how it
+ended. **The details of this run** adds what it was given, each call with what it was for and how long it took,
+the decisions with the words written on them, and what the model's calls came to. None of this is written by the
+model: it is what the Desk recorded.
 
 ## Testing an agent
 

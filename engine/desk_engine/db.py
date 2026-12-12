@@ -972,6 +972,43 @@ MIGRATIONS: list[str] = [
     CREATE UNIQUE INDEX ux_runs_slot ON workflow_runs(agent_id, slot, attempt) WHERE slot IS NOT NULL;
     CREATE INDEX ix_runs_open ON workflow_runs(status, agent_id) WHERE finished_at IS NULL;
     """,
+    # 30 — Agent Studio, what an agent's approval was asked for (docs/agent-studio/05-permissions-and-governance.md).
+    #      The approval itself stays a row of ``approvals`` with its own digest, which this does not touch. Beside
+    #      it: the agent, the run and the version the run started with; a digest of what would be delivered or
+    #      done; who it would reach, as the card showed it, with a digest; and a mark of the workspace's datasets
+    #      as they were. A decision is refused when any of them is no longer true (``void`` says which).
+    #      ``approval_notes`` is what people wrote on an approval: a comment, or the changes one of them asked for.
+    #      The last index holds only the approvals that wait, which is what the scheduler asks about each round.
+    """
+    CREATE TABLE agent_approvals (
+        approval_id TEXT PRIMARY KEY REFERENCES approvals(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        content_digest TEXT NOT NULL,
+        recipients TEXT NOT NULL DEFAULT '[]',
+        recipients_digest TEXT NOT NULL,
+        data_mark TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 0,
+        void TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX ix_agent_approvals_ws ON agent_approvals(workspace_id, created_at DESC);
+    CREATE INDEX ix_agent_approvals_run ON agent_approvals(run_id);
+    CREATE TABLE approval_notes (
+        id TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX ix_approval_notes ON approval_notes(approval_id, created_at);
+    CREATE INDEX ix_approvals_pending ON approvals(created_at) WHERE status = 'pending';
+    """,
 ]
 
 

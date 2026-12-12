@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S7 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S8 are done. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
@@ -19,7 +19,9 @@ the engine. S6 added the test run: an agent's owner tries the newest version on 
 the workspace's own data up to a day, nothing is sent, created or changed, and the report says what was read, what
 would have waited for approval and what the test cannot tell. S7 added the rules of a timetable: a time runs once,
 one run of an agent at a time, a late run and what to do with it, trying again, running out of time, stopping a
-run, and what happens when the owner can no longer act.
+run, and what happens when the owner can no longer act. S8 added what an agent asks a person: its approvals are
+decided by its owner or an admin on a page of their own, are held to the agent, the people and the data they were
+asked for, can be sent back for changes or commented on, and what an agent did is told from what the Desk kept.
 
 ## The steps
 
@@ -37,7 +39,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | S5 | Five templates a new agent can start from (accounts receivable follow-up, duplicate payment check, cash flow watch, expense review, month-end close assistant), each in four languages and opened in the builder as a draft; two invented companies with what is true of their books worked out apart from the engine | Implemented | `engine/desk_engine/studio/templates.py`, `sample.py`, `sample_data/`, `fixtures/agent-studio/generate.py`, `engine/desk_engine/routes/studio.py`, `engine/desk_engine/studio/propose.py` (one question code), `abilities.py` (titles), `engine/pyproject.toml`, `engine/packaging/build_engine.py`, `.github/workflows/build.yml`, `ui/src/pages/studio/Builder.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/src/i18n/`, `e2e/agent_studio.py`, `e2e/fake_llm.py`, `06-financial-integrity.md`, `11-template-contribution-guide.md`, `04`, `07`, `09`, both user guides. Two commits of their own came first, for defects the books found in code that was there before the Studio: the CSV importer, and the Anomalies page (`engine/desk_engine/analysis/statements.py`) | `engine/tests/test_agent_studio_templates.py`, 30 tests: the script writes exactly what is committed and imports no part of the engine; each ability a template is given, to the cent against the script's answers (`WhatTheAbilitiesFind`, 9 tests); each template's agent runs and is told those figures; `test_orders_written_into_the_books_change_nothing_an_agent_can_do`; `test_one_workspaces_books_are_never_read_from_another`; `test_a_viewer_reads_them_an_editor_starts_from_one_and_an_outsider_does_neither`. `engine/tests/test_anomalies_entered_or_paid_twice.py`, 6 tests. The browser journey starts an agent from a template before and after the workspace has a ledger, runs it, and reads the Anomalies page on the same books | 8, 10, 11; 3 for what a run reads; 18 for the templates | See the S5 runs below. No migration. The engine carries 345 KB of data it did not carry before. **Every run in the tests is a scripted model: nothing here shows what a real model writes.** The books cannot be loaded from the interface yet (S6). The rule against adding different currencies together is an instruction and is not enforced in code (`06-financial-integrity.md`). A figure in a result that no ability gave is marked in the run's conversation and not on the run's panel |
 | S6 | The test run: an agent's owner tries the newest version on the sample company or on a copy of the workspace's own datasets up to a day; the abilities of a test read the copy through a stand-in for the engine or stand in for themselves; the report; how firm a figure is where the engine had to assume how a close's bank statement writes its dates | Implemented | `engine/desk_engine/studio/sandbox.py`, `trial.py`, `service.py`, `scope.py`, `sample.py`, `engine/desk_engine/routes/studio.py`, `workflows/engine.py`, `agent/harness.py`, `agent/prompts.py`, `conversations.py`, `webhooks.py`, `app.py`, `close/statement.py`, `close/service.py`, `ui/src/pages/studio/Test.tsx`, `Agent.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/src/i18n/`, `e2e/agent_studio.py`, `04`, `05`, `06`, `08`, `09`, both user guides, `docs/CLOSE.md`, `docs/WEBHOOKS.md`. Two commits of their own came first, for defects found on the way: the conversation of an agent's run (S4's rule), and the next time of a schedule on the night the clocks go back | `engine/tests/test_agent_studio_test_run.py`, 29 tests: `test_a_test_cannot_send_create_or_change_anything`, `test_a_test_neither_reads_nor_changes_what_the_assistant_remembers`, `test_data_dated_after_the_day_is_not_read`, `test_a_copy_holds_nothing_dated_after_the_day`, `test_every_ability_reads_the_copy_or_stands_in_and_none_is_handed_the_engine`, `test_only_the_owner_tries_an_agent_and_only_the_owner_and_admins_read_the_test`, `test_a_reading_the_engine_had_to_assume_is_worked_out_the_other_way_too`, and the rest. `tests/test_conversations.py` and `tests/test_cron_clock_changes.py` for the two corrections. The browser journey tries an agent on the sample company and on the workspace's own data up to a past day, and reads the report in Arabic | 3, 16, 22 | See the S6 runs below. No migration. **Every test here uses a scripted model: nothing shows what a real model does in a test.** A test of a past day reads today's data cut by date, not the data as it stood. A test does not read forecasts, cost centres, documents, files, e-mail or contacts. "How firm" covers one choice: the date order of a close's bank statement. A test cannot be stopped once started |
 | S7 | The timetable: a time of a timetable runs once (a slot's key under a unique index); one run of an agent at a time; a time the Desk could not start on runs once when it is back, or is left out where the timetable says so; a run that failed for a reason that may pass is tried again, and never when it did anything a second try would repeat; a run is ended after a day and a test after an hour; the owner or an admin stops a run or a test; an owner who can no longer act has nothing started and what is under way stops; "today" is the workspace's day | Implemented | `engine/desk_engine/studio/schedule.py` (new), `service.py`, `config.py`, `templates.py`, `trial.py`, `engine/desk_engine/workflows/engine.py`, `agent/harness.py`, `routes/studio.py`, `routes/threads.py`, `routes/workspaces.py`, `app.py`, `db.py` (migration 29), `ui/src/pages/studio/Agent.tsx`, `Builder.tsx`, `List.tsx`, `Test.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/src/i18n/`, `e2e/agent_studio.py`, `04`, `05`, `06`, `07`, `08`, `09`, both user guides, `14-deployment.md` (new). Three commits of their own came first, for defects of the workflow engine found on the way: a run whose assistant was cut short by a restart, a schedule that follows its workspace to another time zone, and a conversation stopped or deleted under a waiting run | `engine/tests/test_agent_studio_timetable.py`: `test_a_disabled_owners_agent_does_not_run`, `test_a_revoked_permission_stops_a_sensitive_step`, `test_a_retry_does_not_repeat_an_approved_side_effect`, `test_it_starts_one_run_however_often_it_is_asked`, `test_the_night_a_clock_shows_an_hour_twice_the_time_in_it_runs_once`, `test_a_timetable_follows_the_workspace_to_another_time_zone_and_its_slots_say_whose_clock_they_are`, `test_nothing_here_needs_anybody_to_be_signed_in`, and the rest. `tests/test_workflow_cut_short.py` and one test in `tests/test_workflows.py` for the three corrections. The browser journey meets the timetable with the engine's own scheduler: a run stopped by hand, a run that started late, a time that came while the last run was waiting, a time that was left out, and the last in Arabic | 6, 21, 38, 39, 40; of 14, 33 and 35 the part about time | See the S7 runs below. Migration 29. **Every test here uses a scripted model.** When a plain workflow's schedule fires is unchanged: the rules above are an agent's alone. Not built: limits on calls and cost, a limit on the agents of a workspace or on runs of different agents at once, pausing an agent whose runs keep failing, and settings for any of the numbers |
-| S8 | Approvals and activity: what an approval shows, request changes, what it is bound to, the timeline of a run | Not started | | An approval cannot be bypassed, reused after it expires, or kept after the recipient changes | 19, 20, 32 | Must not change the digest of approvals that exist |
+| S8 | Approvals and activity: an agent's approval is decided by its owner or an admin and read by nobody else; beside it are written the agent, the run, the version, a digest of what would be delivered or done, who it would reach and a mark of the workspace's datasets, and it is void, with its run ended, when any of them is no longer so; asking for changes sends the work back, three times at most; comments; an approval nobody decided ends its run; the Approvals and Activity pages; what a run did, in order, from what the engine kept | Implemented | `engine/desk_engine/studio/review.py` (new), `studio/activity.py` (new), `studio/schedule.py`, `service.py`, `engine/desk_engine/approvals.py`, `agent/harness.py`, `agent/collab_tools.py`, `workflows/engine.py`, `routes/studio.py`, `routes/approvals.py`, `db.py` (migration 30), `ui/src/pages/studio/Approvals.tsx` (new), `Activity.tsx` (new), `Agent.tsx`, `List.tsx`, `parts.tsx`, `ui/src/pages/Studio.tsx`, `Inbox.tsx`, `ui/src/components/approval.tsx`, `ui/src/lib/studio.ts`, `styles.css`, the three dictionaries, `e2e/agent_studio.py`, `e2e/fake_llm.py` | `engine/tests/test_agent_studio_approvals.py` (18), `test_agent_studio_interface.py` (+1), `test_agent_studio_abilities.py`, `test_agent_studio_timetable.py`, `test_tenant_isolation.py`, `ui/test/studio.test.mjs` (+4), `e2e/agent_studio.py` | 4, 18, 19, 20, 32 | The mark of the data covers datasets only. The words in Arabic, Spanish and French have not been read by the owner. The person who decides may be the agent's own owner. No limit on how long a card's content may be before it is cut (200,000 characters a part). Every test uses a scripted model |
 | S9 | The phase 1 security pass, the security test report, the regression report | Not started | | Every test of the threat model that phase 1 can carry | | |
 
 ### Phase 2: teams
@@ -213,6 +215,37 @@ Numbers in this file come from these runs and from no other.
 - **S7, the size of the interface**, same build: `app.js` 1,588,383 bytes (412,116 gzipped with `gzip -9`) and
   `app.css` 52,916 (10,537).
 
+- **S8, local run of 12 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch). Engine suite on the S8 commit's tree: 1,151 tests passed in 199 s
+  (1,132 at S7; 18 in the new file, 1 more in the interface's). ruff S (`desk_engine`) and F (`engine`, `e2e`,
+  `fixtures`) clean. Translations: 2,562 of 2,562 in each language, none missing and none unused (138 written,
+  2 that were no longer used removed). `npm test` in `ui/`: 38 passed (4 new). `python e2e/agent_studio.py`
+  passed with a new journey: a result sent back once and then approved, an action rejected, an approval closed by
+  the engine's own scheduler after a dataset was imported while it waited, the activity, a phone and Arabic.
+  `python e2e/ui_smoke.py` passed. `python fixtures/validate.py`: 6 of 6. Not run here: the type check with
+  React's own types, and the checks CI alone runs.
+- **S8, each control removed in turn** (same day, same machine): 74 single changes that each break one rule of the
+  step, applied to a working copy one at a time. In the first run a test failed for 68 of them. The six that no
+  test noticed: a workflow's approval taken for an agent's; the abilities left out of what makes two versions
+  the same work; the people an approval reaches only counted; the run's place left at the reading while the
+  work is done again; a step that was sent back shown as under way; a page of the feed without an end. A test was
+  written or widened for each, and the six were run again: 6 of 6. The others include: any editor decides, an
+  admin or the owner does not, the approvals do not ask the Studio at a decision or at use, an approval given
+  whatever changed, one that no longer stands left open or its run left waiting, nothing written beside it and
+  given all the same, the agent, the result, the people or the data free to change under it, the data's mark
+  blind to a rewrite or to an addition, a colleague's name not looked up again, the approver no longer needed to
+  be able to, an approval void from the start left to wait, one nobody decided never closed, changes asked for
+  without end, a request for changes taken for a plain rejection and the reverse, a person's words not held to
+  an agent's rules, everybody reading the card, the list or a run's activity, an agent's action or result told
+  in the approval's summary, every editor told, the start of a long result on the card, the feed telling of
+  tests, and the scheduler asking its question on the event loop. The script is not in the repository.
+- **S8, found by the suite and not by the step's own tests**: the first version asked the scheduler's question
+  about waiting approvals on the event loop's own thread. `tests/test_loop_reads.py`, which was there before the
+  Studio, failed. The question is now asked from the read pool through an index that holds only the approvals
+  that wait (the plan was read: `SCAN a USING INDEX ix_approvals_pending`).
+- **S8, the size of the interface**, same build: `app.js` 1,663,503 bytes (428,378 gzipped with `gzip -9`) and
+  `app.css` 54,012 (10,719).
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -269,6 +302,17 @@ Found while reading for S1; they decided how an agent is connected to the engine
   treated as something done, so its runs are not tried again until `schedule.carried_out` says otherwise.
 - `Workflows._finish` ends a run once and returns whether it was this call that ended it. Whatever follows the end
   of a run (a notification, a retry, an audit entry) belongs after a `True`.
+- Whatever asks for an approval in a run of an agent calls `Studio.asked` right after, and ends the run when it
+  answers with a reason. An approval of an agent's run with nothing written beside it cannot be given.
+- A new ability that waits for approval is named in `review.CONSEQUENCES` with a code the interface has words for
+  (`consequenceWords` in `ui/src/lib/studio.ts`), or `test_an_action_on_its_card` fails. One that reaches
+  somebody says who in `review.reach`.
+- A new reason for which an approval no longer stands is a code in `schedule.VOID` with a sentence in
+  `schedule.WORDS`, a case in `stillWords` and one in `runReasonWords`.
+- What the scheduler asks each round it asks from the read pool (`await engine.read(...)`), or
+  `tests/test_loop_reads.py` fails.
+- A new place that reads `approvals` must not serve `arguments` of an agent's approval to anybody but those
+  `review.oversees` names. `summary` is safe to serve: an agent's says only that something waits.
 
 ## Decided
 
@@ -281,6 +325,31 @@ Found while reading for S1; they decided how an agent is connected to the engine
 - The catalog of E2 is a folder in this repository, contributed to by pull request.
 - Not part of this work: moving agents between workspaces in one action, governance across several workspaces,
   accepting a proposal without a person, and anything that moves money.
+
+Decided while building S8 (`05-permissions-and-governance.md`, `08-workflow-engine.md`):
+
+- An agent's approval is decided by the agent's owner or an admin of the workspace, and read by them alone. It
+  settles the question S4 left open: a result is read before delivery by the people who may read it at all.
+- The approval mechanism is the Desk's one. The Studio's rules are asked by it and add a row beside the approval;
+  the approval's own row, its digest and its route are as they were.
+- The approval's own row holds none of what an agent asked for. It is read more widely than it is decided.
+- An approval that no longer stands ends its run, whichever of four moments finds it, and nothing is sent. The run
+  is not kept waiting for a new approval: what it prepared belongs to things as they were.
+- "The agent was changed" means another version is switched on that does other work or is for other people. A
+  version that changes only the timetable is the same work. Saving a version without switching it on changes
+  nothing.
+- "The data changed" means a dataset of the workspace was written again, added or removed, whether or not the run
+  read it and whether or not its rows differ. The engine does not record which datasets a run read.
+- "The people changed" is asked of who they are, not of how many.
+- Rejecting is always possible. Only approving is held to what the approval was asked for.
+- Asking for changes is a rejection with words, counted in the run: three times at most. The words reach the
+  agent as a person's, with the person's name, and are held to the rules of an agent's own words.
+- An approval nobody decided ends its run at its expiry. Before S8 nothing closed an approval that ran out of
+  time until somebody tried to decide it.
+- A run that was still at work when its agent was changed goes on with the version it started with, as S2
+  decided, until it asks for an approval. Then it is ended.
+- What a run did is put together from what the engine kept. Nothing of it is the model's own account.
+- A member who may not read a run's result may not read its activity either, beyond that it started and ended.
 
 Decided while building S7 (`08-workflow-engine.md`, `05-permissions-and-governance.md`, `06-financial-integrity.md`):
 
@@ -391,8 +460,6 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
   and the word for an ability ("قدرة", "capacidad", "capacité"). They are the first translations written and have
   not been read by the owner.
 - Whether the Executive view should show the section, for a reader who only reads what agents produce.
-- Who may read a result before it is delivered. Today the review is an approval of the workflow engine, which any
-  editor may open and decide; S8 is where this is settled.
 - Whether an admin should be able to read the runs of an agent that was deleted. Today they are kept and no route
   serves them.
 - Whether a viewer should read an agent's instructions. Today every member reads them, as every member reads a
@@ -431,3 +498,17 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 - Seen in the workflow engine while building S7 and left as it is: the table of running tasks keeps an entry for
   every run that has finished until the engine stops, and a person who wrote to the assistant from a messaging
   channel is not told when a restart cut the answer short.
+- Whether the person who decides an agent's approval may be its own owner. Today the owner or an admin decides;
+  a rule that it must be somebody else is not built.
+- Whether an approval of a conversation or of a workflow should show its arguments to viewers. Today the
+  workspace's list gives them to every member, as before; S8 changed that for an agent's approvals only.
+- Whether "the data changed" should look only at the datasets a run read. Today any dataset of the workspace
+  counts, so a refresh of one the agent never touched closes what waits.
+- Whether an approval that no longer stands should have the agent do the work again by itself. Today the run ends
+  and a person starts another.
+- How long an approval waits (a day for a result, four hours for an action that leaves the Desk) is the
+  approvals' own rule and is not set for an agent.
+- The words for approvals and activity in Arabic, Spanish and French (137 strings, among them "أُعيد للتعديل",
+  "devuelta para cambios", "renvoyée pour modification") are the first written and have not been read by the owner.
+- Seen while building S8 and left as it is: the Inbox's four filter buttons ("Waiting", "Approved", "Rejected",
+  "All") are not in the dictionaries, so they read in English in every language.

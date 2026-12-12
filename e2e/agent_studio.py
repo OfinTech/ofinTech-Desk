@@ -167,6 +167,7 @@ def main() -> int:
                 from_a_template(pg, base, out, ws)
                 a_test(pg, base, out, ws)
                 on_its_timetable(pg, base, out, ws, data)
+                asked_and_decided(pg, base, out, ws, data)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -805,7 +806,7 @@ def on_its_timetable(pg: Page, base: str, out: Path, ws: str, data: Path) -> Non
     newest = rows(3)[0]
     undecided = next(r for r in api(base, "GET", runs_path)["runs"] if r["id"] == late["id"])
     assert (undecided["status"], undecided["reason"]) == ("stopped", "undecided"), undecided
-    panel.locator(".notice:has-text('Nobody decided on it before the next run was due, so it was ended.')").wait_for(timeout=45000)
+    panel.locator(".notice:has-text('Nobody decided on it in time, so it was ended.')").wait_for(timeout=45000)
     assert panel.locator("ol.timeline li").nth(1).inner_text().split("\n")[-1] == "stopped", panel.inner_text()
     shot(pg, out / "studio-run-undecided.png")
     api(base, "POST", f"{runs_path}/{newest['id']}/stop")                              # so that nothing of it is left waiting
@@ -853,6 +854,192 @@ def on_its_timetable(pg: Page, base: str, out: Path, ws: str, data: Path) -> Non
     assert table["A run the Desk could not start on time is left out."] in pg.locator(".facts").first.inner_text()
     no_sideways_scroll(pg, "a run that was left out, in Arabic")
     shot(pg, out / "studio-ar-run-left-out.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def asked_and_decided(pg: Page, base: str, out: Path, ws: str, data: Path) -> None:
+    """What an agent asks for before it does it, as the person who decides meets it: a result read before it is
+    delivered, sent back for changes and then approved; an action the agent proposes; an approval that no longer
+    stands because the workspace's data changed while it waited; and what the agents did, told afterwards."""
+    def agent(name: str, job: str, abilities: list[str], recipients: str) -> str:
+        made = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+            "name": name, "description": "", "responsibilities": [job], "abilities": abilities,
+            "output": {"recipients": recipients, "channels": ["in_app"]}}})
+        api(base, "POST", f"/api/w/{ws}/agents/{made['id']}/activate")
+        return made["id"]
+
+    def run_of(aid: str, run_id: str) -> dict[str, Any]:
+        return api(base, "GET", f"/api/w/{ws}/agents/{aid}/runs/{run_id}")
+
+    def until(what: Any, why: str, timeout: float = 45) -> None:
+        end = time.time() + timeout
+        while time.time() < end:
+            if what():
+                return
+            time.sleep(0.3)
+        raise AssertionError(why)
+
+    def waiting(aid: str) -> str:
+        run_id = api(base, "POST", f"/api/w/{ws}/agents/{aid}/run")["run_id"]
+        until(lambda: run_of(aid, run_id)["status"] == "waiting_approval", "the run did not come to wait for a decision")
+        return run_id
+
+    first = "I can help with figures from your ledger, spreadsheets and connected systems. Try asking for an NPV or a variance."
+    second = "Changed as asked. In one line: I work out figures from your ledger, and the total comes first."
+
+    # -- a result that a person reads first: sent back once, then approved ------------------------------------------
+    reviewed = agent("Weekly note", "Say in one line what you can help with.", ["calc_arithmetic"], "everyone")
+    run_id = waiting(reviewed)
+    pg.goto(f"{base}/#/agents")
+    tabs = pg.locator("nav.studio-tabs")
+    tabs.get_by_role("link", name="Approvals").wait_for()
+    assert tabs.locator("a[href='#/agents/approvals'] .tag").inner_text() == "1"           # one waits for this person
+    tabs.get_by_role("link", name="Approvals").click()
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.wait_for()
+    read = card.inner_text()
+    for words in ("Weekly note", "its result waits to be read before it is delivered", "waiting", "What approving does",
+                  "Approving delivers the result to the members named below: 1.", "Who it reaches", "In the app", "What it says",
+                  first, "The agent's owner or an admin of the workspace decides this."):
+        assert words in read, f"the card does not say {words!r}:\n{read}"
+    assert "may ask you to confirm your password" not in read                             # a result stays in the Desk
+    card.locator("summary:has-text('What the agent did to get here')").click()
+    card.locator("text=It used none of its abilities before it asked.").wait_for()
+    no_sideways_scroll(pg, "an approval")
+    every_control_is_named(pg, "an approval")
+    shot(pg, out / "studio-approval-card.png")
+    # asking for changes: the agent does the work again, nothing is delivered, and what waits now is the new result
+    card.get_by_role("button", name="Ask for changes").click()
+    card.get_by_label("What should be different?").fill("Put the total first.")
+    card.get_by_role("button", name="Send back to the agent").click()
+    pg.wait_for_selector("text=Changes asked for in this run: 1 of 3.", timeout=60000)
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.locator(f"text={second}").wait_for()
+    assert first not in card.inner_text()
+    assert run_of(reviewed, run_id)["status"] == "waiting_approval"
+    card.get_by_label("Comment", exact=True).fill("Checked against last week's.")
+    card.get_by_role("button", name="Add a comment").click()
+    card.locator(".studio-events:has-text('commented.')").wait_for()
+    assert "Checked against last week's." in card.locator(".studio-events").inner_text()
+    shot(pg, out / "studio-approval-changed.png")
+    card.get_by_role("button", name="Approve", exact=True).click()
+    pg.wait_for_selector("text=Nothing waits for a decision")
+    until(lambda: run_of(reviewed, run_id)["status"] == "done", "the approved result was not delivered")
+    assert run_of(reviewed, run_id)["context"]["steps"]["work"]["output"].strip() == second
+    pg.get_by_role("button", name="Decided or closed").click()
+    pg.locator("section[aria-label='Approval request'] .tag.green:text-is('approved')").wait_for()
+    pg.locator("section[aria-label='Approval request'] .tag.amber:text-is('sent back for changes')").wait_for()
+    assert pg.locator("section[aria-label='Approval request']").count() >= 2
+    shot(pg, out / "studio-approvals-decided.png")
+
+    # -- what the run did, on its own panel -------------------------------------------------------------------------
+    pg.goto(f"{base}/#/agents/{reviewed}?run={run_id}")
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator("h4:text-is('What happened')").wait_for()
+    told = [li.inner_text() for li in panel.locator("ol.studio-events > li").all()]
+    said = [" ".join(line.split()[1:] if line.split()[0][0].isdigit() else line.split()) for line in told]
+    order = ["Started by", "It ended its work with a result.", "It asked for its result to be read before delivery.",
+             "asked for changes.", "It ended its work with a result.", "It asked for its result to be read before delivery.",
+             "approved it.", "Delivered to the people it is for: 1.", "Done."]
+    found, at = [], 0
+    for words in order:
+        at = next((i for i in range(at, len(said)) if words in said[i]), -1)
+        assert at >= 0, f"the run's events do not say {words!r} in that order:\n" + "\n".join(told)
+        found.append(at)
+        at += 1
+    panel.locator("summary:has-text('The details of this run')").click()
+    details = panel.locator("details").inner_text()
+    for words in ("What it was given", "Version 1.", "Do exact arithmetic", "What was decided", "The result, before delivery",
+                  "Put the total first.", "Calls to the model"):
+        assert words in details, f"the details of the run do not say {words!r}:\n{details}"
+    no_sideways_scroll(pg, "a run's activity")
+    shot(pg, out / "studio-run-activity.png")
+
+    # -- an action the agent proposes: what it would do, to whom, in its own words; rejected -------------------------
+    reminder = agent("Accruals reminder", "Remind the team to post the accruals.", ["message_colleague"], "me")
+    remind_run = waiting(reminder)
+    pg.goto(f"{base}/#/agents/approvals")
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.wait_for()
+    read = card.inner_text()
+    for words in ("Accruals reminder", "Send a message to a member of the workspace", "Approving sends a message to one member of this workspace.",
+                  "Member", "me@this-computer.local", "Message", "Please post the March accruals by Friday.",
+                  "may ask you to confirm your password"):
+        assert words in read, f"the card of an action does not say {words!r}:\n{read}"
+    shot(pg, out / "studio-approval-action.png")
+    card.get_by_role("button", name="Reject", exact=True).click()
+    until(lambda: run_of(reminder, remind_run)["status"] == "done", "the run did not go on after its action was rejected")
+    assert not [n for n in api(base, "GET", f"/api/w/{ws}/notifications")["items"] if "March accruals" in n["title"]]
+
+    # -- the workspace's data changes while a result waits: the approval no longer stands -------------------------------
+    void_run = waiting(reviewed)
+    books = data / "e2e-open-items.csv"
+    books.write_text("Customer,Owed\nNorthwind,48211.07\nJuniper Builders,404011.47\n")
+    upload(base, ws, "Open items (e2e)", books)
+    pg.goto(f"{base}/#/agents/approvals")
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.locator(".notice:has-text('This can no longer be approved: the workspace')").wait_for(timeout=30000)
+    card.locator("summary:has-text('What it was worked out from')").click()
+    assert "Open items (e2e)" in card.inner_text()
+    shot(pg, out / "studio-approval-void.png")
+    # the engine's own scheduler closes it and ends the run, with the reason on both
+    until(lambda: run_of(reviewed, void_run)["status"] == "stopped", "the run whose approval no longer stood was not ended", 60)
+    assert run_of(reviewed, void_run)["reason"] == "data_changed"
+    pg.goto(f"{base}/#/agents/{reviewed}?run={void_run}")
+    panel.locator(".notice:has-text('The workspace')").wait_for()
+    assert "so what it prepared might no longer be right. Nothing was sent." in panel.inner_text()
+
+    # -- what the workspace's agents did ---------------------------------------------------------------------------------
+    pg.goto(f"{base}/#/agents")
+    pg.locator("nav.studio-tabs").get_by_role("link", name="Activity").click()
+    pg.wait_for_selector("ol.studio-events")
+    feed = pg.locator(".page").inner_text()
+    for words in ("ran Weekly note.", "Weekly note asked for its result to be read before delivery.", "approved by",
+                  "asked for changes", "Accruals reminder asked for approval: Send a message to a member of the workspace.",
+                  "rejected by", "created Accruals reminder.", "switched Weekly note on.", "closed",
+                  "The workspace's data changed while it waited for approval"):
+        assert words in feed, f"the activity does not say {words!r}:\n{feed}"
+    for never in (first, second, "Put the total first.", "March accruals"):
+        assert never not in feed, f"the activity holds words of a run or an approval: {never!r}"
+    no_sideways_scroll(pg, "the activity")
+    every_control_is_named(pg, "the activity")
+    shot(pg, out / "studio-activity.png")
+
+    # -- on a phone, and in Arabic ------------------------------------------------------------------------------------------
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(f"{base}/#/agents/approvals")
+    pg.get_by_role("button", name="Decided or closed").click()
+    pg.locator("section[aria-label='Approval request']").first.wait_for()
+    no_sideways_scroll(pg, "the approvals on a phone")
+    shot(pg, out / "studio-approvals-phone.png")
+    pg.set_viewport_size({"width": 1360, "height": 900})
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/approvals")
+    pg.get_by_role("button", name=table["Decided or closed"]).click()
+    arabic = pg.locator(f"section[aria-label={q(table['Approval request'])}]")
+    arabic.first.wait_for()
+    read = pg.locator(".page").inner_text()
+    for key in ("What approving does", "Who it reaches", "What it says", "What happened to it", "sent back for changes", "approved",
+                "its result waits to be read before it is delivered", "Activity", "Approvals", "Agents"):
+        assert table[key] in read, f"the approvals do not say {table[key]!r} in Arabic:\n{read}"
+    for english in ("What approving does", "Who it reaches", "sent back for changes", "its result waits", "asked for changes",
+                    "approved it", "The agent asked for it"):
+        assert english not in read, f"English left in the Arabic approvals: {english!r}"
+    no_sideways_scroll(pg, "the approvals in Arabic")
+    shot(pg, out / "studio-ar-approvals.png")
+    pg.goto(f"{base}/#/agents/activity")
+    pg.wait_for_selector("ol.studio-events")
+    read = pg.locator(".page").inner_text()
+    for english in ("ran Weekly note", "asked for its result", "switched", "created", "approved by", "rejected by", "closed"):
+        assert english not in read, f"English left in the Arabic activity: {english!r}"
+    assert "Weekly note" in read and "Accruals reminder" in read
+    no_sideways_scroll(pg, "the activity in Arabic")
+    shot(pg, out / "studio-ar-activity.png")
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")

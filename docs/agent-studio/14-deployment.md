@@ -11,18 +11,20 @@ agent runs through the workflow engine, in the engine's own process.
 
 ## The database
 
-Three migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
+Four migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
 
 | Migration | What it adds |
 |---|---|
 | 27 | `agents` and `agent_versions` |
 | 28 | An agent's own row in `workflows`; on `workflow_runs` the agent, the version, `mode` and the run's own copy of its steps; `agent_ability_settings` |
 | 29 | On `workflow_runs`: `slot`, `attempt`, `retry_of`, `start_after`, `deadline_at`, `reason`; a unique index on the agent, the slot and the try; an index over the runs that have not ended |
+| 30 | `agent_approvals` (what an agent's approval was asked for) and `approval_notes` (what people wrote on one); on `approvals`, an index over those that wait. No column of `approvals` is added or changed |
 
 A backup taken before an upgrade is restored the usual way (`docs/DEPLOYMENT.md`, Backups). The health check
 reports a database that is ahead of the build, or behind it, as it does for every migration.
 
-Agents, their versions and their runs are rows of the main database, so they are in every backup. A test's copy
+Agents, their versions, their runs and what was written beside their approvals are rows of the main database, so
+they are in every backup. A test's copy
 of data is not (below).
 
 ## The scheduler

@@ -832,6 +832,25 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-run[aria-pressed="true"] { background: var(--blue-wash); }
 .studio-result { max-height: 420px; overflow: auto; padding: var(--s3); background: var(--sunk); border-radius: var(--radius); }
 .studio-part { margin: 0 0 4px; font-weight: 600; }
+/* the section's own pages, and what a card or a run says happened, one line to a moment */
+.studio-tabs { display: flex; flex-wrap: wrap; gap: var(--s4); margin: 0 0 var(--s4); border-bottom: 1px solid var(--rule); }
+.studio-tabs a { padding: 6px 0; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  font-weight: 540; }
+.studio-tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--blue); }
+.studio-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.studio-events > li { display: grid; grid-template-columns: minmax(9ch, max-content) minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
+.studio-quote { display: block; margin-top: 2px; padding-inline-start: var(--s2); border-inline-start: 2px solid var(--rule-strong);
+  color: var(--ink-2); white-space: pre-wrap; }
+.studio-why { display: block; }
+.studio-about { display: flex; flex-wrap: wrap; gap: 2px var(--s4); }
+/* a line of the feed is a way in: it reads as a sentence, and is underlined when it is pointed at or reached */
+.studio-feed a { color: var(--ink); text-decoration: none; }
+.studio-feed a:hover, .studio-feed a:focus-visible { text-decoration: underline; }
+@media (max-width: 640px) {
+  .studio-events > li { grid-template-columns: 1fr; gap: 0; }
+}
+.studio-said + .studio-said { margin-top: var(--s2); }
+.studio-approval details > summary { cursor: pointer; font-weight: 540; }
 .studio-calls { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .studio-calls .spread { align-items: baseline; gap: var(--s3); }
 .studio-plain { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }

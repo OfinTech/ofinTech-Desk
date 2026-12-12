@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, config, propose, schedule, service, templates, trial
+from desk_engine.studio import abilities, activity, config, propose, review, schedule, service, templates, trial
 from desk_engine.studio.config import Output
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +60,10 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         for path in [*(engine / "studio").glob("*.py"), engine / "routes" / "studio.py"]:
             raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_)[a-z_]*)"',
                                      path.read_text(encoding="utf-8")))
+        # an approval is refused by the approvals themselves (decided already, out of time) and by the Studio's own
+        # rules for an agent's (not this person's to decide, changes asked for too often)
+        raised |= set(re.findall(r'code="(approval_[a-z_]*)"', (engine / "approvals.py").read_text(encoding="utf-8")))
+        raised |= {review.NOT_YOURS, review.ROUNDS}
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
         # a run that starts after its agent was deleted, a test whose copy is gone and a time of a timetable that
         # has its run already are refused inside the engine: no request of a person's gets any of them, and the
@@ -71,11 +75,12 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         listed = re.findall(r'"([a-z_]+)"', self.block("export const RUN_REASONS = [", "]"))
         self.assertEqual(tuple(listed), schedule.REASONS)
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function runReasonWords(", "\n}\n"))), set(listed))
-        # the reasons are the module's own ten names, and each has the sentence the API and the audit log carry
+        # the reasons are the module's own names: ten of the timetable's, and the five for which an approval no
+        # longer stands. Each has the sentence the API and the audit log carry
         self.assertEqual({schedule.BUSY, schedule.OWNER, schedule.MISSED, schedule.SUPERSEDED, schedule.NOT_ACTIVE,
                           schedule.DELETED, schedule.DEADLINE, schedule.CANCELLED, schedule.UNDECIDED,
-                          schedule.CANNOT_START}, set(listed))
-        self.assertEqual(len(listed), 10)
+                          schedule.CANNOT_START} | set(schedule.VOID), set(listed))
+        self.assertEqual((len(listed), len(schedule.VOID)), (15, 5))
         self.assertTrue(all(schedule.WORDS[code].endswith(".") for code in listed))
         # the states the page reads a run again in, and the two only an agent's run has
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const RUN_WORKING = [", "]"))), schedule.UNDER_WAY)
@@ -94,6 +99,44 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual((schedule.TEST_SECONDS, "The test had not finished an hour after it started" in self.ts), (3600, True))
         self.assertEqual((schedule.LATE, "five minutes late or more" in builder), (300, True))
         self.assertEqual(schedule.MAX_ATTEMPTS, 3)
+
+    def test_what_an_approval_and_an_activity_say_in_codes_has_words(self) -> None:
+        # why an approval no longer stands: the engine's five reasons, each said before anybody presses anything
+        void = re.findall(r'"([a-z_]+)"', self.block("export const VOID_REASONS = [", "]"))
+        self.assertEqual(tuple(void), schedule.VOID)
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function stillWords(", "\n}\n"))), set(void))
+        # a refusal of an approval that no longer stands carries its reason in its code, and is worded by that reason
+        refused = self.block("export function refusalWords(", "\n}\n")
+        self.assertIn('code.startsWith("approval_") ? runReasonWords(code.slice("approval_".length), tr)', refused)
+        source = inspect.getsource(review)
+        self.assertIn('code=f"approval_{why}"', source)
+        named = set(re.findall(r'^[A-Z_]+ = "(approval_[a-z_]+)"$', source, re.M))
+        self.assertEqual(named, {review.NOT_YOURS, review.ROUNDS})
+        self.assertLessEqual(named | {"approval_decided", "approval_expired"}, set(re.findall(r'case "([a-z_]+)":', refused)))
+        # what approving does
+        does = re.findall(r'"([a-z_]+)"', self.block("export const CONSEQUENCE_CODES = [", "]"))
+        self.assertEqual(tuple(does), review.CONSEQUENCE_CODES)
+        worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function consequenceWords(", "\n}\n")))
+        self.assertEqual(worded | {review.ACTS}, set(does))            # "acts" is what anything unnamed is said to do
+        # the limits a field counts against, and the number the page says
+        self.assertEqual((int(re.search(r"export const APPROVAL_NOTE_CHARS = (\d+);", self.ts).group(1)),
+                          int(re.search(r"export const APPROVAL_ROUNDS = (\d+);", self.ts).group(1))),
+                         (review.NOTE_CHARS, review.MAX_ROUNDS))
+        self.assertEqual((review.MAX_ROUNDS, "Changes were asked for three times in this run already" in self.ts), (3, True))
+        # what happened in a run, and what the feed says was done to an agent
+        events = re.findall(r'"([a-z_]+)"', self.block("export const RUN_EVENTS = [", "]"))
+        self.assertEqual(tuple(events), activity.EVENTS)
+        told = set(re.findall(r'case "([a-z_]+)":', self.block("export function runEventWords(", "\n}\n")))
+        self.assertEqual(told | {"ended"}, set(events))                 # the last case of the switch is how it ended
+        self.assertEqual(set(re.findall(r'"kind": "([a-z_]+)"', inspect.getsource(activity.of_run)))
+                         | {"approved", "rejected", "changes", "closed"}, set(events))
+        done = re.findall(r'"([a-z_]+)"', self.block("export const LIFECYCLE = [", "]"))
+        self.assertEqual(done, list(activity.LIFECYCLE.values()))
+        said = set(re.findall(r'case "([a-z_]+)":', self.block("export function feedWords(", "\n}\n")))
+        self.assertEqual(said | {"run_stopped"}, set(done))             # the last case is a run that a person stopped
+        # every action the feed tells of is one the Studio writes to the audit log
+        written = set(re.findall(r'"(agent\.[a-z_.]+)"', inspect.getsource(service)))
+        self.assertLessEqual(set(activity.LIFECYCLE), written)
 
     def test_what_a_test_reports_in_codes_has_words(self) -> None:
         limits = set(re.findall(r'"([a-z_]+)"', self.block("export const TEST_LIMITS = [", "]")))

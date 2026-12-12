@@ -80,6 +80,10 @@ async def chat(request):
         return review(msgs)
     if "fill in the form of an agent" in msgs[0]["content"]:
         return sse(text(json.dumps(PROPOSAL)))
+    # A person who read an agent's result asked for changes (Agent Studio): the agent does the work again, and what
+    # it says the second time is not what it said the first.
+    if last["role"] == "user" and "asked for changes" in last["content"]:
+        return sse(text("Changed as asked. In one line: I work out figures from your ledger, and the total comes first."))
     # An agent made from the "Cash flow watch" template (Agent Studio): it asks how long the cash lasts, and the
     # answer below the tool's own words is what the run delivers.
     if last["role"] == "user" and "working as the agent" in last["content"] and "the month it runs out in" in last["content"]:

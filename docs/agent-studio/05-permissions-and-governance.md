@@ -91,6 +91,96 @@ ability is not believed over that list (`test_every_ability_reads_the_copy_or_st
 and a test under way loses what its agent's list or its owner's role loses
 (`test_a_test_under_way_loses_what_its_list_loses`).
 
+## An approval an agent asked for
+
+The Desk has one approval mechanism (`engine/desk_engine/approvals.py`): a row bound to the workspace, the person
+the run acts as, the tool and a digest of the exact arguments, with an expiry, taken for execution once. An agent's
+approvals are rows of it like any other and are decided through its one route. That digest is not touched: two
+values worked out with the function as it was before this step are pinned in
+`test_what_it_was_asked_for_is_written_beside_it_and_its_own_digest_is_what_it_always_was`.
+
+An agent asks in two places: where a person reads its result before it is delivered (the `review` step), and where
+its work calls an ability that writes or sends. `approvals.decide` and `approvals.claim` ask the Studio's rules
+(`engine/desk_engine/studio/review.py`) about every approval; one that is not an agent's passes untouched. The
+tests named here are in `engine/tests/test_agent_studio_approvals.py`.
+
+**Who decides.** The agent's owner and the workspace's admins: the people who may read what the agent produced
+before it is delivered. Another editor is refused (`403 approval_not_yours`), for approving and for rejecting.
+Whether an approval is an agent's is worked out from the run it was asked in and not from the row written beside
+it, so one that lost that row is still an agent's (`test_an_approval_cannot_be_bypassed`,
+`test_an_approval_with_nothing_written_beside_it_cannot_be_given`).
+
+**Who reads it.** The same people. An agent's action holds what it read with its owner's rights, and its result is
+not delivered yet. So:
+
+- the approval's own row says that something waits and nothing of what. Its `summary` is "Agent 'name': its result
+  waits to be read before it is delivered." or "Agent 'name': “the ability's title” waits for approval.", because
+  the workspace's overview lists the summaries of what waits to every member;
+- the workspace's list of approvals (`GET /api/w/{ws}/approvals`) gives an agent's row to anybody else with no
+  arguments, and says of every row whether this person may decide it (`can_decide`);
+- the notification that an approval waits goes to the owner and the admins, and says which agent and which
+  ability, never what;
+- the card (`GET /api/w/{ws}/agent-approvals/{id}`) gives anybody else the agent, the kind of thing asked, since
+  when and until when
+  (`test_the_card_says_what_is_asked_and_only_to_those_who_decide`, `test_an_action_on_its_card`).
+
+Once a result is delivered it is read where a result is read, on the run, by the people it was delivered to. The
+card stays with those who decided it.
+
+**What it is held to.** When an approval is asked for, a row of `agent_approvals` is written beside it:
+
+| Column | What it holds |
+|---|---|
+| `agent_id`, `run_id`, `version` | The agent, the run, and the version the run started with |
+| `kind` | `review` (the result, before delivery) or `action` (a call that writes or sends) |
+| `content_digest` | A digest of what would be delivered, or of the ability and its arguments |
+| `recipients`, `recipients_digest` | Who it would reach, as the card showed it: the members the delivery step names and how each is told; the addresses written in an e-mail; the member a name in a message stands for |
+| `data_mark` | A digest of the workspace's datasets as they were: which exist, how many rows each holds and when each was last written |
+| `round` | How many times changes had been asked for in the run by then |
+| `void` | Why it no longer stands, once it does not |
+
+An approval **no longer stands**, and is closed with its run ended (`stopped`, with the reason), when
+
+| Reason | What changed |
+|---|---|
+| `agent_changed` | Another version is switched on that does not do the same work for the same people: its steps (what it is told, whether a person reads the result first, who it is delivered to and how) or its abilities differ. A version that changes only the timetable is the same work |
+| `recipients_changed` | The people it would reach are not the ones the card named: a member joined, left or changed role, or a name stands for somebody else |
+| `data_changed` | A dataset of the workspace was written again, added or removed. A dataset is only ever written whole, so a refresh that brought the same rows counts too |
+| `content_changed` | What would be delivered is not what the approval was asked for |
+| `unverifiable` | Nothing is written beside it, or its run is not the one written there: what it was asked for cannot be checked, so it is not given |
+
+That is asked at four moments: when the approval is asked for (a run that was still at work when its agent was
+changed never gets as far as waiting); when somebody approves (`409 approval_<reason>`, with the sentence); at
+the moment the engine takes the approval for execution, where the person who approved must also still be the
+agent's owner or an admin; and every time the scheduler comes round, so that within fifteen seconds of the change
+nothing waits that could not be approved. Rejecting is always possible
+(`test_an_approval_is_not_kept_after_the_recipient_changes`, `test_the_agent_was_changed_while_its_result_waited`,
+`test_the_workspaces_data_changed_while_its_result_waited`,
+`test_the_person_who_approved_must_still_be_able_to_when_it_is_used`). An agent that is paused, archived or
+deleted, or whose owner can no longer act, is the rule of "Whose a run is" above: the approval is closed unused
+and the run stops with that reason.
+
+**When nobody decides.** An approval is valid for 24 hours (the result) or 4 hours (a call that leaves the
+workspace), as before. When that time passes, at the scheduler's next round or when somebody tries to decide it,
+the approval is closed, the run is ended (`stopped`, `undecided`) and the owner is told
+(`test_an_approval_cannot_be_reused_after_it_expires`).
+
+**Asking for changes, and commenting.** `POST …/agent-approvals/{id}/changes` closes the approval as rejected
+through the same mechanism, with the person's words. For a result, the agent does its work again in the
+conversation it worked in, told who asked and what, and what it produces is read again before anything is
+delivered. For an action, the agent is told that nothing was done and what the person asked, and what it proposes
+next waits for approval again. Three times at most in a run (`409 approval_rounds`). `POST …/comments` leaves a
+comment and decides nothing. Both are held to the rules of an agent's own words: what cannot be seen is removed, a
+placeholder or something that looks like a secret is refused, 1,000 characters at most. The words are kept in
+`approval_notes` and are not written to the audit log
+(`test_asking_for_changes_has_the_agent_do_its_work_again`, `test_asking_for_changes_to_an_action`,
+`test_a_comment_decides_nothing`,
+`test_what_a_person_writes_on_an_approval_is_held_to_the_rules_of_an_agents_own_words`).
+
+None of this makes anything possible. After an approval is given, every check that was there before still
+applies: the requester's role, the expiry, the exact arguments, the one execution, the ability being on the
+agent's list and switched on, a sealed workspace, and the refusal of anything that moves money.
+
 ## Who decides what
 
 | Decision | Who |
@@ -102,7 +192,8 @@ and a test under way loses what its agent's list or its owner's role loses
 | Starting a run by hand | The owner, and only while the agent is switched on and no run of it is under way |
 | Stopping a run or a test that is under way, or a try that waits for its time | Whoever may pause the agent: its owner or an admin (`POST …/runs/{run}/stop`). When an admin does, the owner is told who. Pausing the agent stops a run at its next step instead |
 | What a timetable does with a run the Desk could not start on time | Its owner, in the version: run it once when the Desk is back, or leave it out |
-| Approving a call that writes or sends | An editor or above, as for any approval |
+| Deciding an approval an agent asked for: the result before it is delivered, or a call that writes or sends | The agent's owner or an admin of the workspace (below, "An approval an agent asked for"). Any other approval of the workspace: an editor or above, as before |
+| Asking for changes to what an agent prepared, or commenting on its approval | The same two |
 
 Switching an ability off takes effect at once: an agent that is on is no longer offered it from its next step, and
 no agent can be switched on with it (`test_an_admin_can_switch_an_ability_off_for_every_agent`).
@@ -110,5 +201,6 @@ no agent can be switched on with it (`test_an_admin_can_switch_an_ability_off_fo
 ## Not built
 
 A scope of data narrower than what an ability reads; limits on steps, tool calls, time and cost for an agent;
-review of a version by somebody other than its owner; a stop for a whole workspace or a server. Until then the
+review of a version by somebody other than its owner; a rule that the person who decides an agent's approval is
+not its owner; a stop for a whole workspace or a server. Until then the
 existing limits apply as they do to any turn of the assistant (16 steps a turn, a timeout for each tool).

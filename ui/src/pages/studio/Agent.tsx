@@ -3,15 +3,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { del, get, post } from "../../lib/api";
 import { useApp, wsPath } from "../../lib/app";
-import { fmtDateTime, fmtRelative, formatLocale } from "../../lib/format";
+import { fmtDateTime, fmtMoney, fmtNumber, fmtRelative, formatLocale } from "../../lib/format";
 import { Markdown } from "../../lib/markdown";
-import { tr } from "../../lib/i18n";
+import { lang, tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
-  RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runReasonWords, scheduleWords, slotWords,
-  type Ability, type Agent, type AgentConfig, type RunRow,
+  RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runEventWords, runReasonWords, scheduleWords,
+  slotWords, type Ability, type Agent, type AgentConfig, type RunActivity, type RunRow,
 } from "../../lib/studio";
-import { Facts, Problems, RunTag, StateTag, filled, translated, useCatalog } from "./parts";
+import { CallsSeen, Facts, Problems, RunTag, StateTag, clockTime, filled, translated, useCatalog } from "./parts";
 import { TestStart, Tests } from "./Test";
 
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
@@ -285,15 +285,21 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
   const { ws } = useApp();
   const path = wsPath(ws, `/agents/${agentId}/runs/${runId}`);
   const r = useLoad(() => get<any>(path), [agentId, runId]);
+  // what it did, in the order it happened; read again whenever the run is
+  const did = useLoad(() => get<RunActivity>(`${path}/activity?lang=${lang()}`), [agentId, runId]);
   const { busy, run } = useAction();
   useEffect(() => {
     // a run that is under way is read again soon; a try that waits for its time, minutes away, now and then
     const again = !r.data ? 0 : RUN_WORKING.includes(r.data.status) ? 1500 : r.data.status === RUN_WAITING ? 20000 : 0;
     if (!again) return undefined;
-    const t = setTimeout(r.reload, again);
+    const t = setTimeout(() => { r.reload(); did.reload(); }, again);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.data]);
+  useEffect(() => {
+    if (r.data && !RUN_WORKING.includes(r.data.status)) did.reload();       // once more when it has ended
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.data?.status]);
   if (r.error) return <div className="panel panel-pad"><ErrorBox error={r.error} /></div>;
   if (!r.data) return <div className="panel panel-pad"><Loading /></div>;
   const d = r.data;
@@ -303,6 +309,10 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
   const started = d.status !== RUN_PASSED_OVER && d.status !== RUN_WAITING;      // the other two never ran
   const why = runReasonWords(d.reason, tr);
   const slot = slotWords(d.slot, formatLocale());
+  const a = did.data;
+  // the approval it waits for now: the last one asked for that nobody has decided
+  const decidedIds = new Set((a?.events || []).filter((e) => ["approved", "rejected", "changes", "closed"].includes(e.kind)).map((e) => e.approval_id));
+  const waitsFor = [...(a?.events || [])].reverse().find((e) => e.kind === "asked" && !decidedIds.has(e.approval_id))?.approval_id;
   async function stop() {
     await run(() => translated(post(`${path}/stop`)), d.status === RUN_WAITING ? tr("It will not be tried again") : tr("Stopped"));
     r.reload();
@@ -316,7 +326,8 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
         : d.status === "stopped" ? <div className="notice warn small">{tr("This run stopped because the agent was paused, put in the archive or deleted.")}</div>
           : d.status === "rejected" ? <div className="notice warn small">{tr("The person who read the result rejected it, so nothing was delivered.")}</div>
             : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
-      {d.status === "waiting_approval" && <div className="notice warn small">{tr("Waiting for approval in the")}{" "}<a href="#/inbox">{tr("Inbox")}</a>.</div>}
+      {d.status === "waiting_approval" && <div className="notice warn small">{tr("It waits for a decision.")}{" "}
+        <a href={waitsFor ? `#/agents/approvals?approval=${waitsFor}` : "#/agents/approvals"}>{tr("Open what it asks for")}</a></div>}
       {(slot || d.attempt > 1 || d.status === RUN_WAITING) && (
         <ul className="studio-plain small">
           {slot && <li>{filled(tr("On its timetable, for {when}."), { when: slot })}</li>}
@@ -341,16 +352,81 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
           </li>
         ))}
       </ol>}
+      {a && !a.hidden && a.events.length > 0 && (
+        <div>
+          <h4 className="small studio-part">{tr("What happened")}</h4>
+          <ol className="studio-events">
+            {a.events.map((e, i) => (
+              <li key={i}><span className="xs muted">{clockTime(e.at)}</span>
+                <span className="small">{filled(runEventWords(e, tr), { name: e.by || "—", title: e.title || "" })}</span></li>))}
+          </ol>
+        </div>
+      )}
       {result && (
         <div>
           <h4 className="small" style={{ margin: "0 0 4px" }}>{tr("What it produced")}</h4>
           <div className="answer studio-result" dir="auto"><Markdown text={result} /></div>
         </div>
       )}
+      {a && !a.hidden && <RunDetails a={a} />}
       {d.result_hidden && d.status !== RUN_PASSED_OVER && d.status !== RUN_WAITING
         && <p className="small muted">{tr("What it produced is shown to its owner, to admins and to the people it was delivered to.")}</p>}
       {mine && thread && <a className="small" href={`#/chat/${thread}`}>{tr("Open the conversation")}</a>}
     </section>
+  );
+}
+
+/** What an authorised reader can open about a run: what it was given, the calls it made, what was decided, how
+ *  long it took and what the model's calls came to. Nothing here was written by a model. */
+function RunDetails({ a }: { a: RunActivity }): ReactNode {
+  const tokens = a.usage?.tokens || {};
+  return (
+    <details className="small">
+      <summary>{tr("The details of this run")}</summary>
+      <div className="stack" style={{ gap: 10, marginTop: 8 }}>
+        {a.inputs && (
+          <div>
+            <h4 className="small studio-part">{tr("What it was given")}</h4>
+            <p style={{ margin: 0 }}>{tr("Version {n}.", { n: a.inputs.version ?? 0 })}{a.inputs.today ? <>{" "}{filled(tr("It was told that today is {day}."), { day: a.inputs.today })}</> : null}</p>
+            <p className="muted" style={{ margin: "2px 0 0" }}>{tr("Abilities:")}{" "}{a.inputs.abilities.map((x) => x.title).join("; ") || "—"}</p>
+          </div>
+        )}
+        {(a.calls || []).length > 0 && (
+          <div>
+            <h4 className="small studio-part">{tr("What it called")}</h4>
+            <CallsSeen items={a.calls || []} />
+          </div>
+        )}
+        {(a.decisions || []).length > 0 && (
+          <div>
+            <h4 className="small studio-part">{tr("What was decided")}</h4>
+            <ul className="studio-plain">
+              {(a.decisions || []).map((x) => (
+                <li key={x.approval_id}>
+                  <a href={`#/agents/approvals?approval=${x.approval_id}`}>{x.what === "review" ? tr("The result, before delivery") : <bdi>{x.title}</bdi>}</a>
+                  {": "}{x.outcome === "approved" ? filled(tr("approved by {name}"), { name: x.by || "—" })
+                    : x.outcome === "rejected" ? filled(tr("rejected by {name}"), { name: x.by || "—" })
+                      : x.outcome === "changes" ? filled(tr("{name} asked for changes"), { name: x.by || "—" })
+                        : x.outcome === "closed" ? tr("closed") : tr("waiting for a decision")}
+                  {x.note && <span className="studio-quote" dir="auto">{x.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {a.figures && a.figures.in_result > 0 && (a.figures.not_traced.length === 0
+          ? <p className="xs muted" style={{ margin: 0 }}>{tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: a.figures.in_result })}</p>
+          : <p className="notice warn small" style={{ margin: 0 }}>{filled(tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}."),
+            { n: a.figures.in_result, list: a.figures.not_traced.join(", ") })}</p>)}
+        <p className="muted" style={{ margin: 0 }}>
+          {typeof a.duration === "number" && <>{tr("It took {n} seconds.", { n: fmtNumber(a.duration, 1) })}{" "}</>}
+          {a.usage && a.usage.model_calls > 0 && <>{filled(tr("Calls to the model {model}: {calls}. Tokens in: {in}. Tokens out: {out}."),
+            { model: a.usage.model || "—", calls: a.usage.model_calls, in: fmtNumber(tokens.input_tokens || 0, 0), out: fmtNumber(tokens.output_tokens || 0, 0) })}{" "}</>}
+          {a.usage?.money ? filled(tr("Cost at the rate entered for this model: {amount}."), { amount: fmtMoney(a.usage.money.amount, a.usage.money.currency) })
+            : a.usage && a.usage.model_calls > 0 ? tr("No rate is entered for this model, so what the run cost is not stated.") : null}
+        </p>
+      </div>
+    </details>
   );
 }
 

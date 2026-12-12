@@ -46,7 +46,8 @@ Started by the timetable (`Workflows.tick`) or by the owner (`POST …/agents/{i
   or a deleted agent, and compiles from the stored version, not from the row above.
 - **It keeps the version it started with.** A version switched on later is for the next run
   (`test_a_run_keeps_the_version_it_started_with`). A workflow's run, as before, reads the workflow's steps as they
-  are now; only a run that has its own copy uses it.
+  are now; only a run that has its own copy uses it. What does not outlast the change is an approval: one asked
+  for by a run whose agent has since been changed is void (below, "What a run asks a person").
 - **It acts as the agent's owner**, and that is read from the agent's own row each time, never from anything a
   browser was given: no session is needed for a run, and none is kept for one
   (`test_nothing_here_needs_anybody_to_be_signed_in`). "Today" in what the agent is asked is the workspace's day,
@@ -71,8 +72,9 @@ was passed over, and `agent.run.stop` is a person stopping a run, with who.
 
 ## The timetable
 
-`Workflows.tick` comes round every fifteen seconds. Each round it first ends the runs that have run out of time,
-then reads the timetables whose time has come, then starts the tries whose time has come. For an agent's row it
+`Workflows.tick` comes round every fifteen seconds. Each round it first ends the runs that have run out of time
+and closes the approvals of agents that nobody decided in time or that no longer stand, then reads the timetables
+whose time has come, then starts the tries whose time has come. For an agent's row it
 does not start the run itself: it hands the row to `schedule.due`. All of this is in
 `tests/test_agent_studio_timetable.py`; the names below are its tests.
 
@@ -148,14 +150,49 @@ stopping the conversation of the agent's step, or deleting it, stops the run the
 | `superseded` | `skipped` | A try that waited, dropped because a newer run started |
 | `not_active` | `skipped`, `stopped` | The agent was paused, archived or switched off |
 | `deleted` | `skipped`, `stopped` | The agent was deleted |
-| `undecided` | `stopped` | Nobody decided before the next time came |
+| `undecided` | `stopped` | Nobody decided in time: the approval it waited for expired, or the next time of its timetable came |
 | `cancelled` | `stopped`, `skipped` | A person stopped it (a waiting try that is stopped is `skipped`) |
 | `deadline` | `failed`, `stopped` | It ran out of time (a test is `stopped`) |
+| `agent_changed` | `stopped` | The approval it waited for no longer stood: another version is switched on that does other work or is for other people |
+| `recipients_changed` | `stopped` | The same: the people it would have reached are no longer the ones the approval was asked for |
+| `data_changed` | `stopped` | The same: a dataset of the workspace was written again, added or removed |
+| `content_changed` | `stopped` | The same: what it would have delivered is not what the approval was asked for |
+| `unverifiable` | `stopped` | The same: what the approval was asked for could not be checked |
 
 **When the engine restarts.** A run between two steps carries on. A run that waits for a decision keeps waiting. A
 run whose assistant was cut short ends as failed with "Interrupted by a restart." (`docs/WORKFLOWS.md`), and for
 an agent on a timetable that is one of the failures that are tried again. A try that was waiting is a row and is
 still there. A test does not survive a restart (below).
+
+## What a run asks a person
+
+A run asks in two places: its `review` step, where the result waits to be read before it is delivered, and inside
+its `work` step, where the assistant calls an ability that writes or sends. Both are approvals of the Desk's one
+mechanism. What is particular to an agent's is in `05-permissions-and-governance.md`, "An approval an agent asked
+for": who decides, what is written beside it, and what makes it void. For the run that means:
+
+- **The approval's own row holds none of the result.** A workflow's approval step puts its message in the
+  approval's summary, and so did an agent's until this step, where the summary carried the first 4,000 characters
+  of the result to every member. An agent's summary now says that the result waits; those who decide read the
+  whole result on the card, from the run.
+- **Void ends the run.** An approval that no longer stands is closed, and the run ends as `stopped` with the
+  reason (the table above). Whatever else the run had open is closed with it. That is one rule for the result and
+  for an action, whichever of the four moments finds it.
+- **A decision nobody made ends the run** as `stopped`, `undecided`, when the approval's time is over.
+- **Rejected.** The result: the run ends as `rejected` and nothing is delivered. An action: the assistant is told
+  it was rejected and goes on without it, as in a conversation.
+- **Sent back.** When a person asks for changes to the result, the run goes back to its `work` step
+  (`Workflows._work_again`): a new turn in the same conversation, started with the person's name and words, with
+  the same list of abilities. The run's row stands at the work step meanwhile, and the timeline shows the reading
+  as ahead of it again and not as under way. When the turn ends, the result is asked to be read again, with a new
+  approval. Asked about an action, the assistant gets the person's words as the answer to its call and what it
+  proposes next waits again (`test_a_run_that_was_sent_back_stands_at_its_work_until_the_work_is_done_again`).
+- **Tried again?** No: a run in which an approval was given is never tried again, as before. A request for
+  changes is a rejection and does not count as something done.
+
+What a run did is told afterwards from what the engine kept (`engine/desk_engine/studio/activity.py`): the run's
+row and log, the calls recorded in its conversation, its approvals and what was written on them. The model's own
+words between its calls are not read for it (`test_what_a_run_did_is_told_in_the_order_it_happened`).
 
 ## What a run may call
 

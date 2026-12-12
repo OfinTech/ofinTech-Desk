@@ -8,9 +8,9 @@ import { formatLocale } from "../../lib/format";
 import { lang, tr } from "../../lib/i18n";
 import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
-  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, channelWord, chosen, clockIn, listed, missedWords, problemWords,
-  recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
-  type Ability, type AgentConfig, type AgentState, type Problem,
+  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, listed, missedWords,
+  problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
+  type Ability, type AgentConfig, type AgentState, type CallSeen, type Problem, type Section,
 } from "../../lib/studio";
 
 /** The abilities an agent may be given, titled in the reader's language, with what stands in this reader's way. */
@@ -37,6 +37,49 @@ export function filled(text: string, values: Record<string, string | number>): R
     const key = /^\{([a-z0-9]+)\}$/.exec(part)?.[1];
     return key !== undefined && key in values ? <bdi key={i}>{values[key]}</bdi> : <Fragment key={i}>{part}</Fragment>;
   });
+}
+
+/** The section's own pages: its agents, what agents asked to do, and what they did. A page is listed when it has
+ *  something to show, and the page a person is on is always listed. */
+export function SectionTabs({ at, stamp = 0 }: { at: "agents" | "approvals" | "activity"; stamp?: number }): ReactNode {
+  const { ws } = useApp();
+  const s = useLoad(() => get<Section>(wsPath(ws, "/agent-section")), [ws.id, stamp]);
+  const d = s.data;
+  if (!d || (!d.approvals && !d.activity && at === "agents")) return null;
+  const tabs: ["agents" | "approvals" | "activity", string, string, boolean][] = [
+    ["agents", "#/agents", tr("Agents"), true], ["approvals", "#/agents/approvals", tr("Approvals"), d.approvals],
+    ["activity", "#/agents/activity", tr("Activity"), d.activity]];
+  return (
+    <nav className="studio-tabs" aria-label={tr("Pages of Agent Studio")}>
+      {tabs.filter(([key, , , shown]) => shown || key === at).map(([key, href, label]) => (
+        <a key={key} href={href} aria-current={key === at ? "page" : undefined}>{label}
+          {key === "approvals" && d.for_me > 0 && <>{" "}<span className="tag amber" title={tr("Waiting for your decision")}>{d.for_me}</span></>}</a>))}
+    </nav>
+  );
+}
+
+/** A moment as the clock showed it, to the second: the events of one run are seconds apart. */
+export function clockTime(ts: number | null | undefined): string {
+  if (!ts) return "";
+  return new Intl.DateTimeFormat(formatLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ts * 1000));
+}
+
+/** The calls of a run, as the engine recorded them: the ability, what it says of the call, how it went. */
+export function CallsSeen({ items }: { items: CallSeen[] }): ReactNode {
+  return (
+    <ol className="studio-calls">
+      {items.map((c, i) => (
+        <li key={i}>
+          <div className="spread"><span className="small"><bdi>{c.title}</bdi></span>
+            <span className="xs muted">{callSeenWords(c.status, tr)}{typeof c.ms === "number" && c.status === "ok" ? ` · ${Math.round(c.ms)} ms` : ""}</span></div>
+          {c.what ? <div className="xs muted" dir="auto">{c.what}</div>
+            : Object.keys(c.arguments).length > 0 && <div className="xs muted" dir="auto">
+              {Object.entries(c.arguments).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join(" · ")}</div>}
+          {c.error && <div className="xs neg" dir="auto">{c.error}</div>}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 const STATE_CLASS: Record<AgentState, string> = { draft: "", ready: "blue", active: "green", paused: "amber", archived: "" };
