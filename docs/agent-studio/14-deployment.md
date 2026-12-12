@@ -20,6 +20,9 @@ Four migrations, applied by themselves when the engine starts, like every other 
 | 29 | On `workflow_runs`: `slot`, `attempt`, `retry_of`, `start_after`, `deadline_at`, `reason`; a unique index on the agent, the slot and the try; an index over the runs that have not ended |
 | 30 | `agent_approvals` (what an agent's approval was asked for) and `approval_notes` (what people wrote on one); on `approvals`, an index over those that wait. No column of `approvals` is added or changed |
 
+The security pass at the end of phase 1 (S9) added none. The reading a run is given because of its figures is
+written into the run's own copy of its steps, a column that migration 28 added.
+
 A backup taken before an upgrade is restored the usual way (`docs/DEPLOYMENT.md`, Backups). The health check
 reports a database that is ahead of the build, or behind it, as it does for every migration.
 

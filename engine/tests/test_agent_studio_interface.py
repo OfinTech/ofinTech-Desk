@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, activity, config, propose, review, schedule, service, templates, trial
+from desk_engine.studio import abilities, activity, config, figures, propose, review, schedule, service, templates, trial
 from desk_engine.studio.config import Output
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,12 +75,14 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         listed = re.findall(r'"([a-z_]+)"', self.block("export const RUN_REASONS = [", "]"))
         self.assertEqual(tuple(listed), schedule.REASONS)
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function runReasonWords(", "\n}\n"))), set(listed))
-        # the reasons are the module's own names: ten of the timetable's, and the five for which an approval no
+        # the reasons are the module's own names: eleven of the timetable's, and the five for which an approval no
         # longer stands. Each has the sentence the API and the audit log carry
         self.assertEqual({schedule.BUSY, schedule.OWNER, schedule.MISSED, schedule.SUPERSEDED, schedule.NOT_ACTIVE,
                           schedule.DELETED, schedule.DEADLINE, schedule.CANCELLED, schedule.UNDECIDED,
-                          schedule.CANNOT_START} | set(schedule.VOID), set(listed))
-        self.assertEqual((len(listed), len(schedule.VOID)), (15, 5))
+                          schedule.CANNOT_START, schedule.NO_DATA} | set(schedule.VOID), set(listed))
+        self.assertEqual((len(listed), len(schedule.VOID)), (16, 5))
+        # a run that is refused because its abilities have nothing to work with is passed over with that reason
+        self.assertIn(f'code="{schedule.MISSING_DATA}"', inspect.getsource(service))
         self.assertTrue(all(schedule.WORDS[code].endswith(".") for code in listed))
         # the states the page reads a run again in, and the two only an agent's run has
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const RUN_WORKING = [", "]"))), schedule.UNDER_WAY)
@@ -130,6 +132,13 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(told | {"ended"}, set(events))                 # the last case of the switch is how it ended
         self.assertEqual(set(re.findall(r'"kind": "([a-z_]+)"', inspect.getsource(activity.of_run)))
                          | {"approved", "rejected", "changes", "closed"}, set(events))
+        # why a result is read by a person although its agent delivers without a reading: the engine's two reasons,
+        # each with a sentence for the card and one for the account of the run
+        held = re.findall(r'"([a-z_]+)"', self.block("export const HELD_REASONS = [", "]"))
+        self.assertEqual(tuple(held), figures.REASONS)
+        self.assertEqual(set(figures.WORDS), set(held))
+        self.assertEqual(set(re.findall(r'code === "([a-z_]+)"', self.block("export function heldWords(", "\n}\n"))), set(held))
+        self.assertIn('case "held": return e.reason === "figures_not_checked"', self.ts)
         done = re.findall(r'"([a-z_]+)"', self.block("export const LIFECYCLE = [", "]"))
         self.assertEqual(done, list(activity.LIFECYCLE.values()))
         said = set(re.findall(r'case "([a-z_]+)":', self.block("export function feedWords(", "\n}\n")))

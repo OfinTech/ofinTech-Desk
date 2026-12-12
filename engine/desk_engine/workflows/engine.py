@@ -637,9 +637,11 @@ class Workflows:
                     index += 1
             elif step.type == "notify":
                 message = str(render(step.message, context))
+                # what an agent's message ends with when it leaves the app: the figures the check found in nothing
+                ends = engine.studio.figures_notice(run | {"context": context}) if run.get("agent_id") else None
 
-                async def send(message: str = message, step: Any = step) -> dict[str, Any]:
-                    sent = await self._notify(workspace, wf, owner, step, message)
+                async def send(message: str = message, step: Any = step, ends: Any = ends) -> dict[str, Any]:
+                    sent = await self._notify(workspace, wf, owner, step, message, ends=ends)
                     return {"output": message, "data": sent, "log": f"Notified: {', '.join(sent) or 'nobody'}"}
 
                 await self._attempt(run, step, context, send)
@@ -802,14 +804,18 @@ class Workflows:
                                          "unverified": unverified}}
 
     async def _notify(self, workspace: dict[str, Any], wf: dict[str, Any], owner: str, step: NotifyStep,
-                      message: str) -> list[str]:
+                      message: str, *, ends: Any = None) -> list[str]:
         """Notifications go only to members of the workspace (their app inbox, their own e-mail
-        address via the connected Gmail, or their linked Telegram/WhatsApp chat)."""
+        address via the connected Gmail, or their linked Telegram/WhatsApp chat). ``ends`` gives, for a reader's
+        language, a sentence the message ends with where it is read outside the app."""
         engine = self.engine
         members = audience(engine, workspace["id"], owner, step.recipients)
         sent: list[str] = []
         title = f"{wf['name']}: {message[:180]}"
+        whole = message
         for u in members:
+            last = ends(u.get("language")) if ends else ""
+            message = f"{whole}\n\n{last}" if last else whole
             if "in_app" in step.channels:
                 engine.notify(workspace["id"], u["id"], "workflow", title,
                               f"/agents/{wf['agent_id']}" if wf.get("agent_id") else f"/workflows/{wf['id']}")
@@ -880,8 +886,19 @@ class Workflows:
         context = loads(run["context"], {})
         context["steps"][step.id] = {"output": state.get("final_text", ""), "thread_id": agent_run["thread_id"]}
         self._log(run, step.id, (state.get("final_text") or "")[:500], "ok")
-        self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ? WHERE id = ?",
-                               (parent["step"] + 1, dumps(context), run["id"]))
+        # An agent's result that holds a figure found in nothing it read is not delivered to others unread, also
+        # where its agent delivers without a reading: the reading is written into this run's own steps
+        # (desk_engine.studio.figures). A workflow's run is as it always was.
+        held = self.engine.studio.reading_needed(run, parent["step"], agent_run["thread_id"]) if run.get("agent_id") else None
+        if held:
+            context["held"] = held["why"]
+            self._log(run, held["step"], held["words"])
+            self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ?, "
+                                   "definition = ? WHERE id = ?",
+                                   (parent["step"] + 1, dumps(context), dumps(held["definition"]), run["id"]))
+        else:
+            self.engine.db.execute("UPDATE workflow_runs SET status = 'running', step_index = ?, context = ? WHERE id = ?",
+                                   (parent["step"] + 1, dumps(context), run["id"]))
         self._spawn(run["id"])
 
     async def on_approval(self, approval: dict[str, Any], approved: bool, *, changes: str | None = None,

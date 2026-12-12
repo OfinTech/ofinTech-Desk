@@ -195,8 +195,29 @@ agent's list and switched on, a sealed workspace, and the refusal of anything th
 | Deciding an approval an agent asked for: the result before it is delivered, or a call that writes or sends | The agent's owner or an admin of the workspace (below, "An approval an agent asked for"). Any other approval of the workspace: an editor or above, as before |
 | Asking for changes to what an agent prepared, or commenting on its approval | The same two |
 
+| Reading what a run produced | Its owner and the workspace's admins, always; the people it was delivered to, once it has been, who are given the delivered result and nothing else of the run (`08-workflow-engine.md`, "Who reads what a run produced") |
+| Reading the conversation the agent worked in | Its owner alone. An admin is not given where it is |
+| Letting a result with a figure found in nothing reach other people | Nobody by setting an agent up that way: such a result waits for its owner or an admin, also where the agent delivers without a reading (`06-financial-integrity.md`) |
+
 Switching an ability off takes effect at once: an agent that is on is no longer offered it from its next step, and
 no agent can be switched on with it (`test_an_admin_can_switch_an_ability_off_for_every_agent`).
+
+## What an agent cannot do to itself or reach
+
+Shown by `tests/test_agent_studio_security.py`, and listed line by line in `15-security-test-report.md`:
+
+- **Its own permissions.** Nothing a model asks for changes the agent's abilities, its owner, its state, a role, an
+  approval or the workspace's switched-off abilities. The registry has no tool for any of them, none of the 58
+  abilities takes an agent, a role, an approval or a policy as an argument, and a call for a tool that does not
+  exist is refused and written down by name (`test_an_agent_cannot_change_its_own_permissions`).
+- **An account of another workspace.** A connection is found by its id *and* its workspace. An ability that names
+  another workspace's connection is answered that there is none, and nothing is sent with that connection's key
+  (`test_an_agent_cannot_reach_an_unauthorised_account`).
+- **The rows of a dataset a person imported.** No ability changes one, called with anything, by anybody, approved
+  or not (`test_an_agent_cannot_change_a_posted_entry`).
+- **An outside model from a sealed workspace.** The model's address is checked against the workspace's policy each
+  time a model is fetched; a run, a try, a test and a proposed draft send nothing to a model that is not on the
+  organisation's own network (`test_a_sealed_run_cannot_reach_an_outside_ai_service`).
 
 ## Not built
 

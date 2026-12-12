@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Any
 from ..db import dumps, loads, now
 from . import abilities, schedule
 from .abilities import ability_tools
-from .compile import DELIVER, WORK
+from .compile import DELIVER, REVIEW, WORK
+from .figures import WORDS as HELD
 from .scope import REAL
 from .trial import _cost
 
@@ -38,7 +39,10 @@ LIFECYCLE = {"agent.create": "created", "agent.update": "changed", "agent.restor
              "agent.archive": "archived", "agent.unarchive": "unarchived", "agent.delete": "deleted",
              "agent.run.stop": "run_stopped"}
 
-EVENTS = ("started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "delivered", "retry",
+# A time that was passed over and a try that waits for its time have a row and never ran: their account does not
+# say that they started.
+NEVER_RAN = (schedule.SKIPPED, schedule.SCHEDULED)
+EVENTS = ("started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "held", "delivered", "retry",
           "ended")
 
 
@@ -129,8 +133,9 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
     names = _names(engine, {run.get("started_by")} | {a["decided_by"] for a in asked}
                    | {n["user_id"] for a in asked for n in a["notes"]})
     trigger = run["trigger"] if isinstance(run.get("trigger"), dict) else loads(run.get("trigger"), {}) or {}
-    events.append({"at": run["started_at"], "kind": "started", "how": _how(run), "attempt": int(run.get("attempt") or 1),
-                   "late": trigger.get("late"), "by": names.get(run.get("started_by") or "")})
+    if run["status"] not in NEVER_RAN:
+        events.append({"at": run["started_at"], "kind": "started", "how": _how(run), "attempt": int(run.get("attempt") or 1),
+                       "late": trigger.get("late"), "by": names.get(run.get("started_by") or "")})
     decisions = []
     for a in asked:
         what = {"approval_id": a["id"], "what": a["kind"],
@@ -163,6 +168,9 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
             break
         if e.get("step") == WORK and e.get("status") == "ok":
             events.append({"at": e["at"], "kind": "result"})
+        elif e.get("step") == REVIEW and context.get("held") and e.get("message") == HELD.get(context["held"]):
+            # the reading the run was given because of its figures, although its agent delivers without one
+            events.append({"at": e["at"], "kind": "held", "reason": context["held"]})
         elif e.get("step") == DELIVER and e.get("status") == "ok":
             sent = ((context.get("steps") or {}).get(DELIVER) or {}).get("data")
             sent = [str(s) for s in sent] if isinstance(sent, list) else []
@@ -196,8 +204,9 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
 
 def outline(run: dict[str, Any]) -> dict[str, Any]:
     """The same run for a member who does not oversee its agent: that it started and how, and how it ended."""
-    events: list[dict[str, Any]] = [{"at": run["started_at"], "kind": "started", "how": _how(run),
-                                     "attempt": int(run.get("attempt") or 1), "late": None, "by": None}]
+    events: list[dict[str, Any]] = [] if run["status"] in NEVER_RAN else [
+        {"at": run["started_at"], "kind": "started", "how": _how(run), "attempt": int(run.get("attempt") or 1),
+         "late": None, "by": None}]
     if run.get("finished_at"):
         events.append({"at": run["finished_at"], "kind": "ended", "status": run["status"], "reason": run.get("reason")})
     return {"hidden": True, "events": events}

@@ -1,8 +1,8 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step S7: where a figure
-comes from, what it was held against, what that comparison found, and what is not enforced. It says what the code
-does. It is not an audit and claims no standard.
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step S9: where a figure
+comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
+comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
 ## Where a figure comes from
 
@@ -18,14 +18,50 @@ Two things follow, and they are different in kind.
 - **What the model then writes is the model's.** The assistant's rules tell it that every number it states must
   come from a tool's answer, and each template repeats the rule in its own words ("Take every figure from the
   ageing report. Do not add balances up yourself"). That is an instruction to a model. What code does about it is
-  the check every answer of the assistant already gets (`agent/figures.py`), and an agent's result gets it too:
-  each figure of the result is traced to an ability's answer, to a sum of such figures worked out again, or to
-  nothing, and one traced to nothing is named. The trace is kept with the run's conversation, which the run's
-  panel links to (`test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation`). **A run's panel does
-  not show it yet, and a result with such a figure is delivered all the same.** A test's report does show it: how
-  many figures the result holds, and each one found in nothing its abilities answered
-  (`test_what_a_test_reports`). A test here uses a scripted model, so it shows what the model was told and how its
-  answer is marked, never what a real model would write.
+  the next section.
+
+## A figure that came from nowhere
+
+Every finished answer of the assistant is checked (`agent/figures.py`), and an agent's result is one: each figure
+in it is traced to what an ability answered, to a sum or a ratio of such figures worked out again, to a memory a
+person approved, or to the person's own words in the task; a figure traced to none of these is named. The check is
+exact to the precision the figure is written in. It is made in code after the model has finished, and nothing the
+model writes changes what it finds.
+
+From S9 a run acts on what the check found (`studio/figures.py`), whatever the agent's instructions say:
+
+- **A result that holds such a figure does not reach anybody but the agent's owner unread.** Where the agent's
+  owner set it to deliver without a reading, the run is given a reading all the same. The step is written into
+  that run's own copy of its steps, the agent is not changed, and from there it is an approval like any other of an
+  agent's: its owner or an admin approves it, asks for changes, or rejects it
+  (`tests/test_agent_studio_security.py`: `test_a_figure_a_model_produced_cannot_pass_the_evidence_check`,
+  `test_sent_back_for_its_figures_the_work_is_read_again`). The card names the figures before anybody decides,
+  without anything having to be opened.
+- **The same when no check is kept with the result.** What could not be checked is not passed on as if it had been
+  (`test_what_could_not_be_checked_is_not_passed_on_as_if_it_had_been`).
+- **A result for its owner alone is delivered to that person**, who is the reader, with the figures named
+  (`test_a_result_for_its_owner_alone_is_given_to_that_person_with_the_figures_named`).
+- **Whoever is given the result is told.** The run gives the count of its figures and the ones found in nothing to
+  everybody it gives the result to, and the page shows them under the result. A message that leaves by e-mail or a
+  chat app ends with the same sentence, in its reader's language
+  (`test_a_message_that_leaves_the_app_says_which_figures_were_not_found`). A test's report says the same of a test.
+- **The result is never changed.** It is delivered as the model wrote it or not at all. Nothing is taken out of it
+  and no figure is put in its place.
+
+What this does and does not mean. A figure that is named may be right: it may come from something the check does
+not read, or be a rounding the check does not recognise. A person decides, which is the point. And a figure that
+is *not* named was found in what the agent read; whether the agent read the right thing is not something this
+check knows.
+
+## When the data is not there
+
+An ability whose data is missing (the ledger was removed, a connection was taken away) is not offered to a model at
+all. From S9 a run does not start in that state: a time of the timetable is passed over with the reason
+`missing_data` and the engine's own sentence naming the abilities, the agent's owner is told once, the agent's page
+lists what each ability is missing, and a run started by hand is refused with the same words. No model is asked to
+report on books that are not there, and nothing is delivered
+(`test_when_the_data_is_gone_the_engine_says_so_and_no_model_is_asked`). Missing data is never a zero: the
+abilities that find no ledger answer that there is none.
 
 ## What the answers were held against
 
@@ -178,9 +214,9 @@ never handed what the failed try had read.
 ## What this does not show
 
 - That a real model follows a template's instructions. Every run in the tests is a script.
-- That a figure in a delivered result is one an ability gave. A figure that came from nowhere is marked in the
-  run's conversation and named in a test's report; nothing stops the result of a run, and a run's panel does not
-  say so.
+- That a figure which the check found is the right figure for the sentence it stands in. The check finds a
+  figure in what the agent read; it does not read the sentence.
+- That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.
 - That a test on a day in the past is what a run on that day would have been. It reads today's data cut by date.
 - Anything about a company's real books. The comparison is with books written for the purpose, in one currency,
   with one bank account, no sales tax, no fixed assets and no loans.

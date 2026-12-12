@@ -10,10 +10,10 @@ import { Markdown } from "../../lib/markdown";
 import { lang, tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Loading, PageHead, query, useAction, useLoad } from "../../components/ui";
 import {
-  APPROVAL_NOTE_CHARS, approvalEventWords, approvalTag, channelWord, consequenceWords, partWords, roleWord, runReasonWords,
-  stillWords, type ApprovalCard, type Channel, type Reached,
+  APPROVAL_NOTE_CHARS, approvalEventWords, approvalTag, channelWord, consequenceWords, figuresWords, heldWords, partWords, roleWord,
+  runReasonWords, stillWords, type ApprovalCard, type Channel, type Reached,
 } from "../../lib/studio";
-import { CallsSeen, SectionTabs, filled, translated } from "./parts";
+import { CallsSeen, FiguresLine, SectionTabs, filled, translated } from "./parts";
 
 type Which = "waiting" | "decided";
 
@@ -39,6 +39,11 @@ export function ApprovalsPage(): ReactNode {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [which, ws.id]);
+  // the count on the tab is of the same list: when what waits changes under the page, the tab counts again
+  const waiting = which === "waiting" && list.data ? list.data.approvals.length : -1;
+  useEffect(() => {
+    if (waiting >= 0) setStamp((n) => n + 1);
+  }, [waiting]);
   return (
     <div className="page studio">
       <PageHead title={tr("Agent Studio")} sub={tr("What agents ask to do, before they do it. The agent's owner or an admin decides.")} />
@@ -148,6 +153,10 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
               </div>
             ))}
             {a.content_cut && <p className="notice warn small">{tr("This is too long to show whole. Read it in the agent's run before you decide.")}</p>}
+            {/* what the Desk's own check of the figures found, said where the result is read and before it is decided */}
+            {a.kind === "review" && a.status === "pending" && figuresWords(a.figures, tr)?.warn
+              && <FiguresLine found={a.figures} style={{ margin: "6px 0 0" }} />}
+            {heldWords(a.held, tr) && <p className="small muted" style={{ margin: "6px 0 0" }}>{heldWords(a.held, tr)}</p>}
           </div>
           {a.context && (
             <details className="small">
@@ -172,10 +181,7 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
               <div style={{ marginTop: 6 }}>
                 {a.evidence.calls.length === 0 ? <p className="muted" style={{ margin: 0 }}>{tr("It used none of its abilities before it asked.")}</p>
                   : <CallsSeen items={a.evidence.calls} />}
-                {a.evidence.figures && a.evidence.figures.in_result > 0 && (a.evidence.figures.not_traced.length === 0
-                  ? <p className="xs muted" style={{ margin: "6px 0 0" }}>{tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: a.evidence.figures.in_result })}</p>
-                  : <p className="notice warn small" style={{ margin: "6px 0 0" }}>{filled(tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}."),
-                    { n: a.evidence.figures.in_result, list: a.evidence.figures.not_traced.join(", ") })}</p>)}
+                <FiguresLine found={a.evidence.figures || undefined} style={{ margin: "6px 0 0" }} />
               </div>
             )}
           </details>

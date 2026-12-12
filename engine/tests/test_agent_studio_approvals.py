@@ -218,14 +218,14 @@ class TheStatements(Team):
         self.assertEqual(self.decide("second", tell["id"], 403)["error"], "approval_not_yours")
         self.decide("admin", tell["id"])
         self.ended(tell_run, "done")
-        self.assertEqual(self.messages_sent(), ["From Editor: Northwind owes 48,211.07."])
+        self.assertEqual(self.messages_sent(), ["From Teller, an agent of Editor: Northwind owes 48,211.07."])
         self.assertEqual(self.approval(tell["id"])["status"], "executed")
         # used once: it cannot be decided again, and it cannot be taken again
         self.assertEqual(self.decide("admin", tell["id"], 409)["error"], "approval_decided")
         self.assertEqual(self.in_the_loop(lambda: self.engine.approvals.claim(
             approval_id=tell["id"], workspace_id=self.ws, tool="message_colleague", requested_by=self.ids["editor"],
             arguments=TELL[1], executor=self.ids["admin"])), "replayed")
-        self.assertEqual(self.messages_sent(), ["From Editor: Northwind owes 48,211.07."])
+        self.assertEqual(self.messages_sent(), ["From Teller, an agent of Editor: Northwind owes 48,211.07."])
 
     def test_an_approval_cannot_be_reused_after_it_expires(self) -> None:
         aid = self.agent()
@@ -651,14 +651,14 @@ class ChangesAndComments(Team):
         self.assertEqual(json.loads(answer["payload"])["status"], "rejected")
         self.decide("editor", second["id"])
         self.ended(run_id, "done")
-        self.assertEqual(self.messages_sent(), ["From Editor: Northwind: 48,211.07."])
+        self.assertEqual(self.messages_sent(), ["From Overdue invoices, an agent of Editor: Northwind: 48,211.07."])
         # a plain rejection is still a rejection: the agent is told not to do it, with no words of anybody's
         run_id, asked = self.waits(aid, [[TELL], "I did not tell them."])
         self.decide("editor", asked["id"], approve=False, note="Not today.")
         self.ended(run_id, "done")
         answers = [m["content"] for m in self.db.all("SELECT content FROM messages WHERE role = 'tool' ORDER BY created_at")]
         self.assertEqual(answers[-1], "The user rejected this action. Do not retry it unless they ask; offer an alternative.")
-        self.assertEqual(self.messages_sent(), ["From Editor: Northwind: 48,211.07."])
+        self.assertEqual(self.messages_sent(), ["From Overdue invoices, an agent of Editor: Northwind: 48,211.07."])
 
     def test_what_a_person_writes_on_an_approval_is_held_to_the_rules_of_an_agents_own_words(self) -> None:
         aid = self.agent()

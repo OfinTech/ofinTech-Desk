@@ -70,14 +70,18 @@ async def _message(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput("Member not found (or ambiguous). Members: " + ", ".join(m["name"] for m in _members(ctx)))
     channel = a.get("channel") or "in_app"
     sender = ctx.engine.db.one("SELECT name FROM users WHERE id = ?", (ctx.user_id,))
-    text = f"From {sender['name'] if sender else 'a colleague'}: {a['message']}"
+    who = sender["name"] if sender else "a colleague"
+    # a message an agent wrote says so: it acts as its owner, and its reader should know which of the two wrote
+    agent = ctx.engine.studio.agent_of_conversation(ctx.ws_id, ctx.thread_id)
+    text = f"From {agent['name']}, an agent of {who}: {a['message']}" if agent else f"From {who}: {a['message']}"
     if channel == "in_app":
         # the notice leads to the conversation the message came from only when its reader can open that one: a
         # private conversation is its creator's alone, and a link there would lead to "not found"
         thread = ctx.engine.db.one("SELECT visibility, created_by FROM threads WHERE id = ? AND workspace_id = ?",
                                    (ctx.thread_id, ctx.ws_id)) if ctx.thread_id else None
         opens = thread is not None and (thread["visibility"] == "workspace" or thread["created_by"] == member["id"])
-        ctx.engine.notify(ctx.ws_id, member["id"], "message", text[:300], f"/chat/{ctx.thread_id}" if opens else None)
+        ctx.engine.notify(ctx.ws_id, member["id"], "message", text[:300], f"/chat/{ctx.thread_id}" if opens
+                          else f"/agents/{agent['id']}" if agent else None)
         return ToolOutput(f"Sent to {member['name']} in the app.")
     n = await ctx.engine.channels.send_to_member(ctx.ws_id, member["id"], channel, text)
     if not n:

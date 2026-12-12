@@ -13,7 +13,7 @@ import {
   TEST_DAYS, TEST_WORKING, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords, testReasonWords,
   type Agent, type BankFigures, type Firmness, type TestAsk, type TestCall, type TestReport, type TestRow,
 } from "../../lib/studio";
-import { filled, translated } from "./parts";
+import { FiguresLine, filled, translated } from "./parts";
 
 type Period = "7" | "30" | "90" | "range";
 
@@ -236,10 +236,7 @@ function TestPanel({ agentId, runId, mayStop, onClose, onSettled }: { agentId: s
         <div>
           <h4 className="small studio-part">{tr("What it produced")}</h4>
           <div className="answer studio-result" dir="auto"><Markdown text={d.result} /></div>
-          {d.figures && d.figures.in_result > 0 && (d.figures.not_traced.length === 0
-            ? <p className="xs muted" style={{ margin: "6px 0 0" }}>{tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: d.figures.in_result })}</p>
-            : <p className="notice warn small" style={{ margin: "6px 0 0" }}>{filled(tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}."),
-              { n: d.figures.in_result, list: d.figures.not_traced.join(", ") })}</p>)}
+          <FiguresLine found={d.figures || undefined} style={{ margin: "6px 0 0" }} />
         </div>
       )}
 

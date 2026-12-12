@@ -28,6 +28,7 @@ failed for a reason that may pass is tried again, a run does not stay open for e
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -43,7 +44,7 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import activity, review, sandbox as sandboxes, schedule, trial
+from . import activity, figures, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, WORK, compile_agent
 from .config import NAME_CHARS, AgentConfig, Timetable
@@ -61,6 +62,7 @@ READY = "ready"
 OWNER, OWNER_OR_ADMIN = "owner", "owner_or_admin"
 VERSIONS_PAGE, VERSIONS_PAGE_MAX = 50, 100
 RUNS_PAGE, RUNS_PAGE_MAX = 30, 100
+CONVERSATION_ID = re.compile(r"\bt_[0-9a-f]{20}\b")      # as ``new_id("t_")`` writes one
 COPY_SUFFIX = " (copy)"
 
 # Tests. A test is its owner's scratch work and not a record: the newest few are kept, and an agent that is deleted
@@ -634,6 +636,14 @@ class Studio:
         if row["state"] != ACTIVE or row["active_version"] is None:
             raise Conflict("This agent is not switched on.", code="agent_not_active")
         config = self._config(ws_id, row["id"], row["active_version"])
+        # An agent runs only while what its abilities work on is there. One of them that has nothing to work with
+        # now (the ledger was removed, a connection was taken away) is not offered to the model at all, so the run
+        # could only end in a model's account of why it did nothing. The engine says it instead, and nothing starts:
+        # a time of the timetable is passed over with these words, and a person who starts it by hand is told.
+        missing = [p for p in problems(config.stored(), self.live(workspace, row["owner_id"])) if p["code"] == "not_available"]
+        if missing:
+            raise Conflict("This agent cannot run now. What these abilities read or connect to is missing: "
+                           + ", ".join(p["name"] for p in missing[:10]) + ".", code="agent_missing_data", details=missing)
         # "today" in what the agent is asked is the workspace's day, the same day the assistant is told in its own
         # instructions; the engine's default is the day in UTC, which is another day for part of every night
         return {"agent_id": row["id"], "agent_version": row["active_version"], "mode": mode,
@@ -849,6 +859,42 @@ class Studio:
     def end_void(self, run: dict[str, Any], why: str) -> None:
         schedule.halt(self.engine, run, "stopped", why, schedule.WORDS[why])
 
+    def agent_of_conversation(self, ws_id: str, thread_id: str | None) -> dict[str, Any] | None:
+        """The agent whose run a conversation belongs to, as its id and name, or None for any other conversation."""
+        row = self.engine.db.one("SELECT channel FROM threads WHERE id = ? AND workspace_id = ?", (thread_id, ws_id)) if thread_id else None
+        channel = loads(row["channel"], {}) if row else {}
+        if not isinstance(channel, dict) or channel.get("type") != "workflow" or not channel.get("run_id"):
+            return None
+        return self.engine.db.one("SELECT a.id, a.name FROM workflow_runs r JOIN agents a ON a.id = r.agent_id AND "
+                                  "a.workspace_id = r.workspace_id WHERE r.id = ? AND r.workspace_id = ?",
+                                  (channel["run_id"], ws_id))
+
+    # -- a figure nothing supports (``figures``) ------------------------------------------------------------------
+    def reading_needed(self, run: dict[str, Any], index: int, thread_id: str | None) -> dict[str, Any] | None:
+        """The agent's own step has just ended. When its result holds a figure the check found in nothing, or no
+        check is kept with it, and the next step would deliver it to anybody but the agent's owner without a
+        reading: this run's steps with the reading put in, and why. None when nothing has to change."""
+        if (run.get("mode") or REAL) != REAL:
+            return None
+        why = figures.why_read(figures.of_thread(self.engine, thread_id))
+        if why is None:
+            return None
+        stored = loads(run.get("definition"), None)
+        if not isinstance(stored, dict):
+            wf = self.engine.db.one("SELECT definition FROM workflows WHERE id = ?", (run["workflow_id"],))
+            stored = loads(wf["definition"], None) if wf else None
+        if not isinstance(stored, dict) or not isinstance(stored.get("steps"), list):
+            return None
+        steps = figures.with_a_reading(stored["steps"], index)
+        if steps is None:
+            return None
+        return {"why": why, "words": figures.WORDS[why], "step": figures.REVIEW, "definition": stored | {"steps": steps}}
+
+    def figures_notice(self, run: dict[str, Any]) -> Any:
+        """For a reader's language, the sentence a delivered message of this run ends with outside the app."""
+        found = figures.of_run(self.engine, run)
+        return lambda lang: figures.notice(found, lang)
+
     def approvals(self, workspace: dict[str, Any], user_id: str, role: str, lang: str | None, *, status: str = "waiting",
                   before: float | None = None, limit: int = review.PAGE) -> dict[str, Any]:
         return review.cards(self.engine, workspace, user_id, role, lang, status=status, before=before, limit=limit)
@@ -924,6 +970,28 @@ class Studio:
                              for s in run.get("timeline") or []]
         return shown | cls._timing(run, run.get("trigger") or {}) | {"error": None, "result_hidden": True}
 
+    @classmethod
+    def _for_a_reader(cls, run: dict[str, Any]) -> dict[str, Any]:
+        """The run as somebody it was delivered to sees it, who does not oversee the agent: what anybody sees, and
+        the result as it was delivered. Not the run's log, which holds the start of every result the agent wrote,
+        also of one a person sent back; not where the conversation is; not what went wrong on the way."""
+        steps = (run.get("context") or {}).get("steps") or {}
+        delivered = (steps.get(DELIVER) or {}).get("output") or (steps.get(WORK) or {}).get("output") or ""
+        return cls._without_result(run) | {"context": {"steps": {WORK: {"output": delivered}}}, "result_hidden": False}
+
+    @staticmethod
+    def _without_the_conversation(run: dict[str, Any]) -> dict[str, Any]:
+        """The run for an admin who is not the agent's owner: all of it, except where the conversation is. The
+        conversation is its owner's alone, and nobody is handed the address of something they cannot open."""
+        context = dict(run.get("context") or {})
+        context["steps"] = {name: {k: v for k, v in step.items() if k != "thread_id"} if isinstance(step, dict) else step
+                            for name, step in (context.get("steps") or {}).items()}
+        return run | {
+            "context": context,
+            "timeline": [{k: v for k, v in s.items() if k != "thread_id"} for s in run.get("timeline") or []],
+            "log": [e | {"message": CONVERSATION_ID.sub("…", str(e.get("message") or ""))} if isinstance(e, dict) else e
+                    for e in run.get("log") or []]}
+
     def runs(self, ws_id: str, agent_id: str, user_id: str, role: str, *, before: float | None = None,
              limit: int = RUNS_PAGE) -> dict[str, Any]:
         agent = self._row(ws_id, agent_id)
@@ -950,9 +1018,16 @@ class Studio:
             raise NotFound("Run not found.")
         if out["status"] in (SKIPPED, SCHEDULED):
             out["timeline"] = []            # nothing of it has run: there are no steps to show
-        if self._reads_result(agent, out, user_id, role):
-            return out | self._timing(out, out.get("trigger") or {}) | {"result_hidden": False}
-        return self._without_result(out)
+        if not self._reads_result(agent, out, user_id, role):
+            return self._without_result(out)
+        # whoever is given the result is given what the check of its figures found, with it (None beside a result
+        # says that no check is kept with it)
+        produced = WORK in ((out.get("context") or {}).get("steps") or {})
+        found = {"figures": figures.of_run(self.engine, out) if produced else None}
+        if self._oversees(agent, user_id, role):
+            whole = out if agent["owner_id"] == user_id else self._without_the_conversation(out)
+            return whole | self._timing(out, out.get("trigger") or {}) | {"result_hidden": False} | found
+        return self._for_a_reader(out) | found
 
     # -- tests ------------------------------------------------------------------------------------------------
     # What a test may read and do is decided in ``trial`` and ``sandbox``. Here: who may start one, on what, and

@@ -11,7 +11,7 @@ import {
   RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runEventWords, runReasonWords, scheduleWords,
   slotWords, type Ability, type Agent, type AgentConfig, type RunActivity, type RunRow,
 } from "../../lib/studio";
-import { CallsSeen, Facts, Problems, RunTag, StateTag, clockTime, filled, translated, useCatalog } from "./parts";
+import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, clockTime, filled, translated, useCatalog } from "./parts";
 import { TestStart, Tests } from "./Test";
 
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
@@ -28,6 +28,17 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const [runId, setRunId] = useState<string | null>(query().get("run"));
   const [testId, setTestId] = useState<string | null>(query().get("test"));
   const [tested, setTested] = useState(0);                        // counts the tests started here, so their list is read again
+  useEffect(() => {
+    // a link to a run or a test of this agent, followed while this page is already open: the address changes and
+    // the page stays, so what the address names is opened here
+    const follow = () => {
+      const at = query();
+      if (at.get("run")) setRunId(at.get("run"));
+      if (at.get("test")) setTestId(at.get("test"));
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const [ask, setAsk] = useState<Ask>(null);
   const [seen, setSeen] = useState<number | null>(null);          // an earlier version being read
   const [restore, setRestore] = useState<number | null>(null);    // an earlier version about to be restored
@@ -322,7 +333,9 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
     <section className="panel panel-pad stack" aria-label={tr("Run")}>
       <div className="spread"><h3>{tr("Run")}{" "}{fmtDateTime(d.started_at)}</h3><span className="row"><RunTag status={d.status} />
         <button className="btn ghost small" onClick={onClose} aria-label={tr("Close run")}><Icon name="x" /></button></span></div>
-      {why ? <div className={`notice small ${d.status === "failed" ? "error" : "warn"}`}>{why}</div>
+      {why ? <div className={`notice small ${d.status === "failed" ? "error" : "warn"}`}>{why}
+        {/* why it could not start, in the engine's words, for those the engine gives them to */}
+        {d.reason === "cannot_start" && d.error ? <div className="xs" dir="auto" style={{ marginTop: 4 }}>{d.error}</div> : null}</div>
         : d.status === "stopped" ? <div className="notice warn small">{tr("This run stopped because the agent was paused, put in the archive or deleted.")}</div>
           : d.status === "rejected" ? <div className="notice warn small">{tr("The person who read the result rejected it, so nothing was delivered.")}</div>
             : d.error && <div className="notice error small" dir="auto">{d.error}</div>}
@@ -366,6 +379,7 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
         <div>
           <h4 className="small" style={{ margin: "0 0 4px" }}>{tr("What it produced")}</h4>
           <div className="answer studio-result" dir="auto"><Markdown text={result} /></div>
+          <FiguresLine found={d.figures} style={{ margin: "6px 0 0" }} />
         </div>
       )}
       {a && !a.hidden && <RunDetails a={a} />}
@@ -414,10 +428,6 @@ function RunDetails({ a }: { a: RunActivity }): ReactNode {
             </ul>
           </div>
         )}
-        {a.figures && a.figures.in_result > 0 && (a.figures.not_traced.length === 0
-          ? <p className="xs muted" style={{ margin: 0 }}>{tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: a.figures.in_result })}</p>
-          : <p className="notice warn small" style={{ margin: 0 }}>{filled(tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}."),
-            { n: a.figures.in_result, list: a.figures.not_traced.join(", ") })}</p>)}
         <p className="muted" style={{ margin: 0 }}>
           {typeof a.duration === "number" && <>{tr("It took {n} seconds.", { n: fmtNumber(a.duration, 1) })}{" "}</>}
           {a.usage && a.usage.model_calls > 0 && <>{filled(tr("Calls to the model {model}: {calls}. Tokens in: {in}. Tokens out: {out}."),

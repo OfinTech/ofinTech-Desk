@@ -6,7 +6,7 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step S8, on top of commit `57eaa2b` (12 December 2026). The Studio's surface is the agent record, its routes,
+State: step S9, the end of phase 1, on top of commit `57eaa2b` (12 December 2026). The Studio's surface is the agent record, its routes,
 an agent's runs through the workflow engine, the section's pages, a draft proposed from a sentence, five
 templates with the synthetic books they are tried on, the test run, the timetable, and an agent's approvals with
 the account of what it did. A row names the step that
@@ -14,7 +14,9 @@ closed it and the tests that hold it: those of S1 are in `engine/tests/test_agen
 `engine/tests/test_agent_studio_abilities.py`, those of S4 in `engine/tests/test_agent_studio_propose.py`, those
 of S5 in `engine/tests/test_agent_studio_templates.py`, those of S6 in
 `engine/tests/test_agent_studio_test_run.py`, those of S7 in `engine/tests/test_agent_studio_timetable.py` and
-those of S8 in `engine/tests/test_agent_studio_approvals.py`, unless another file is named. Rows about teams
+those of S8 in `engine/tests/test_agent_studio_approvals.py` and those of S9 in
+`engine/tests/test_agent_studio_security.py`, unless another file is named. The plan's closing list of tests is gone
+through line by line in `15-security-test-report.md`. Rows about teams
 and imports are open, and so are the limits on calls and cost that rows 14, 33 and 35 still name. What is marked covered under *Today* is what the product
 already does for workflows, approvals and the assistant, which the Studio reuses.
 
@@ -130,6 +132,40 @@ must close it. Until that step is merged with its test, the row is open.
 | 38 | Two things happen at once that must not | An approval is claimed atomically | **S7:** a time of the timetable has a key (the agent, the time its own clock showed with the zone, the try) under a unique index, and the run is written in the transaction that moves the timetable on, so two rounds of the scheduler at once, a round repeated after a stop, or a second process give one run: `test_it_starts_one_run_however_often_it_is_asked`, `test_the_night_a_clock_shows_an_hour_twice_the_time_in_it_runs_once`. One run of an agent at a time is decided in the same transaction that writes the run. A run is ended once, whatever reports late (`test_a_person_stops_a_run_that_is_working`, `tests/test_workflow_cut_short.py`) |
 | 39 | A financial action is done twice | An approval is consumed once | **S7:** a run is tried again only when it did nothing a second try would do again: not when a person approved one of its actions, carried out or not, and not when a call that makes, changes or sends something went through: `test_a_retry_does_not_repeat_an_approved_side_effect`, `test_what_counts_as_having_done_something`. A try is its own run and asks for its own approvals; an approval of an earlier try cannot be used by it |
 | 40 | Access outlives a revoked role | The next request; the next step of a run | **S7:** the tests of row 21, and for one permission rather than the whole role: an ability an admin switches off while a call of it waits for approval is not called when the approval comes; a result waiting to be read is not delivered once the agent is paused, whatever the reader decides; and the owner made a viewer between asking and the decision closes the approval: `test_a_revoked_permission_stops_a_sensitive_step` |
+
+**Added to the rows above by the pass at the end of phase 1 (S9):**
+
+- **Rows 1 and 13, an account that is not the agent's to reach:** a connection of another workspace named by its
+  id is answered as if there were none, and an agent without the ability cannot use its own workspace's connection:
+  `test_an_agent_cannot_reach_an_unauthorised_account`.
+- **Row 2 and row 12, an agent's own permissions:** nothing a model asks for changes what the agent may do:
+  `test_an_agent_cannot_change_its_own_permissions`.
+- **Row 4, one member and another:** somebody a result was delivered to was given the whole run, with the start of
+  a result that had been sent back in its log. They are now given the delivered result and nothing else; and an
+  admin is no longer handed where the owner's conversation is: the sweep and
+  `test_nothing_a_person_is_given_points_at_a_record_that_person_may_not_open`.
+- **Row 22, data carried out:** a sealed workspace's run, try, test and proposed draft send nothing to a model
+  outside the organisation's network: `test_a_sealed_run_cannot_reach_an_outside_ai_service`.
+- **Rows 31 and 32, a secret, and a log that holds what it should not:** seven planted words and four planted
+  secrets are looked for in 43 addresses as each of five people, in the audit log, in what a hook was sent, in the
+  engine's own log and in eighteen refusals:
+  `test_what_a_run_holds_is_in_no_response_log_hook_or_error_it_should_not_be_in`.
+- **Rows 14 and 33, a run that does more than it needs:** a model that asks for one more call for ever ends with
+  its turn after 16 steps, and the run is not tried again:
+  `test_a_model_that_never_stops_calling_cannot_keep_a_run_going`.
+
+Three threats that the list above did not name were met in that pass and are closed there:
+
+- **A figure nothing supports, delivered as if it had been checked.** The check existed and marked the figure in
+  the conversation; a run delivered the result all the same. A result with such a figure now waits for a person
+  before it reaches anybody but its owner, and whoever reads it is told which figures those are
+  (`06-financial-integrity.md`; class `Figures` of the S9 tests).
+- **A run that could only report on books that are not there.** An ability with nothing to work with is not
+  offered to a model, so the run ended in a model's account of why it did nothing. Such a run no longer starts
+  (`test_when_the_data_is_gone_the_engine_says_so_and_no_model_is_asked`).
+- **A message that says a person wrote it.** A message an agent sent to a colleague was signed with its owner's
+  name alone, and its notice linked into a conversation the colleague cannot open. It now says that an agent wrote
+  it and leads to the agent's page.
 
 Two threats that the list above did not name were met while building S1 and are closed there:
 

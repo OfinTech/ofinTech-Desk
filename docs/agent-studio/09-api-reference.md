@@ -117,10 +117,23 @@ these; they hold none of the run's words.
 | `due`, `late`, `missed` | The moment the time was due; how many seconds late the run started, when that is five minutes or more; how many later times of the timetable had also passed by then and were not run |
 | `attempt`, `tries`, `retry_of` | Which try of its time this is, out of how many at most (3), and the first try's run. `tries` is empty for a run started by hand, which is never tried again |
 | `start_after` | For `scheduled`: when the try starts |
-| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable` (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
+| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `missing_data`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable` (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
 
 A `skipped` or `scheduled` row has no steps: `timeline` is empty. The interface has a sentence for each reason in
 its four languages, and `tests/test_agent_studio_interface.py` fails when a reason has none.
+
+**The run itself**, `GET agents/{id}/runs/{run}`, is given in four ways (`08-workflow-engine.md`, "Who reads what
+a run produced"): whole to the agent's owner; without where the conversation is to an admin who is not the owner;
+as what any member sees plus the delivered result (`context.steps.work.output`) to somebody it was delivered to;
+and with `result_hidden: true` and no words to anybody else. Whoever is given the result is given `figures` with
+it:
+
+| Field | Meaning |
+|---|---|
+| `figures` | What the check of the result's figures found: `{"in_result", "not_traced", "not_traced_count"}`: how many figures the result holds, the ones found in nothing the agent read (at most 50 of them, each cut to 60 characters) and how many those are. `null` beside a result means that no check is kept with it; `null` without a result means there is none yet |
+
+`POST agents/{id}/run` is refused with `409 agent_missing_data` when an ability of the agent has nothing to work
+with now; `details` lists each such ability as a problem with the code `not_available`.
 
 ## An approval an agent asked for
 
@@ -143,6 +156,8 @@ A card. Every member gets the first group of fields; the second only those who d
 | `still` | For one that waits: why it can no longer be approved as things are now, or empty |
 | `history` | What happened to it, oldest first: `asked`, `comment`, `changes`, `approved`, `rejected`, `closed`, each with who and their words |
 | `evidence` | On the single card: the calls the agent made before it asked (as in a run's activity) and, for a result, how many of its figures were found in what its abilities answered |
+| `figures` | On a result that waits (`kind: review`, `pending`), also in the list: what the check of its figures found, as on a run, so that it is said where the result is read and before anybody decides. `null` when no check is kept with the result. Absent once the approval is decided |
+| `held` | Why this result is read first although its agent delivers without a reading: `figures_not_traced`, `figures_not_checked`, or empty |
 
 A decision on an approval that no longer stands is refused with `409 approval_<reason>` and the reason's sentence,
 and the run is ended with that reason. The interface has words for each code in its four languages.
@@ -153,7 +168,7 @@ and the run is ended with that reason. The interface has words for each code in 
 
 | Field | Meaning |
 |---|---|
-| `events` | In the order they happened: `started` (with `how`: `hand`, `timetable` or `try`, and `late`), `called` (the ability's `name` and `title`, `status`), `asked`, `approved`, `rejected`, `changes`, `closed` (with `reason`), `result`, `delivered` (`count`, `ways`), `retry`, `ended` (`status`, `reason`) |
+| `events` | In the order they happened: `started` (with `how`: `hand`, `timetable` or `try`, and `late`), `called` (the ability's `name` and `title`, `status`), `asked`, `approved`, `rejected`, `changes`, `closed` (with `reason`), `result`, `held` (with `reason`: the result was given a reading because of its figures), `delivered` (`count`, `ways`), `retry`, `ended` (`status`, `reason`) |
 | `calls` | Each call of an ability: what the ability says of it, its arguments cut to 200 characters, how it went (`ok`, `error`, `rejected`, or `refused` for one that was not on its list and did not run), how long it took |
 | `decisions` | Each approval of the run, with who decided, the words they wrote and the comments |
 | `inputs` | The version, the day the run was told it is, and the abilities the version names |
@@ -161,7 +176,8 @@ and the run is ended with that reason. The interface has words for each code in 
 | `figures`, `duration`, `usage` | How many figures of the result were found in what its abilities answered; how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
 
 Nothing in it was written by a model: not its words between calls, not its instructions, not a key or an address.
-Any other member gets `{"hidden": true, "events": [...]}` with only `started` and `ended`.
+Any other member gets `{"hidden": true, "events": [...]}` with only `started` and `ended`. A time that was passed
+over and a try that waits for its time never ran: their account has no `started`.
 
 ## A proposed draft
 
@@ -264,6 +280,7 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_not_active` | Also: a run was asked of an agent that is not switched on |
 | 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
 | 409 | `agent_running` | `run` while a run of the agent is under way. One run of an agent at a time |
+| 409 | `agent_missing_data` | `run` while an ability of the agent has nothing to work with: a dataset or a connection it reads is gone. `details` names each such ability. A time of the timetable in the same state is passed over with the reason `missing_data` |
 | 409 | `run_ended` | `stop` for a run or a test that has already ended |
 | 409 | `run_busy` | `stop` in the moment an approved action is being carried out or the result is being delivered. Try again in a moment |
 | 403 | `approval_not_yours` | A decision, a request for changes or a comment on an agent's approval by somebody who is neither the agent's owner nor an admin |

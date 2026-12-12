@@ -231,8 +231,8 @@ export const RUN_PASSED_OVER = "skipped";
 /** Every reason the engine gives for passing a time over or ending a run (schedule.REASONS; engine/tests keeps the
  *  two the same). */
 export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-  "cancelled", "undecided", "cannot_start", "agent_changed", "recipients_changed", "data_changed", "content_changed",
-  "unverifiable"] as const;
+  "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
+  "content_changed", "unverifiable"] as const;
 
 /** Why the Studio passed a time over or ended a run, said to a person; null for a reason this page has no words
  *  for, where the engine's own sentence is shown. */
@@ -248,6 +248,7 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr): strin
     case "cancelled": return tr("A person stopped it.");
     case "undecided": return tr("Nobody decided on it in time, so it was ended.");
     case "cannot_start": return tr("It could not start. Its owner and the workspace's admins can read why.");
+    case "missing_data": return tr("Something it reads or connects to was missing when its time came, so it did not run. What is missing now is listed on the agent's page.");
     case "agent_changed": return tr("The agent was changed while this waited for approval, so the approval no longer stood. Nothing was sent.");
     case "recipients_changed": return tr("The people it would have reached changed while it waited for approval, so the approval no longer stood. Nothing was sent.");
     case "data_changed": return tr("The workspace's data changed while it waited for approval, so what it prepared might no longer be right. Nothing was sent.");
@@ -413,6 +414,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
     case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
     case "agent_running": return tr("This agent is already running. Wait for that run to end, or stop it.");
+    case "agent_missing_data": return tr("This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.");
     case "run_ended": return tr("It has already ended.");
     case "run_busy": return tr("It is in the middle of a step that cannot be interrupted. Try again in a moment.");
     case "test_running": return tr("A test of this agent is still under way. Wait for it to end.");
@@ -560,7 +562,8 @@ export type ApprovalEvent = { at: number | null; kind: string; by: string | null
 /** One call of an ability in a run, as the engine recorded it. */
 export type CallSeen = { at: number; name: string; title: string; kind: string | null; status: string; what: string | null;
   arguments: Record<string, unknown>; error: string | null; ms: number | null; approval_id: string | null };
-export type Figures = { in_result: number; not_traced: string[] };
+/** What the check of a result's figures found: how many it holds and the ones found in nothing the agent read. */
+export type Figures = { in_result: number; not_traced: string[]; not_traced_count?: number };
 /** An approval as its reader may see it. Everything after `hidden` is there for those who decide it, and only them. */
 export type ApprovalCard = {
   id: string; status: string; kind: "review" | "action"; created_at: number; expires_at: number | null; expired: boolean;
@@ -574,6 +577,10 @@ export type ApprovalCard = {
   context?: { today: string | null; asked_at: number; datasets: { name: string; rows: number; refreshed_at: number }[] };
   still?: string | null; history?: ApprovalEvent[]; decided_by?: string | null;
   evidence?: { calls: CallSeen[]; figures: Figures | null };
+  /** Why this result is read first although its agent delivers without a reading (HELD_REASONS), or null. */
+  held?: string | null;
+  /** On a result that waits to be read: what the check of its figures found; null when no check is kept with it. */
+  figures?: Figures | null;
 };
 export type Section = { approvals: boolean; waiting: number; for_me: number; activity: boolean };
 
@@ -672,8 +679,36 @@ export type FeedItem = { at: number; kind: "run" | "approval" | "agent"; agent: 
   void?: string | null; did?: string };
 
 /** Every kind of event in a run's activity (activity.EVENTS). */
-export const RUN_EVENTS = ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "delivered",
-  "retry", "ended"] as const;
+export const RUN_EVENTS = ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "held",
+  "delivered", "retry", "ended"] as const;
+
+/** Why a result is read by a person although its agent delivers without a reading (studio/figures.py REASONS). */
+export const HELD_REASONS = ["figures_not_traced", "figures_not_checked"] as const;
+
+/** The same reason as a sentence for the person who reads the result, or nothing for a code this page does not know. */
+export function heldWords(code: string | null | undefined, tr: Tr): string {
+  if (code === "figures_not_traced") {
+    return tr("This agent delivers without a reading. This result waits for one because it holds figures that were not found in what the agent read.");
+  }
+  if (code === "figures_not_checked") {
+    return tr("This agent delivers without a reading. This result waits for one because its figures could not be checked against what the agent read.");
+  }
+  return "";
+}
+
+/** What the check of a result's figures found, as the sentence shown under the result. `{list}` is left for the page
+ *  to fill; `warn` says whether it is a warning. Nothing when the result holds no figure. */
+export function figuresWords(found: Figures | null | undefined, tr: Tr): { text: string; warn: boolean; list: string } | null {
+  if (found === undefined) return null;
+  if (found === null) return { text: tr("The figures of this result could not be checked against what the agent read."), warn: true, list: "" };
+  if (found.in_result <= 0) return null;
+  if (found.not_traced.length === 0) {
+    return { text: tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: found.in_result }), warn: false, list: "" };
+  }
+  const more = (found.not_traced_count ?? found.not_traced.length) - found.not_traced.length;
+  return { text: tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}.", { n: found.in_result }), warn: true,
+    list: found.not_traced.join(", ") + (more > 0 ? ` (+${more})` : "") };
+}
 
 /** One event of a run, as a sentence. `{name}` and `{title}` are left for the page to fill. */
 export function runEventWords(e: RunEvent, tr: Tr): string {
@@ -692,6 +727,9 @@ export function runEventWords(e: RunEvent, tr: Tr): string {
     case "changes": return tr("{name} asked for changes.");
     case "closed": return runReasonWords(e.reason, tr) || tr("The approval was closed when the run ended.");
     case "result": return tr("It ended its work with a result.");
+    case "held": return e.reason === "figures_not_checked"
+      ? tr("The figures of its result could not be checked, so it waited to be read before delivery.")
+      : tr("Its result held figures that were not found in what it read, so it waited to be read before delivery.");
     case "delivered": return tr("Delivered to the people it is for: {n}.", { n: e.count ?? 0 });
     case "retry": return tr("It will be tried again.");
     default:

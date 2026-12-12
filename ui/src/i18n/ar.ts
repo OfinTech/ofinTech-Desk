@@ -2566,5 +2566,12 @@ const d: Record<string, string> = {
   "{title}: not done.": "{title}: لم يُنفَّذ.",
   "{title}: not one of its abilities, so nothing ran.": "{title}: ليس من قدراته، فلم يُنفَّذ شيء.",
   "It asked for its result to be read before delivery.": "طلب أن تُقرأ نتيجته قبل التسليم.",
+  "This agent delivers without a reading. This result waits for one because it holds figures that were not found in what the agent read.": "هذا الوكيل يسلّم دون قراءة. هذه النتيجة تنتظر قراءة لأنها تحتوي أرقاماً لم يُعثر عليها في ما قرأه الوكيل.",
+  "This agent delivers without a reading. This result waits for one because its figures could not be checked against what the agent read.": "هذا الوكيل يسلّم دون قراءة. هذه النتيجة تنتظر قراءة لأن أرقامها تعذّر التحقق منها مقابل ما قرأه الوكيل.",
+  "The figures of this result could not be checked against what the agent read.": "تعذّر التحقق من أرقام هذه النتيجة مقابل ما قرأه الوكيل.",
+  "The figures of its result could not be checked, so it waited to be read before delivery.": "تعذّر التحقق من أرقام نتيجته، فانتظرت أن تُقرأ قبل التسليم.",
+  "Its result held figures that were not found in what it read, so it waited to be read before delivery.": "احتوت نتيجته أرقاماً لم يُعثر عليها في ما قرأه، فانتظرت أن تُقرأ قبل التسليم.",
+  "This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.": "لا يمكن تشغيل هذا الوكيل الآن: شيء مما يقرؤه أو يتصل به مفقود. ما هو مفقود مذكور في هذه الصفحة.",
+  "Something it reads or connects to was missing when its time came, so it did not run. What is missing now is listed on the agent's page.": "كان شيء مما يقرؤه أو يتصل به مفقوداً عند حلول موعده، فلم يُشغَّل. ما هو مفقود الآن مذكور في صفحة الوكيل.",
 };
 export default d;

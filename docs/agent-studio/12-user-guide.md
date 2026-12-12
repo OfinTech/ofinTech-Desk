@@ -149,8 +149,10 @@ with a button to start again from what is saved. Nothing of an agent's words is 
   its timetable the time it was for, whether it started late, and why it was passed over or ended when the Desk
   did that. A run that is under way is read again by itself, and has a button to stop it. Everybody in
   the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
-  admins, and to the people the result was delivered to. The conversation in which the agent did the work is a
-  private conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
+  admins, and to the people the result was delivered to. Somebody it was delivered to sees the result as it was
+  delivered and nothing else of the run. Under the result the Desk says how many figures it holds and whether
+  each was found in what the agent read. The conversation in which the agent did the work is a private
+  conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
 - **Tests**: shown to the owner and to admins. Each test with what it was tried on and how it ended; opening one
   shows its report (below).
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
@@ -196,6 +198,10 @@ happen.
 - **When its owner can no longer act.** If the owner is removed from the workspace, made a viewer, or has their
   account disabled, the agent's runs stop and its timetable starts nothing: each time is marked *did not run*, and
   the workspace's admins are told once. Nothing is deleted. When the owner can act again the timetable goes on.
+- **When what it reads is gone.** If the ledger an agent works on was removed, or a connection it reads was taken
+  away, the agent does not run: the time is marked *did not run* with the reason, you are told once, and the
+  agent's page lists under **To finish** what each ability is missing. **Run now** says the same. No model is asked
+  to report on books that are not there. Import the data or connect the account again and the next time runs.
 - **Whose clock.** A timetable with no time zone of its own follows the workspace: if an admin changes the
   workspace's time zone, the next run moves to the new clock at once. On the night a clock is put back and shows an
   hour twice, a time in that hour runs once; on the night it is put forward, a time it never shows runs when the
@@ -220,6 +226,8 @@ been delivered to anybody yet. The Inbox lists an agent's request too and leads 
   last written.
 - *What the agent did to get here*: the abilities it used, and whether every figure in the result was found in
   what they answered.
+- Under a result that waits, in a warning: the figures the Desk did **not** find in anything the agent read, when
+  there are any. You see them before you decide, without opening anything.
 - *What happened to it*: who asked for changes, who commented, who decided, in order.
 - When it stops waiting. A result waits a day; an action that leaves the Desk waits four hours.
 
@@ -245,6 +253,24 @@ The card says so before you press anything, and the Desk closes it by itself wit
 again to get a result on things as they are now.
 
 **When nobody decides.** At the end of its time the approval is closed, the run is ended, and the owner is told.
+
+**A figure the Desk did not find.** The Desk checks every figure in a result against what the agent read: what its
+abilities answered, sums worked out again from those, and your own words in its task. The agent does not make this
+check and cannot change what it finds. A figure found in none of these is named, wherever the result is read:
+
+- on the card, before you decide;
+- under the result on the run's panel, for everybody who is given the result;
+- at the end of a message that leaves by e-mail or a chat app, in its reader's language.
+
+An agent you set to deliver **without** a reading is given one all the same when its result holds such a figure
+and goes to anybody but you: the result waits on the Approvals page, the card says why, and the run's account says
+it too. You can approve it, ask the agent to take the figure out or show where it comes from, or reject it. A
+result that goes to you alone is delivered to you with the figures named. The Desk does not judge whether the
+figure is right, and it never changes the result: a figure it names may be correct and come from somewhere it does
+not read. That is yours to decide.
+
+**A message from an agent.** When an agent writes to a member of the workspace, with your approval, the notice
+says so: "From *the agent's name*, an agent of *its owner*", and it leads to the agent's page.
 
 ## Activity
 
@@ -313,8 +339,10 @@ A run that started before you switched a new version on finishes with the versio
 ## What an agent cannot do
 
 It cannot use an ability that is not in its list, act for anybody but its owner, send a result to an address,
-remove an approval a tool needs, or run while it is paused, in the archive or deleted. These are enforced by the
-engine on every step and not by the screens; `05-permissions-and-governance.md` says where.
+remove an approval a tool needs, change what it may do, reach an account of another workspace, change a row of the
+books you imported, or run while it is paused, in the archive or deleted. A figure it made up cannot reach other
+people as if it had been checked. These are enforced by the engine on every step and not by the screens;
+`05-permissions-and-governance.md` says where, and `15-security-test-report.md` names the test for each.
 
 ## Limits today
 

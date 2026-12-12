@@ -37,7 +37,7 @@ from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Forbidden, NotFound
 from ..web import role_at_least
 from ..workflows.engine import audience
-from . import abilities, schedule
+from . import abilities, figures, schedule
 from .compile import DELIVER, WORK
 from .scope import REAL
 
@@ -565,7 +565,13 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "still": broken(engine, appr, bound) if pending and not expired else None,
         "history": _history(engine, appr, bound),
         "decided_by": appr.get("decided_by_name"),
+        # why this result is read first although its agent delivers without a reading (desk_engine.studio.figures)
+        "held": (context or {}).get("held") if kind == REVIEW else None,
     }
+    if kind == REVIEW and pending:
+        # what the check of the result's figures found, said where the result is read and before anybody decides:
+        # the ones found in nothing the agent read, or None when no check is kept with the result
+        out["figures"] = figures.of_run(engine, run)
     if whole:
         seen = activity.of_run(engine, run, lang, until=appr["created_at"])
         out["evidence"] = {"calls": seen["calls"], "figures": seen["figures"] if kind == REVIEW else None}

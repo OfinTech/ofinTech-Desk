@@ -12,6 +12,7 @@ import {
   testReasonWords,
   APPROVAL_NOTE_CHARS, APPROVAL_ROUNDS, CONSEQUENCE_CODES, LIFECYCLE, RUN_EVENTS, VOID_REASONS, approvalEventWords,
   approvalStandsWords, approvalTag, callSeenWords, consequenceWords, feedWords, partWords, roleWord, runEventWords, stillWords,
+  HELD_REASONS, figuresWords, heldWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -275,8 +276,8 @@ test("every reason a run was ended or passed over has words, and a test says an 
   assert.ok(said.every(Boolean));
   assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
   assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-    "cancelled", "undecided", "cannot_start", "agent_changed", "recipients_changed", "data_changed", "content_changed",
-    "unverifiable"]);
+    "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
+    "content_changed", "unverifiable"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
   assert.ok(runReasonWords("deadline", tr).includes("a day"));
   assert.ok(testReasonWords("deadline", tr).includes("an hour"));
@@ -341,8 +342,8 @@ test("how an approval stands, what approving does and who it reaches are said in
 });
 
 test("what a run did is said one event at a time, and never in a model's words", () => {
-  assert.deepEqual([...RUN_EVENTS], ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "delivered",
-    "retry", "ended"]);
+  assert.deepEqual([...RUN_EVENTS], ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "held",
+    "delivered", "retry", "ended"]);
   const say = (e) => runEventWords({ at: 1, ...e }, tr);
   assert.equal(say({ kind: "started", how: "timetable" }), "Started on its timetable.");
   assert.equal(say({ kind: "started", how: "timetable", late: 900 }), "Started on its timetable, late.");
@@ -385,4 +386,32 @@ test("the feed says who did what to which agent, and how an approval stands", ()
   assert.equal(feedWords({ at: 1, kind: "approval", agent, what: "action", title: "Send an e-mail" }, tr), "{agent} asked for approval: {title}.");
   assert.deepEqual(["pending", "approved", "executed", "rejected", "changes", "expired"].map((s) => approvalStandsWords(s, tr)),
     ["waiting for a decision", "approved by {name}", "approved by {name}", "rejected by {name}", "{name} asked for changes", "closed"]);
+});
+
+test("a figure found in nothing the agent read is named wherever the result is read, and never said to be checked", () => {
+  // nothing to say: no result yet, or a result with no figure in it
+  assert.equal(figuresWords(undefined, tr), null);
+  assert.equal(figuresWords({ in_result: 0, not_traced: [], not_traced_count: 0 }, tr), null);
+  // every figure was found: a quiet line, not a warning
+  assert.deepEqual(figuresWords({ in_result: 3, not_traced: [], not_traced_count: 0 }, tr),
+    { text: "Figures in the result: 3. Each was found in what its abilities answered.", warn: false, list: "" });
+  // some were not: a warning that names them, and says how many more there are than it names
+  const some = figuresWords({ in_result: 4, not_traced: ["999,999.99", "12%"], not_traced_count: 2 }, tr);
+  assert.deepEqual([some.warn, some.list], [true, "999,999.99, 12%"]);
+  assert.ok(some.text.includes("{list}") && some.text.startsWith("Figures in the result: 4."));
+  assert.equal(figuresWords({ in_result: 60, not_traced: ["1", "2"], not_traced_count: 55 }, tr).list, "1, 2 (+53)");
+  assert.equal(figuresWords({ in_result: 2, not_traced: ["7"] }, tr).list, "7");          // an engine that sent no count
+  // no check is kept with the result: that is a warning too, and it is never the quiet line
+  const none = figuresWords(null, tr);
+  assert.deepEqual([none.warn, none.list], [true, ""]);
+  assert.ok(none.text.includes("could not be checked"));
+  // why a result waits although its agent delivers without a reading: one sentence for each of the engine's reasons
+  assert.deepEqual([...HELD_REASONS], ["figures_not_traced", "figures_not_checked"]);
+  const why = HELD_REASONS.map((code) => heldWords(code, tr));
+  assert.ok(why.every((s) => s.startsWith("This agent delivers without a reading.")));
+  assert.equal(new Set(why).size, HELD_REASONS.length);
+  assert.deepEqual([heldWords(null, tr), heldWords(undefined, tr), heldWords("something_new", tr)], ["", "", ""]);
+  // and the account of the run says it in the past, differently for the two
+  const told = HELD_REASONS.map((reason) => runEventWords({ at: 1, kind: "held", reason }, tr));
+  assert.ok(told[0].includes("were not found in what it read") && told[1].includes("could not be checked"));
 });

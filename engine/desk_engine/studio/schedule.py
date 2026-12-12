@@ -69,13 +69,14 @@ RUN, SKIP = "run", "skip"      # what a timetable does with a slot it could not 
 INTERRUPTED = "interrupted"
 RETRIABLE = frozenset(TRANSIENT_MODEL_ERRORS) | {INTERRUPTED}
 
+MISSING_DATA = "agent_missing_data"     # the refusal of a run whose abilities have nothing to work with (service.run_header)
 # Why the Studio passed a slot over or ended a run. The interface has words for each of them in the reader's
 # language (ui/src/lib/studio.ts); a code added here without words there is caught by
 # tests/test_agent_studio_interface.py. The sentences below are what the API, the audit log and an outgoing
 # webhook carry.
-BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDECIDED, CANNOT_START = (
+BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDECIDED, CANNOT_START, NO_DATA = (
     "busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline", "cancelled", "undecided",
-    "cannot_start")
+    "cannot_start", "missing_data")
 # Why an approval the run was waiting for became void, which ends the run (desk_engine.studio.review).
 AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE = (
     "agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable")
@@ -92,6 +93,8 @@ WORDS = {
     UNDECIDED: "Nobody decided on this run in time, so it was ended.",
     # with this code the row's own sentence says what stood in the way (a version this Desk cannot read, say)
     CANNOT_START: "This run could not start.",
+    # the row's own sentence names the abilities; the agent's page says what each of them is missing
+    NO_DATA: "Something this agent reads or connects to was missing when its time came, so it did not run.",
     AGENT_CHANGED: "The agent was changed while this run waited for approval, so the approval no longer stands and "
                    "the run was ended. Nothing was sent.",
     RECIPIENTS_CHANGED: "The people this would have reached changed while it waited for approval, so the approval no "
@@ -304,6 +307,9 @@ def _tell(engine: Engine, ws_id: str, wf: dict[str, Any], reason: str) -> None:
     elif reason == CANNOT_START:
         engine.notify(ws_id, wf["created_by"], "workflow", f"Agent '{wf['name']}' could not start at its time. Open it "
                                                            "to see why.", link)
+    elif reason == NO_DATA:
+        engine.notify(ws_id, wf["created_by"], "workflow", f"Agent '{wf['name']}' did not run at its time: something "
+                                                           "it reads or connects to is missing. Open it to see what.", link)
 
 
 def skip(engine: Engine, workspace: dict[str, Any], wf: dict[str, Any], trigger: dict[str, Any], slot: str,
@@ -418,8 +424,9 @@ def due(engine: Engine, workspace: dict[str, Any], wf: dict[str, Any], ts: float
             return _advance(engine, advance)       # it has its row already: the timetable is only moved on
         if exc.code == "agent_running":
             return passed_over(BUSY)
-        # for instance a version this Desk can no longer read: the row says why, and the next time is tried again
-        passed_over(CANNOT_START, exc.message)
+        # what its abilities work on is gone, or (for instance) a version this Desk can no longer read: the row says
+        # why, and the next time is tried again
+        passed_over(NO_DATA if exc.code == MISSING_DATA else CANNOT_START, exc.message)
 
 
 def start_try(engine: Engine, row: dict[str, Any], ts: float) -> None:
@@ -451,7 +458,7 @@ def start_try(engine: Engine, row: dict[str, Any], ts: float) -> None:
         if exc.code == "agent_running":
             drop(BUSY)
         elif exc.code != "slot_taken":             # taken: another caller made this very try a moment ago
-            drop(CANNOT_START, exc.message)
+            drop(NO_DATA if exc.code == MISSING_DATA else CANNOT_START, exc.message)
 
 
 async def out_of_time(engine: Engine, ts: float) -> None:

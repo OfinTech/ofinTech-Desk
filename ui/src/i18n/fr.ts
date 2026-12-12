@@ -2566,5 +2566,12 @@ const d: Record<string, string> = {
   "{title}: not done.": "{title} : non fait.",
   "{title}: not one of its abilities, so nothing ran.": "{title} : ce n’est pas l’une de ses capacités ; rien n’a été exécuté.",
   "It asked for its result to be read before delivery.": "Il a demandé que son résultat soit lu avant remise.",
+  "This agent delivers without a reading. This result waits for one because it holds figures that were not found in what the agent read.": "Cet agent remet sans lecture préalable. Ce résultat en attend une parce qu’il contient des chiffres introuvables dans ce que l’agent a lu.",
+  "This agent delivers without a reading. This result waits for one because its figures could not be checked against what the agent read.": "Cet agent remet sans lecture préalable. Ce résultat en attend une parce que ses chiffres n’ont pas pu être vérifiés avec ce que l’agent a lu.",
+  "The figures of this result could not be checked against what the agent read.": "Les chiffres de ce résultat n’ont pas pu être vérifiés avec ce que l’agent a lu.",
+  "The figures of its result could not be checked, so it waited to be read before delivery.": "Les chiffres de son résultat n’ont pas pu être vérifiés ; il a donc attendu d’être lu avant remise.",
+  "Its result held figures that were not found in what it read, so it waited to be read before delivery.": "Son résultat contenait des chiffres introuvables dans ce qu’il a lu ; il a donc attendu d’être lu avant remise.",
+  "This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.": "Cet agent ne peut pas s’exécuter maintenant : il manque quelque chose qu’il lit ou auquel il se connecte. Ce qui manque est indiqué sur cette page.",
+  "Something it reads or connects to was missing when its time came, so it did not run. What is missing now is listed on the agent's page.": "Il manquait quelque chose qu’il lit ou auquel il se connecte à l’heure prévue ; il ne s’est donc pas exécuté. Ce qui manque à présent est indiqué sur la page de l’agent.",
 };
 export default d;

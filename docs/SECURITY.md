@@ -23,6 +23,11 @@
   Studio asked for is decided by the agent's owner or an admin of the workspace, only while the agent, the
   people it would reach and the workspace's data are what they were when it was asked for
   (`docs/agent-studio/05-permissions-and-governance.md`).
+- A result of an agent of the Agent Studio that holds a figure the engine did not find in what the agent read is
+  not delivered to anybody but the agent's owner until a person who oversees the agent has read it, and whoever
+  reads it is told which figures those are. The plan's list of security tests for the Studio is gone through line
+  by line, with what is still open, in `docs/agent-studio/15-security-test-report.md`. It is a review by the
+  authors, not an audit.
 - Tools carry the role their API route needs. A viewer's assistant is not offered — and, if a model names them
   anyway, is refused — the tools that create or refresh workspace records without an approval: dashboards,
   generated workbooks and reports, editable copies of documents, month-end close preparation, accounting refreshes

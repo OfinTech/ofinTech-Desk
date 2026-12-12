@@ -1,17 +1,25 @@
 // Agent Studio: what its pages share. How an agent is described in plain words (the same on its own page, in an
 // earlier version and at the end of the builder), how its state and its problems are shown, and how the engine's
 // refusals are said in the reader's language.
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ApiError, get } from "../../lib/api";
 import { useApp, wsPath } from "../../lib/app";
 import { formatLocale } from "../../lib/format";
 import { lang, tr } from "../../lib/i18n";
 import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
-  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, listed, missedWords,
-  problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
-  type Ability, type AgentConfig, type AgentState, type CallSeen, type Problem, type Section,
+  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresWords, listed,
+  missedWords, problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
+  type Ability, type AgentConfig, type AgentState, type CallSeen, type Figures, type Problem, type Section,
 } from "../../lib/studio";
+
+/** What the Desk's check of a result's figures found, in one line. The Desk writes it, never a model: a figure it
+ *  did not find in what the agent read is named, and a result with no check kept beside it says so. */
+export function FiguresLine({ found, style }: { found: Figures | null | undefined; style?: CSSProperties }): ReactNode {
+  const said = figuresWords(found, tr);
+  if (!said) return null;
+  return <p className={said.warn ? "notice warn small" : "xs muted"} style={style}>{filled(said.text, { list: said.list })}</p>;
+}
 
 /** The abilities an agent may be given, titled in the reader's language, with what stands in this reader's way. */
 export function useCatalog(): { data: Ability[] | undefined; error: string | null; loading: boolean; reload: () => void } {

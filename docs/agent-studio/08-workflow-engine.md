@@ -44,6 +44,14 @@ Started by the timetable (`Workflows.tick`) or by the owner (`POST …/agents/{i
 
 - **It starts only from a version that is switched on.** `Studio.run_header` refuses a draft, a paused, an archived
   or a deleted agent, and compiles from the stored version, not from the row above.
+- **It starts only while what its abilities work on is there.** An ability that has nothing to work with at that
+  moment (the ledger was removed, a connection was taken away) is not offered to a model at all, so such a run
+  could only end in a model's account of why it did nothing. `run_header` refuses it instead
+  (`agent_missing_data`, with the abilities by name): a time of the timetable is passed over with the reason
+  `missing_data`, the owner is told once, and a run started by hand is refused with the same words. No model is
+  asked (`tests/test_agent_studio_security.py`: `test_when_the_data_is_gone_the_engine_says_so_and_no_model_is_asked`).
+  An ability an admin switched off, one a sealed workspace no longer allows and one its owner's role no longer
+  reaches do not stop a run from starting: they are taken off its list, as before.
 - **It keeps the version it started with.** A version switched on later is for the next run
   (`test_a_run_keeps_the_version_it_started_with`). A workflow's run, as before, reads the workflow's steps as they
   are now; only a run that has its own copy uses it. What does not outlast the change is an approval: one asked
@@ -147,6 +155,7 @@ stopping the conversation of the agent's step, or deleting it, stops the run the
 | `missed` | `skipped` | The Desk could not start it on time and the timetable says `skip` |
 | `owner_cannot_act` | `skipped`, `stopped` | The owner is disabled, removed or a viewer |
 | `cannot_start` | `skipped` | Something of the agent's own stood in the way; the row's `error` says what |
+| `missing_data` | `skipped` | An ability of the agent had nothing to work with: a dataset or a connection it reads is gone. The row's `error` names the abilities |
 | `superseded` | `skipped` | A try that waited, dropped because a newer run started |
 | `not_active` | `skipped`, `stopped` | The agent was paused, archived or switched off |
 | `deleted` | `skipped`, `stopped` | The agent was deleted |
@@ -190,6 +199,18 @@ for": who decides, what is written beside it, and what makes it void. For the ru
 - **Tried again?** No: a run in which an approval was given is never tried again, as before. A request for
   changes is a rejection and does not count as something done.
 
+**A reading the agent was not set to have.** An agent whose owner set it to deliver without a reading has two
+steps, `work` and `deliver`. When its `work` step ends, the engine asks what the check of the result's figures
+found (`engine/desk_engine/studio/figures.py`, called from `Workflows.on_agent_done`). If a figure of the result
+was found in nothing the agent read, or no check is kept with the result at all, and the next step would deliver
+it to anybody but the agent's owner, a `review` step is written into **that run's own copy of its steps**, between
+the two, and the reason is kept in the run's context (`held`: `figures_not_traced` or `figures_not_checked`). From
+there everything above applies as it stands: who decides, what is written beside the approval, void, sent back,
+undecided. The agent and its versions are not touched; the next run starts from two steps again. A run that
+already has a reading is not given a second, a result for its owner alone is delivered to its owner, and a test,
+which delivers nothing, is not affected (`tests/test_agent_studio_security.py`, class `Figures`). What its readers
+are told is in `06-financial-integrity.md`.
+
 What a run did is told afterwards from what the engine kept (`engine/desk_engine/studio/activity.py`): the run's
 row and log, the calls recorded in its conversation, its approvals and what was written on them. The model's own
 words between its calls are not read for it (`test_what_a_run_did_is_told_in_the_order_it_happened`).
@@ -216,13 +237,23 @@ and is written to the audit log as `tool.denied`.
 ## Who reads what a run produced
 
 Every member of the workspace sees that an agent ran: when, with which version, how each step went. What it
-produced is another matter, because it was read with its owner's rights. `GET agents/{id}/runs/{run}` gives the
-whole run to the agent's owner, to the workspace's admins, and to the people the owner had the result delivered
-to, once it has been delivered: everyone when the audience is everyone, editors and above when it is editors. So a
-result that still waits for somebody to read it, or that was rejected, has reached nobody else. Any other member
-gets the run with `result_hidden: true` and none of its words: no output, no error text, no log, no conversation
-(`test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`). The list of runs
-gives a run's error text to the owner and to admins only.
+produced is another matter, because it was read with its owner's rights. `GET agents/{id}/runs/{run}` answers in
+four ways:
+
+| Who asks | What they are given |
+|---|---|
+| The agent's owner | The whole run: its steps, its log, its context, where the conversation is |
+| An admin of the workspace who is not its owner | The same, without where the conversation is: the conversation is the owner's alone, and nobody is handed the address of something they cannot open |
+| Somebody the result was delivered to, once it has been delivered (everyone when the audience is everyone, editors and above when it is editors) | What any member sees, and the result as it was delivered. Not the log, which holds the start of every result the agent wrote, also of one a person sent back; not the steps' errors; not the conversation |
+| Any other member | That it ran and how each step went, with `result_hidden: true`: no output, no error text, no log, no conversation |
+
+So a result that still waits for somebody to read it, or that was rejected, has reached nobody but those who
+oversee the agent. Whoever is given the result is given what the check of its figures found beside it (`figures`).
+The list of runs gives a run's error text to the owner and to admins only.
+(`test_what_a_run_produced_is_read_by_its_owner_by_admins_and_by_those_it_was_delivered_to`;
+`tests/test_agent_studio_security.py`: `test_what_a_run_holds_is_in_no_response_log_hook_or_error_it_should_not_be_in`,
+`test_nothing_a_person_is_given_points_at_a_record_that_person_may_not_open`.) Until S9 the third reader was given
+the whole run and the second was given the conversation's id; nothing had been released.
 
 An agent's run is not served as a workflow's run: `GET workflow-runs/{id}` answers 404 for it, for everybody. This
 was found while writing S4 and corrected there; until then that route gave any member the whole run.

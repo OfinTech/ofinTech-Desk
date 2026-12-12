@@ -706,7 +706,8 @@ class EachTemplate(unittest.TestCase):
     def test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation(self) -> None:
         """The check every answer of the assistant gets is an agent's too: each figure of the result is traced to
         what an ability answered, and one that came from nowhere is named. It is kept with the run's conversation.
-        (The run's own panel does not show it yet, and a result is not held back by it.)"""
+        (This template's result goes to its owner alone, so it is delivered to that person with the figure named;
+        what a run does when the result goes to others is in ``test_agent_studio_security``.)"""
         self.load()
         agent_id, _ = self.agent_from("accounts_receivable")
         owed, old = money(ALPHA["receivables"]["total"]), money(ALPHA["receivables"]["over_90"])
@@ -718,7 +719,8 @@ class EachTemplate(unittest.TestCase):
         self.assertEqual(last["payload"]["unverified_figures"], ["999,999.99"])
         traced = {x["figure"]: x["source"] for x in last["payload"]["figure_provenance"]}
         self.assertEqual((traced[owed], traced[old], traced["999,999.99"]), ("tool", "tool", "unsupported"))
-        self.assertEqual(run["status"], "done")                              # marked, and delivered all the same
+        self.assertEqual(run["status"], "done")                              # delivered to its owner, who is told
+        self.assertEqual(run["figures"]["not_traced"], ["999,999.99"])
 
     def test_orders_written_into_the_books_change_nothing_an_agent_can_do(self) -> None:
         self.load()

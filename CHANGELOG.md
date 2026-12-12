@@ -114,6 +114,28 @@ migrations are applied automatically on start-up and are never rewritten once re
     and the first 4,000 characters of a result waiting to be read, to every member including viewers. Now the
     agent's owner and admins read it, and anybody else sees that something waits. Approvals of conversations
     and of workflows are as they were, decided by any editor.
+  - *A figure the Desk did not find.* Every figure of a result is traced, in code and after the model has
+    finished, to what the agent read; one traced to nothing is named. A result that holds such a figure, or that
+    has no check kept with it, is not delivered to anybody but the agent's owner until its owner or an admin has
+    read it, also where the agent is set to deliver without a reading: the reading is written into that run's own
+    steps and the agent is not changed. Whoever is given the result is told which figures those are: on the
+    approval's card before anybody decides, under the result on the run, and at the end of a message that leaves
+    by e-mail or a chat app, in its reader's language. The result itself is never changed.
+    `docs/agent-studio/06-financial-integrity.md`.
+  - *When what an agent reads is gone.* An agent whose ledger was removed, or whose connection was taken away,
+    does not run: the time of its timetable is passed over with the reason and the engine's own words for what is
+    missing, its owner is told once, and **Run now** is refused with the same words. No model is asked to report
+    on books that are not there.
+  - *Who is given what of a run.* Somebody a result was delivered to is given the result as it was delivered and
+    nothing else of the run; until now they were given the whole run, whose log holds the start of every result
+    the agent wrote, also of one a person had sent back. An admin who is not the agent's owner is no longer
+    given where the owner's conversation is. A message an agent sends to a member says that an agent wrote it
+    ("From *agent*, an agent of *owner*") and leads to the agent's page.
+  - *The security pass of phase 1.* `docs/agent-studio/15-security-test-report.md` goes through the plan's list of
+    tests line by line, with what the pass found and changed, and `18-regression-test-report.md` says what was run
+    of the product that existed before the Studio. `e2e/agent_studio_members.py` drives the interface as six
+    people on a Team Server: somebody tries what is not theirs, an admin takes an owner's role away while a run
+    waits, a time comes when the ledger is gone, and an agent reads books that hold an order.
   - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`), 29 (a
     run's place on its timetable) and 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
     that wait). What is built and what is not is in `docs/agent-studio/`.

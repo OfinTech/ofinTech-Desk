@@ -2566,5 +2566,12 @@ const d: Record<string, string> = {
   "{title}: not done.": "{title}: no se hizo.",
   "{title}: not one of its abilities, so nothing ran.": "{title}: no es una de sus capacidades, así que no se ejecutó nada.",
   "It asked for its result to be read before delivery.": "Pidió que se leyera su resultado antes de entregarlo.",
+  "This agent delivers without a reading. This result waits for one because it holds figures that were not found in what the agent read.": "Este agente entrega sin lectura previa. Este resultado espera una porque contiene cifras que no se encontraron en lo que leyó el agente.",
+  "This agent delivers without a reading. This result waits for one because its figures could not be checked against what the agent read.": "Este agente entrega sin lectura previa. Este resultado espera una porque sus cifras no se pudieron comprobar con lo que leyó el agente.",
+  "The figures of this result could not be checked against what the agent read.": "Las cifras de este resultado no se pudieron comprobar con lo que leyó el agente.",
+  "The figures of its result could not be checked, so it waited to be read before delivery.": "Las cifras de su resultado no se pudieron comprobar, así que esperó a ser leído antes de entregarse.",
+  "Its result held figures that were not found in what it read, so it waited to be read before delivery.": "Su resultado contenía cifras que no se encontraron en lo que leyó, así que esperó a ser leído antes de entregarse.",
+  "This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.": "Este agente no puede ejecutarse ahora: falta algo de lo que lee o a lo que se conecta. Lo que falta aparece en esta página.",
+  "Something it reads or connects to was missing when its time came, so it did not run. What is missing now is listed on the agent's page.": "Faltaba algo de lo que lee o a lo que se conecta cuando llegó su hora, así que no se ejecutó. Lo que falta ahora aparece en la página del agente.",
 };
 export default d;
