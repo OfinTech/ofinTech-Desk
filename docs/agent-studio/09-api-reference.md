@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step E1. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step E2. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -48,7 +48,9 @@ translates from.
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
 | `GET agent-saved` | editor | | | What members saved in this workspace that a draft can be made from (below). Nothing is written |
 | `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
-| `POST agent-files` | editor | | `{"file": {...}}` | An agent's file as a draft for the caller, with the questions it leaves open. No agent is made and nothing is switched on; that a file was read is written to the audit log with its fingerprint |
+| `GET agent-catalog` | viewer | | | Everything a person can start from, as it was shipped with this Desk: the five built-in templates and the files of the bundled catalog, each with its category, who published it, its version and what it names (below, "The catalog"). Nothing is fetched and nothing is written |
+| `GET agent-catalog/{id}` | editor | | | One entry as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
+| `POST agent-files` | editor | | `{"file": {...}, "lang": "ar"}` | An agent's file as a draft for the caller, with the questions it leaves open. No agent is made and nothing is switched on; that a file was read is written to the audit log with its fingerprint |
 | `POST agent-policy-rules` | editor | the document is one of the workspace and has been read | `{"document": "doc_…", "lang": "ar", "against": ["…"]}` | The rules the document states, as proposals (below). Nothing is saved and no agent is changed |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
@@ -331,8 +333,10 @@ clock its timetable named) and `delivery` (who is told the result, where, and wh
 What a file holds and never holds is in `07-agent-configuration-schema.md`, "An agent as a file". A team has no
 file (`422`, `agent_file_team`).
 
-`POST agent-files` takes `{"file": …}`, the one JSON document of a file, and nothing else. It answers with a draft
-in the shape of a proposed draft, with `"source": "file"`, an empty `ignored` and no `why_rules`. The draft's
+`POST agent-files` takes `{"file": …}`, the one JSON document of a file, and optionally `"lang"`. It answers with a
+draft in the shape of a proposed draft, with `"source": "file"`, an empty `ignored` and no `why_rules`; `about` is
+what the file says of itself (or `null`), as its own word, and `language` is the language the draft's words were
+taken in: the caller's where the file has a translation, and the file's own otherwise. The draft's
 abilities are those of the file that only read the workspace's own data or calculate and that the caller can use
 here; the result goes to the caller alone. Three questions are its own: `file_abilities_unknown` (`count` names
 this Desk has no ability for, the first twenty of them in `names`), `file_knowledge_not_here` (skills that are not
@@ -340,6 +344,40 @@ switched on in this workspace) and `file_hidden_removed` (`count` characters nob
 file's words). A file is refused as a whole, with nothing read from it and nothing written down, when it is not a
 file of this format, was written in a newer form, is too large, holds a field a file never holds, holds a team's
 plan, or holds words or names a configuration would refuse (below, "Errors").
+
+## The catalog
+
+```json
+{
+  "categories": ["accounting", "accounts_payable", "accounts_receivable", "treasury", "reconciliation",
+                 "financial_planning", "financial_reporting", "expense_management", "month_end_closing",
+                 "industry_specific"],
+  "entries": [
+    {"id": "bank-reconciliation-watch", "source": "file", "category": "reconciliation", "publisher": "OfinTech",
+     "version": "1.0.0", "languages": ["en", "ar", "es", "fr"], "language": "en", "signature": "none",
+     "name": "Bank reconciliation watch", "description": "Compares the bank statement with the ledger each week…",
+     "responsibilities": ["…"], "instructions": "…",
+     "abilities": [{"id": "bank_reconciliation", "title": "Compare a bank statement with the ledger", "kind": "read"}],
+     "asks_first": [], "unknown": [], "knowledge": ["bank-reconciliation"],
+     "schedule": {"type": "schedule", "cron": "0 8 * * 1", "timezone": null, "missed": "run"}}
+  ]
+}
+```
+
+`GET agent-catalog?lang=…` answers with the ten categories and every entry, the five built-in templates first
+(`"source": "built_in"`) and then the files of the bundled folder by name (`"source": "file"`). An entry's words
+are in the caller's language where the entry has it (`language` says which it is, `languages` which it has).
+`abilities` are the abilities it names that this Desk has, each with its title and what kind of thing it does
+(`calculate`, `read`, `read_outside`, `create` or `write`); `asks_first` are the ones a built-in template offers
+as a question; `unknown` are names it holds that this Desk has no ability for. `publisher` and `version` are the
+entry's own word; for a built-in template they are the Desk's. `signature` is `"none"` for every entry: nothing
+is signed, and no entry says that it is. The catalog is read from the Desk's own files: no route fetches one from
+anywhere, and a file of the folder that the Desk cannot read is not listed.
+
+`GET agent-catalog/{id}?lang=…` answers with the entry as a draft in the shape of a proposed draft, and
+`"catalog": {"id", "source", "publisher", "version"}`. A built-in template is the draft `agent-templates/{id}`
+gives. A file is opened as `POST agent-files` opens any file: what arrives ticked is decided for the caller, and
+the answer carries `about` and `language`. An id that is not in the catalog is `404`.
 
 ## A policy read for rules
 

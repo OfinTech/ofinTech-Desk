@@ -21,6 +21,7 @@ cmd = [
     "--add-data", f"{root.parent / 'examples' / 'demo-company' / 'HarborLine-demo' / 'ofintech-desk'}{sep}desk_engine/demo_company",
     # The synthetic books an agent is tried on (desk_engine/studio/sample.py reads them from beside itself).
     "--add-data", f"{root / 'desk_engine' / 'studio' / 'sample_data'}{sep}desk_engine/studio/sample_data",
+    "--add-data", f"{root / 'desk_engine' / 'studio' / 'catalog'}{sep}desk_engine/studio/catalog",
     "--collect-submodules", "desk_engine",
     "--collect-submodules", "uvicorn",
     # not --collect-all mcp: that imports every submodule, and mcp.cli turns its missing optional extra

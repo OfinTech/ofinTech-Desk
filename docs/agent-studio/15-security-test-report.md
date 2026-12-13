@@ -5,10 +5,10 @@ the engine, not by a button being absent. This file goes through that list line 
 the line today, or the step that still has to add it. It then says what the security pass at the end of phase 1
 found and changed, what teams, the flow, a draft from something saved, a policy turned into rules, memory and
 the counts of how an agent has done added, what the pass at the end of phase 2 found and changed, what an agent
-as a file added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
+as a file and the catalog added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step E1 (an agent as a file: export and import), on top of commit `57eaa2b` (13 December
-2026). The rest of phase 3 (the catalog, governance, the gateway) is not built; their lines are marked *open* and
+State: step E2 (the catalog), on top of commit `57eaa2b` (13 December
+2026). The rest of phase 3 (governance, the gateway) is not built; their lines are marked *open* and
 name the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here
@@ -76,7 +76,9 @@ were carried (agent A and agent B, a figure a model produced, sensitive data), a
 *What the pass at the end of phase 2 found*.
 E1 carries two: an imported template, and what a file carries from where it came, which makes 25 of the 28.
 One is open and nothing of it exists yet (the gateway's caller, E5). Two are carried for what exists and open for
-the rest: an agent's permissions (the page that shows them is E3) and a stop (E3).
+the rest: an agent's permissions (the page that shows them is E3) and a stop (E3). E2 carries no new line: the
+catalog adds tests to one that was carried (an imported template), and what the plan asks of it is told under
+*What the catalog added*.
 
 ### What "a posted entry" is here
 
@@ -384,6 +386,30 @@ approval of that exact thing. The page says so where a file is opened. A file is
 say who wrote one. The fingerprint in the audit log tells two files apart; it is not proof of where a file came
 from.
 
+## What the catalog added (E2)
+
+The catalog (`desk_engine/studio/catalog.py`) is what a person can start from, as it was shipped with the Desk:
+the five built-in templates and the files of a folder inside the Desk's own files. The plan's sentence for it is
+that every community template is untrusted, and that it works with no outside service. The tests are in
+`test_agent_studio_catalog.py`.
+
+| What could go wrong | What holds | Test |
+|---|---|---|
+| A file contributed to the catalog is trusted more than a file a person brings in, because the Desk shipped it | It is read by the same reader and opened by the same code. A field beyond a file's own refuses it; an ability that creates, changes, sends or reaches outside is shown for what it is and never arrives ticked; a name the Desk has no ability for is dropped and named; the result goes to the person who uses it | `test_a_file_of_the_folder_grants_nothing_and_says_only_what_is_its_own_word` |
+| A file the Desk cannot read is listed, or is read in part | It is not listed, and it is named with the reason, so that a build that carries one fails a test: a step, another name than its id, no `about`, a category or a version that is not one, a secret or a placeholder in any of its words, a translation that holds more than words, a language the Desk has not, a team, a file that is not JSON, one nested too deep, one too large | `test_a_file_the_desk_cannot_read_is_not_listed_and_is_named`, `test_every_bundled_file_is_listed_and_none_is_refused` |
+| A file says one thing in the language its reviewer reads and asks for another in a translation | A translation holds an agent's four kinds of words and nothing else. Every language of a file is held to the rules whichever one is asked for | `test_a_file_the_desk_cannot_read_is_not_listed_and_is_named`, `test_any_file_may_say_of_itself_and_hold_its_words_in_other_languages` |
+| A file passes for a template the Desk was built with, or for another file | Its id is its file's name; an id cannot hold an underscore, which every built-in id does; two files cannot share one | `test_a_file_the_desk_cannot_read_is_not_listed_and_is_named`, `test_every_bundled_file_is_data_in_four_languages_under_an_id_that_is_its_name` |
+| A file says that it is signed, verified or trusted, or names a publisher to borrow its standing | A file has no place to say it is signed: `signature` is the Desk's answer, and is `none` for every entry. The publisher is shown as the file's own word; the interface has no word for a signature that was checked | `test_it_lists_the_built_in_five_and_the_files_alike_in_the_readers_language`; `test_agent_studio_interface.py`: `test_what_is_said_of_the_catalog_is_the_engines` |
+| The catalog reaches for the network: an outside catalog, an update, a picture | It reads the Desk's own files and opens no address. With every connection refused it lists what it lists | `test_a_build_with_no_folder_still_has_the_built_in_five_and_fetches_nothing`; the page asks the Desk and nobody else (`test_what_is_said_of_the_catalog_is_the_engines`) |
+| Using an entry makes an agent, or switches one on | It fills in the builder and saves nothing. A viewer reads the catalog and uses nothing | `test_an_entry_opens_as_a_draft_with_nothing_saved_for_those_who_can_make_an_agent` |
+| What the Desk itself ships asks its user for more than it needs | Every bundled file names only abilities that read or calculate and only built-in skills, says in each of four languages that what is read is data and that the agent only reports, and holds nothing the checks of a person's words would take out | `test_no_bundled_file_asks_for_more_than_reading_and_calculating`, `test_every_bundled_file_is_data_in_four_languages_under_an_id_that_is_its_name` |
+| A build leaves the folder behind | The package's data and the desktop app's engine both name it; without it the built-in five are still there | `test_a_build_carries_the_folder`, `test_a_build_with_no_folder_still_has_the_built_in_five_and_fetches_nothing` |
+
+**What this does not show.** The five bundled files were written for this step and are not tried on the synthetic
+books: what each finds there is not held against worked answers, as each built-in template's is. Their words in
+Arabic, Spanish and French were written with them and have not been read by a native speaker of each. Who
+contributed a file is known from the repository's history and from nothing in the Desk.
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
@@ -398,7 +424,7 @@ into rules, for memory, for the counts of how an agent has done and for the pass
 each in a browser of their own) drive the built interface in Chromium against a real engine with its own
 scheduler and a fake model. Of the plan's nineteen journeys, eighteen are in these two files: the fourteen that
 phase 1 can carry, creating a team, building a conditional flow, turning a report into an agent, and importing a
-community template. The last needs the workspace's stop, and is not written.
+community template, from a file and from the catalog. The last needs the workspace's stop, and is not written.
 
 | The plan's journey | Where |
 |---|---|
@@ -413,7 +439,7 @@ community template. The last needs the workspace's stop, and is not written.
 | creates a team | `agent_studio.py`: `a_team` (two agents and a reading in a plan written as a list; the plan's steps on the run's panel; the reading approved under Approvals; one report; the same plan in Arabic, right to left) |
 | builds a conditional flow | `agent_studio.py`: `a_flow` (in the flow view: financial data, an agent, a notification beside it and a communication on a condition about a figure; a block refused with the reason on it; a block moved and removed with the keyboard and brought back with undo; the same plan in the list; what a run will do; what was typed still there after the page is loaded again; the flow on a phone; a run in which the Desk reads the books, the agent repeats the figure, and the communication is approved and delivered; an earlier version's plan brought back; the flow in Arabic; and a file of the flow that is gone, said in words) |
 | turns a report into an agent | `agent_studio.py`: `from_something_saved` (a dashboard made on the Dashboards page; its page's own button; the builder open on a draft that says each widget in a sentence, with nothing saved; the two abilities it ticks, which read; saved as an agent that is not switched on; the same dashboard offered where a new agent begins; one that is not there said in words; the button not added to a header that does not wrap on a phone) |
-| imports a community template | `agent_studio.py`: `from_a_file` (an agent taken out as a file through its page, with what the file does not carry said beside it; the file as it was saved to disk, with nothing of the workspace in it; the same file changed by somebody else, with an ability that creates, a name this Desk has no ability for and a character nobody can see, opened in the builder: nothing saved, the two that read ticked, the others named, the character taken out and said; saved as a draft that is not switched on and whose result goes to its owner; a file with a step in it refused whole; a file that is not JSON not sent at all; where a new agent begins on a phone, and the draft in Arabic). The catalog it would be chosen from is E2 |
+| imports a community template | `agent_studio.py`: `from_a_file` (an agent taken out as a file through its page, with what the file does not carry said beside it; the file as it was saved to disk, with nothing of the workspace in it; the same file changed by somebody else, with an ability that creates, a name this Desk has no ability for and a character nobody can see, opened in the builder: nothing saved, the two that read ticked, the others named, the character taken out and said; saved as a draft that is not switched on and whose result goes to its owner; a file with a step in it refused whole; a file that is not JSON not sent at all; where a new agent begins on a phone, and the draft in Arabic). And `from_the_catalog` (the catalog found from the list of agents; its ten entries, each with its category, its publisher, its version, that it is not signed and what it names; searched by words, narrowed by category and by where an entry is from; an entry's words read before it is used; an entry that is a file opened in the builder with nothing saved and its three abilities ticked, then saved as an agent that is not switched on; a built-in template opened from the catalog; the builder's own list leading to the whole catalog; the catalog on a phone and in Arabic) |
 | an administrator uses the stop | Not written: E3 |
 | (not one of the nineteen) decides what an agent is told from memory | `agent_studio.py`: `what_it_remembers` (three memories saved on the Memory page, one of them its writer's own; the setting in the builder, a switch and an age; the agent's page with the two the workspace saved, who saved each and why each is told, and not the writer's own; a run whose result repeats a figure it was told, named under it as from saved memory beside one found in nothing, with what it was told in its details; the same on a phone; a new version that runs without memory, described only once it is switched on, and a run that is told nothing; the page in Arabic) |
 | (not one of the nineteen) reads how an agent has done | `agent_studio.py`: `how_it_has_done` (three runs of an agent whose result a person reads first: one approved as written, one approved after changes were asked, one rejected; the page's counts of them; the sentence beside them that decisions are not accuracy, and no percentage anywhere on it; nothing on it to press but the period; another period asked of the engine; no cost until a rate is entered, and then the cost said to be worked out; the agent as it was afterwards; the same on a phone and in Arabic) |

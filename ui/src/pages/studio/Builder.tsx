@@ -18,7 +18,7 @@ import {
   POLICY_AGAINST, POLICY_LEFT_OUT, approvedRule, policyCheckWords, policyConflictWords, policyLeftOutWords,
   policyReadWords, policySourceWords, policyUnclearWords, rulesChars, type PolicyProposal, type PolicyReading,
   MEMORY_AGES, memoryAgeWords, memoryUse,
-  AGENT_FILE, parseAgentFile,
+  AGENT_FILE, parseAgentFile, catalogFromAddress,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
 import { Facts, PolicyPlace, Problems, said, translated, useAgents, useCatalog } from "./parts";
@@ -149,6 +149,9 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   const savedThings = useLoad<SavedThing[]>(() => (id || team ? Promise.resolve([]) : get<SavedThing[]>(wsPath(ws, "/agent-saved"))), [ws.id, id, team]);
   // a page that shows one of them sends its reader here with it in the address: `#/agents/new?from=dashboard:…`
   const [asked] = useState(() => (id || team ? null : savedFromAddress(query().get("from"))));
+  // the catalog sends its reader here with an entry in the address: `#/agents/new?catalog=…`
+  const [wanted] = useState(() => (id || team ? null : catalogFromAddress(query().get("catalog"))));
+  const openEntry = useRef<(entry: string) => void>(() => undefined);
   const openSaved = useRef<(thing: { kind: SavedKind; id: string }) => void>(() => undefined);
   const openedAsked = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -208,12 +211,14 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   useEffect(() => {
     // Opened once, when it is decided what the form opens on, and only into an empty form: what a person had typed
     // and not saved is not replaced by a draft they asked for on another page.
-    if (!asked || openedAsked.current || !settled) return;
+    if ((!asked && !wanted) || openedAsked.current || !settled) return;
     openedAsked.current = true;
     window.history.replaceState(null, "", "#/agents/new"); // loading the page again does not ask for it a second time
-    if (!dirty) openSaved.current(asked);
+    if (dirty) return;
+    if (asked) openSaved.current(asked);
+    else if (wanted) openEntry.current(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked, settled]);
+  }, [asked, wanted, settled]);
 
   if (!can(ws, "editor")) return <div className="page"><div className="panel"><Empty title={tr("Editors create and change agents")}>
     {tr("You can read every agent of this workspace in Agent Studio.")}</Empty></div></div>;
@@ -302,6 +307,19 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   }
   openSaved.current = (thing) => { void fromSaved(thing); };
 
+  /** An entry of the catalog as a draft. Like a template, it fills in the form and saves nothing; a file of the
+   *  catalog is opened as any file is, with what arrives ticked decided by the Desk. */
+  async function fromCatalog(entry: string) {
+    const out = await run(() => translated(get<Proposal>(wsPath(ws, `/agent-catalog/${entry}?lang=${lang()}`))));
+    if (!out) return;
+    const filled = readConfig(out.config);
+    set({ ...filled, responsibilities: filled.responsibilities.length ? filled.responsibilities : [""] });
+    setChosen(filled.name);
+    setProposal(out);
+    setStep(0);
+  }
+  openEntry.current = (entry) => { void fromCatalog(entry); };
+
   async function save(switchOn: boolean) {
     const config = toSave(draft as AgentConfig);
     const path = wsPath(ws, "/agents");
@@ -383,7 +401,8 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
       {!agent && !isTeam && !proposal && !dirty && Boolean(templates.data?.length) && (
         <section className="panel panel-pad stack studio-sentence" aria-labelledby="templates-heading">
           <h2 className="h3" id="templates-heading">{tr("Start from a template")}</h2>
-          <p className="small muted" style={{ margin: 0 }}>{tr("Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.")}</p>
+          <p className="small muted" style={{ margin: 0 }}>{tr("Each of these reads and reports; none of them sends or changes anything. Choosing one fills in the five steps. Nothing is saved, and you can change every word.")}{" "}
+            <a href="#/agents/catalog">{tr("See the whole catalog")}</a></p>
           <ul className="studio-templates">
             {(templates.data || []).map((t) => (
               <li key={t.id}>
@@ -416,7 +435,10 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
       {proposal && (
         <section className="notice studio-proposal" aria-labelledby="proposal-heading">
           <div className="spread">
-            <strong id="proposal-heading">{proposal.source === "template"
+            <strong id="proposal-heading">{proposal.catalog
+              ? tr("From the catalog: “{name}”, by {publisher}, version {version}. Nothing is saved yet.",
+                { name: chosen, publisher: proposal.catalog.publisher, version: proposal.catalog.version })
+              : proposal.source === "template"
               ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen })
               : proposal.source === "file" ? tr("From the file “{name}”. Nothing is saved yet.", { name: chosen })
               : proposal.source === "saved" && proposal.from ? tr("{thing}, as a draft of an agent. Nothing is saved yet.", { thing: savedThingWords(proposal.from, tr) })

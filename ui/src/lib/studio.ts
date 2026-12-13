@@ -652,7 +652,11 @@ export function refusalWords(code: string, tr: Tr): string | null {
 // (desk_engine/studio/propose.py, templates.py, saved.py)
 export type Question = { code: string; step: number; names?: string[]; count?: number };
 export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
-  why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string } };
+  why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string };
+  // a draft from a file: what the file says of itself, as its own word, and the language its words were taken in
+  about?: { id: string; version: string; category: string; publisher: string; language: string } | null; language?: string;
+  // a draft opened from the catalog: which entry, and where that entry is from
+  catalog?: { id: string; source: CatalogSource; publisher: string; version: string } };
 
 /** The kinds of thing a member saved that a draft can be made from (saved.py), in the order they are offered. */
 export const SAVED_KINDS = ["dashboard", "workflow", "cost_centre", "forecast", "kpis", "close"] as const;
@@ -756,6 +760,79 @@ export function parseAgentFile(text: string): { document: unknown } | null {
   } catch {
     return null;
   }
+}
+
+// ---- the catalog (desk_engine/studio/catalog.py) ----------------------------------------------------------------
+/** What the catalog sorts its entries by (portable.py CATEGORIES); engine/tests keeps these the same. */
+export const CATALOG_CATEGORIES = ["accounting", "accounts_payable", "accounts_receivable", "treasury", "reconciliation",
+  "financial_planning", "financial_reporting", "expense_management", "month_end_closing", "industry_specific"] as const;
+export type CatalogCategory = (typeof CATALOG_CATEGORIES)[number];
+/** Where an entry is from: one of the templates the Desk was built with, or a file of the bundled folder. */
+export const CATALOG_SOURCES = ["built_in", "file"] as const;
+export type CatalogSource = (typeof CATALOG_SOURCES)[number];
+/** One thing a person can start from. Its words are in `language`, which is the reader's where the entry has it.
+ *  `unknown` are names it holds that this Desk has no ability for; `signature` is "none" for every entry. */
+export type CatalogEntry = { id: string; source: CatalogSource; category: CatalogCategory; publisher: string; version: string;
+  languages: string[]; language: string; signature: string; name: string; description: string; responsibilities: string[];
+  instructions: string; abilities: { id: string; title: string; kind: AbilityKind }[];
+  asks_first: { id: string; title: string; kind: AbilityKind }[]; unknown: string[]; knowledge: string[]; schedule: Schedule };
+export type Catalog = { categories: string[]; entries: CatalogEntry[] };
+
+/** A category of the catalog, in the reader's words. */
+export function categoryWords(category: string, tr: Tr): string {
+  switch (category) {
+    case "accounting": return tr("Accounting");
+    case "accounts_payable": return tr("Accounts payable");
+    case "accounts_receivable": return tr("Accounts receivable");
+    case "treasury": return tr("Treasury");
+    case "reconciliation": return tr("Reconciliation");
+    case "financial_planning": return tr("Financial planning");
+    case "financial_reporting": return tr("Financial reporting");
+    case "expense_management": return tr("Expense management");
+    case "month_end_closing": return tr("Month-end closing");
+    case "industry_specific": return tr("Industry-specific");
+    default: return category;
+  }
+}
+
+/** Where an entry is from, said so that nobody takes a file's own word for more than it is. */
+export function catalogSourceWords(source: string, tr: Tr): string {
+  return source === "built_in" ? tr("Written with the Desk, and tried on its sample books.")
+    : tr("A file of the catalog folder, shipped with this Desk. Who it says published it is the file's own word.");
+}
+
+/** What the Desk can say of who wrote an entry: nothing is signed, so nothing is said to be verified. */
+export function signatureWords(signature: string, tr: Tr): string {
+  return signature === "none" ? tr("Not signed") : signature;
+}
+
+/** The languages an entry's words are written in, by their own names. */
+export const LANGUAGE_NAMES: Record<string, string> = { en: "English", ar: "العربية", es: "Español", fr: "Français" };
+
+export type CatalogFilter = { text: string; category: string; source: string };
+/** The entries that fit what a person typed and chose: every word typed is in its name, what it is for, what it does,
+ *  its category's name or its publisher; and it is of the category and from the source chosen, where one is. */
+export function catalogShown(entries: CatalogEntry[], filter: CatalogFilter, tr: Tr): CatalogEntry[] {
+  const typed = filter.text.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return entries.filter((e) => {
+    if (filter.category && e.category !== filter.category) return false;
+    if (filter.source && e.source !== filter.source) return false;
+    const hay = [e.name, e.description, ...e.responsibilities, categoryWords(e.category, tr), e.publisher,
+      ...e.abilities.map((a) => a.title)].join(" ").toLocaleLowerCase();
+    return typed.every((w) => hay.includes(w));
+  });
+}
+
+/** How many entries each category holds, for the list a person chooses a category from. */
+export function catalogCounts(entries: CatalogEntry[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const e of entries) counts[e.category] = (counts[e.category] || 0) + 1;
+  return counts;
+}
+
+/** An entry asked for in the address of the new-agent page (`#/agents/new?catalog=…`): an id as the catalog writes one. */
+export function catalogFromAddress(value: string | null): string | null {
+  return value && /^[a-z0-9][a-z0-9_-]{1,63}$/.test(value) ? value : null;
 }
 
 // ---- a policy read for rules (desk_engine/studio/policy.py) -----------------------------------------------------

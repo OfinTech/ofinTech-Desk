@@ -16,8 +16,8 @@ from types import SimpleNamespace
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, memory, performance, policy, portable, propose, review, saved,
-                                schedule, service, sources, teams, templates, trial, working)
+from desk_engine.studio import (abilities, activity, catalog, config, figures, memory, performance, policy, portable, propose, review,
+                                saved, schedule, service, sources, teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
 
@@ -381,6 +381,37 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertIn("a.can.export &&", page)
         self.assertIn('"export"', self.block("export type Action = ", ";"))
         self.assertIn('"file"', self.block("export type Proposal = {", "\n"))
+
+    def test_what_is_said_of_the_catalog_is_the_engines(self) -> None:
+        # the ten categories, in the engine's order, each with a name in the reader's words
+        listed = re.findall(r'"([a-z_]+)"', self.block("export const CATALOG_CATEGORIES = [", "]"))
+        self.assertEqual(tuple(listed), portable.CATEGORIES)
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function categoryWords(", "\n}\n"))), set(listed))
+        self.assertEqual(set(portable.About.model_fields["category"].annotation.__args__), set(portable.CATEGORIES))
+        self.assertEqual(set(catalog.BUILT_IN_CATEGORY), set(templates.IDS))
+        self.assertLessEqual(set(catalog.BUILT_IN_CATEGORY.values()), set(portable.CATEGORIES))
+        # where an entry is from, and what an entry holds
+        sources = re.findall(r'"([a-z_]+)"', self.block("export const CATALOG_SOURCES = [", "]"))
+        self.assertEqual(sources, [catalog.BUILT_IN, catalog.FILE])
+        given = set(re.findall(r'"([a-z_]+)": ', inspect.getsource(catalog._from_file).split("return {", 1)[1]))      # noqa: SLF001
+        self.assertEqual(given, set(re.findall(r'"([a-z_]+)": ', inspect.getsource(catalog._built_in).split("return {", 1)[1])))  # noqa: SLF001
+        self.assertEqual(_typed(self.block("export type CatalogEntry = {", "export type Catalog = "), stop=True), given)
+        # nothing is signed, and the interface says so of every entry: it has no word for a signature that was checked
+        self.assertEqual(catalog.UNSIGNED, "none")
+        said = self.block("export function signatureWords(", "\n}\n")
+        self.assertIn('signature === "none" ? tr("Not signed")', said)
+        self.assertNotRegex(self.ts, r'tr\("[^"]*\b[Vv]erified\b')
+        self.assertNotIn('"signature": "verified"', inspect.getsource(catalog))
+        # the page asks the Desk and nobody else, and using an entry is the builder's draft
+        page = (PAGES / "Catalog.tsx").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"\b(?:get|post|put|del)<[^>]*>\((.*?)\), \[", page), ["wsPath(ws, `/agent-catalog?lang=${lang()}`)"])
+        self.assertEqual(len(re.findall(r"\b(?:get|post|put|del|upload|download)[<(]", page)), 1)
+        self.assertNotRegex(page, r"https?://|fetch\(")
+        self.assertIn("go(`agents/new?catalog=${e.id}`)", page)
+        self.assertIn("{editor && <button", page)
+        builder = (PAGES / "Builder.tsx").read_text(encoding="utf-8")
+        self.assertIn("get<Proposal>(wsPath(ws, `/agent-catalog/${entry}?lang=${lang()}`))", builder)
+        self.assertIn("catalogFromAddress(query().get(\"catalog\"))", builder)
 
     def test_what_a_reading_of_a_policy_says_in_codes_has_words(self) -> None:
         def listed(name: str) -> list[str]:

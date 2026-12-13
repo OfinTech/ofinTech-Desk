@@ -909,6 +909,18 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-templates ul { margin: 2px 0 0; padding-inline-start: 16px; list-style: disc; }
 .studio-templates > li > .btn { align-self: flex-start; margin-top: auto; }
 /* what was saved in the workspace that a new agent can start from: a short list under each kind */
+/* the catalog: what to start from, as it was shipped; a card for each entry, its words opened in place */
+.studio-catalog-filters { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(150px, 1fr)); gap: var(--s3);
+  margin-bottom: var(--s3); align-items: end; }
+.studio-catalog { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--s3); align-items: start; }
+.studio-catalog > li { min-width: 0; }
+.studio-catalog-abilities { margin: 2px 0 0; padding-inline-start: 16px; list-style: disc; }
+.studio-catalog-abilities li { overflow-wrap: anywhere; }
+.studio-catalog-words { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: var(--t-sm); }
+.studio-catalog-words h3 { font-size: var(--t-sm); font-weight: 600; margin: 8px 0 2px; }
+.studio-catalog-words ul { margin: 0; padding-inline-start: 18px; }
+@media (max-width: 720px) { .studio-catalog-filters { grid-template-columns: 1fr; } .studio-catalog { grid-template-columns: 1fr; } }
 .studio-saved { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: var(--s3); }
 .studio-saved > li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

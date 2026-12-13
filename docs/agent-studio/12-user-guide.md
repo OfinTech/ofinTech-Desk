@@ -1,7 +1,8 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step E1: an agent made from a sentence, from a
-template, from something already saved in the workspace, from a file somebody took out of a Desk, or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
+**What this file is.** How to use Agent Studio as it stands after step E2: an agent made from a sentence, from a
+template or another entry of the catalog, from something already saved in the workspace, from a file somebody took
+out of a Desk, or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
 after; rules approved one by one from a policy document; what an agent is told from the workspace's memory; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
@@ -95,6 +96,40 @@ Two things worth knowing before you rely on one:
 The five were tried on invented books written for the purpose, against answers worked out separately from the
 Desk: `06-financial-integrity.md` has the figures and the tests. Those books cannot be loaded from the interface
 yet.
+
+## The catalog
+
+**Catalog**, on the Agent Studio page, lists everything this Desk was shipped with that an agent can be started
+from: the five templates above, and five more that are kept as files. Every member can read it.
+
+| Entry | Category | What it reports | When it runs, unless you change it |
+|---|---|---|---|
+| **Bank reconciliation watch** | Reconciliation | How many statement lines match the ledger, the statement lines with no entry, and the ledger entries that are not on the statement | Every Monday at 08:00 |
+| **Monthly statements digest** | Financial reporting | The month's revenue and profit against the month before, the three lines that changed most, and what explains the profit | On day 3 of every month at 08:00 |
+| **Forecast against actuals** | Financial planning | The latest complete month against the forecast, the five lines furthest from it, and the assumptions the month puts in doubt | On day 5 of every month at 08:00 |
+| **Ledger hygiene check** | Accounting | Postings that break the usual pattern, what is unusual about each, and the accounts with the most of them | Every Monday at 08:00 |
+| **Project cost watch** | Industry-specific | For a firm that keeps each project or contract as a cost centre: each one's cost against its budget, and those about to run over | Every Monday at 08:00 |
+
+The five templates above are under accounts receivable, accounts payable, treasury, expense management and
+month-end closing, so each of the catalog's ten categories has one entry.
+
+- **Finding one.** Type in **Search the catalog**: an entry is shown when every word you typed is somewhere in its
+  name, what it is for, what it does, its category, its publisher or the names of the abilities it lists. Choose a
+  **Category**, or **Where it is from**. The page says how many of the entries are shown.
+- **Reading one before you use it.** Each card says what the entry is for, who it says published it and in which
+  version, the languages it is written in, when it runs, and every ability it names with what that ability does
+  (reads, calculates, creates, changes or sends). **Read its words** opens its responsibilities and its rules.
+- **Using one.** **Use** opens the builder with the five steps filled in, in your language where the entry has
+  it. Nothing is saved and nothing is switched on. An editor can use an entry; a viewer can read the catalog.
+- **What an entry may do is decided when you use it, here.** Only what reads this workspace's own data or
+  calculates arrives ticked. Everything shipped with the Desk asks for nothing else.
+- **Where an entry is from.** *Written with the Desk* means one of the five templates, each tried on the Desk's
+  sample books. *A file of the catalog folder* means a file that was added to the Desk's own files; who it says
+  published it is the file's own word.
+- **Not signed.** Every entry says so. The Desk has no way to check who wrote an entry and does not pretend to.
+- **Nothing is fetched.** The catalog is part of the Desk you installed. It works with no network, it is the same
+  for every workspace of this Desk, and it changes when the Desk is updated. There is no catalog on the internet
+  that the Desk reads, and no setting that adds one.
 
 ## Starting from something saved here
 
@@ -703,8 +738,10 @@ ask the assistant yourself, is what it was.
 
 ## Limits today
 
-- An agent is made from a sentence, from one of five templates, from something saved in the workspace, from a
-  file, or by hand. A file carries one agent: a team has none, and a file does not carry who is told, a rule from
+- An agent is made from a sentence, from one of the catalog's ten entries (five of them the templates), from
+  something saved in the workspace, from a file, or by hand. The catalog is what was shipped with the Desk: a
+  workspace cannot add to it, nothing in it is signed, and the five entries kept as files have not been tried on
+  the sample books as the five templates have. A file carries one agent: a team has none, and a file does not carry who is told, a rule from
   a policy, a skill your workspace wrote or a clock. A file is not signed, and the Desk does not say who wrote it. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
   close and a workflow that asks one question on a timetable; a saved file, a saved search or a conversation
   cannot. On a phone the **Turn into an agent** button is not on a dashboard's or a cost centre's page; the list

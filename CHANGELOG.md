@@ -265,6 +265,23 @@ migrations are applied automatically on start-up and are never rewritten once re
     can make an agent in the workspace, and both are written to the audit log with the file's fingerprint and
     none of its words. A team has no file, and a file is not signed.
     `docs/agent-studio/07-agent-configuration-schema.md`, "An agent as a file".
+  - *The catalog.* **Catalog**, on the Agent Studio page, lists everything this Desk was shipped with that an agent
+    can be started from (`GET /api/w/{ws}/agent-catalog`, `GET /api/w/{ws}/agent-catalog/{id}`): the five
+    templates, and five more kept as data files in four languages (*Bank reconciliation watch*, *Monthly
+    statements digest*, *Forecast against actuals*, *Ledger hygiene check*, *Project cost watch*), so that each of
+    ten categories has an entry: accounting, accounts payable, accounts receivable, treasury, reconciliation,
+    financial planning, financial reporting, expense management, month-end closing and industry-specific. It is
+    searched by words and narrowed by category and by where an entry is from; each card says what the entry is
+    for, who it says published it and in which version, the languages it is written in, and every ability it
+    names with what that ability does; its words can be read before it is used. **Using an entry fills in the
+    builder and saves nothing.** A file of the catalog is opened as any file from outside is: it grants nothing,
+    and what arrives ticked is decided for the person who uses it. **Nothing is fetched**: the catalog is part of
+    the Desk's own files, works with no network, and has no outside source and no setting for one. **Nothing is
+    signed**, and every entry says so; a file's publisher is shown as the file's own word. A file the Desk cannot
+    read is not listed. An agent's file may now say of itself (`about`: an id, a version, a category, a
+    publisher) and hold its words in other languages (`translations`); both are words and names, held to the
+    rules in every language of the file. New entries are contributed as files by pull request
+    (`docs/agent-studio/11-template-contribution-guide.md`).
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

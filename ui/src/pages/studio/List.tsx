@@ -28,10 +28,12 @@ export function AgentList(): ReactNode {
     <div className="page studio">
       <PageHead title={tr("Agent Studio")}
         sub={tr("Give the assistant a job of its own: what it is responsible for, what it may read and do, when it runs and who hears the result.")}
-        actions={editor && all.length > 0 && <>
+        actions={all.length > 0 && <>
+          <button className="btn" onClick={() => go("agents/catalog")}>{tr("Catalog")}</button>
+          {editor && <>
           {/* a team is made of a person's own agents, so it is offered once they have one */}
           {mine.some((a) => a.kind !== "team") && <button className="btn" onClick={() => go("agents/new-team")}><Icon name="team" />{tr("New team")}</button>}
-          <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button></>} />
+          <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button></>}</>} />
       <SectionTabs at="agents" />
       <ErrorBox error={list.error} />
       {list.loading ? <Loading /> : all.length === 0 ? <FirstVisit editor={editor} /> : (
@@ -94,7 +96,8 @@ function FirstVisit({ editor }: { editor: boolean }): ReactNode {
         <li>{tr("Anything that sends or changes something waits for a person's approval, as it does everywhere in the Desk.")}</li>
         <li>{tr("You can pause it at any moment. A run that is under way stops at its next step.")}</li>
       </ul>
-      {editor ? <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("Create your first agent")}</button>
+      {editor ? <div className="row wrap"><button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("Create your first agent")}</button>
+        <button className="btn" onClick={() => go("agents/catalog")}>{tr("Catalog")}</button></div>
         : <p className="muted">{tr("Editors create agents. The ones they create appear here for everyone in the workspace to read.")}</p>}
     </div>
   );

@@ -179,6 +179,7 @@ def main() -> int:
                 what_it_remembers(pg, base, out, ws)
                 how_it_has_done(pg, base, out, ws)
                 from_a_file(pg, base, out, ws)
+                from_the_catalog(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -2255,6 +2256,109 @@ def from_a_file(pg: Page, base: str, out: Path, ws: str) -> None:
     no_sideways_scroll(pg, "a draft from a file, in Arabic")
     shot(pg, out / "studio-ar-file-draft.png")
     pg.get_by_role("button", name=table["Discard the draft"]).click()
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def from_the_catalog(pg: Page, base: str, out: Path, ws: str) -> None:
+    """The catalog: what a person can start from, as it was shipped with this Desk. Found from the list of agents;
+    searched and narrowed by category and by where an entry is from; an entry's words read before it is used; an
+    entry that is a file opened in the builder as a draft with nothing saved, and saved as an agent that is not
+    switched on; a built-in template opened the same way; on a phone and in Arabic."""
+    before = len(api(base, "GET", f"/api/w/{ws}/agents"))
+    pg.goto(f"{base}/#/agents")
+    pg.get_by_role("button", name="Catalog", exact=True).click()
+    pg.wait_for_selector("h1:text-is('Catalog')")
+    cards = pg.locator(".studio-catalog > li")
+    cards.first.wait_for()
+    assert cards.count() == 10, cards.count()
+    assert pg.locator("text=Shown: 10 of 10.").count() == 1
+    assert pg.get_by_label("Category").locator("option").count() == 11                     # the ten, and all of them
+    assert cards.locator("h2").all_inner_texts()[:5] == ["Accounts receivable follow-up", "Duplicate payment check", "Cash flow watch",
+                                                          "Expense review", "Month-end close assistant"]
+    whole_page = pg.locator(".main").inner_text()
+    for said in ("Nothing here is fetched from anywhere.", "Not signed.", "By OfinTech, version 1.0.0.",
+                 "Written with the Desk, and tried on its sample books.",
+                 "Who it says published it is the file's own word.", "Written in: English, العربية, Español"):
+        assert said in whole_page, f"the catalog does not say {said!r}"
+    every_control_is_named(pg, "the catalog")
+    no_sideways_scroll(pg, "the catalog")
+    shot(pg, out / "studio-catalog.png")
+    # searched, and narrowed
+    pg.get_by_label("Search the catalog").fill("bank statement")
+    pg.wait_for_selector("text=Shown: 3 of 10.")               # every word typed is somewhere in what an entry says
+    pg.get_by_label("Search the catalog").fill("statement lines LARGEST")
+    pg.wait_for_selector("text=Shown: 1 of 10.")
+    assert cards.locator("h2").all_inner_texts() == ["Bank reconciliation watch"]
+    pg.get_by_label("Search the catalog").fill("nothing like this is in it")
+    pg.wait_for_selector("text=Nothing in the catalog fits")
+    pg.get_by_label("Search the catalog").fill("")
+    pg.get_by_label("Category").select_option("treasury")
+    pg.wait_for_selector("text=Shown: 1 of 10.")
+    assert cards.locator("h2").all_inner_texts() == ["Cash flow watch"]
+    pg.get_by_label("Category").select_option("")
+    pg.get_by_label("Where it is from").select_option("file")
+    pg.wait_for_selector("text=Shown: 5 of 10.")
+    # an entry's words, read before it is used
+    card = cards.filter(has_text="Bank reconciliation watch")
+    assert "List the statement lines that have no entry in the ledger" not in card.inner_text()
+    card.get_by_role("button", name="Read its words: Bank reconciliation watch").click()
+    words = card.inner_text()
+    for said in ("List the statement lines that have no entry in the ledger, largest first, with their dates.",
+                 "You report. You do not post, correct or match an entry; say what needs a person's attention.",
+                 "Skills it follows: bank-reconciliation.", "Compare a bank statement with the ledger", "Every Monday at 08:00",
+                 "Each of these reads or calculates. What arrives ticked is still decided for you, here, when you use it."):
+        assert said in words, f"the entry does not say {said!r}:\n{words}"
+    whole(pg, card, out / "studio-catalog-entry.png")
+    # used: the builder opens on a draft, and nothing is saved
+    card.get_by_role("button", name="Use: Bank reconciliation watch").click()
+    pg.wait_for_selector("text=From the catalog: “Bank reconciliation watch”, by OfinTech, version 1.0.0. Nothing is saved yet.")
+    assert pg.url.endswith("#/agents/new"), pg.url                                        # loading again does not ask a second time
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before
+    asked = pg.locator(".studio-proposal").inner_text()
+    assert "What it may read and do was decided here, for you in this workspace, and not by the file." in asked, asked
+    assert "They are not ticked" not in asked and "no ability by that name" not in asked, asked
+    pg.locator(".wizard-steps").get_by_role("button", name="What it may read and do").click()
+    pg.wait_for_selector("text=3 chosen, 40 at most")
+    shot(pg, out / "studio-catalog-draft.png")
+    pg.get_by_role("button", name="Save draft").first.click()
+    pg.wait_for_selector("h1:text-is('Bank reconciliation watch')")
+    made = api(base, "GET", f"/api/w/{ws}/agents/{pg.url.rsplit('/', 1)[1]}")
+    assert (made["active_version"], made["config"]["output"]["recipients"], made["config"]["knowledge"]) == (None, "me", ["bank-reconciliation"]), made
+    assert made["config"]["abilities"] == ["bank_reconciliation", "calc_arithmetic", "ledger_entries"], made["config"]["abilities"]
+    # a template the Desk was built with is opened from the catalog as it is from the builder
+    pg.goto(f"{base}/#/agents/catalog")
+    cards.first.wait_for()
+    cards.filter(has_text="Cash flow watch").get_by_role("button", name="Use: Cash flow watch").click()
+    pg.wait_for_selector("text=From the catalog: “Cash flow watch”, by OfinTech, version")
+    assert "A file holds somebody else's words." not in pg.locator(".studio-proposal").inner_text()
+    pg.get_by_role("button", name="Discard the template").click()
+    # the builder's own list of templates leads to the whole catalog
+    pg.wait_for_selector("h2:text-is('Start from a template')")
+    pg.get_by_role("link", name="See the whole catalog").click()
+    pg.wait_for_selector("h1:text-is('Catalog')")
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before + 1
+
+    # -- on a phone, and in Arabic ----------------------------------------------------------------------------------------
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    no_sideways_scroll(pg, "the catalog, on a phone")
+    shot(pg, out / "studio-catalog-phone.png", full=False)
+    pg.set_viewport_size({"width": 1360, "height": 900})
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/catalog")
+    pg.wait_for_selector(f"h1:text-is({q(table['Catalog'])})")
+    cards.first.wait_for()
+    arabic = pg.locator(".main").inner_text()
+    for said in ("متابعة التسوية البنكية", "متابعة تكاليف المشاريع", table["Not signed"], table["Reconciliation"]):
+        assert said in arabic, f"the catalog in Arabic does not say {said!r}"
+    assert "Bank reconciliation watch" not in arabic and "Reconciliation" not in arabic, arabic[:600]
+    no_sideways_scroll(pg, "the catalog, in Arabic")
+    shot(pg, out / "studio-ar-catalog.png")
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")

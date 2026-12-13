@@ -561,7 +561,7 @@ the routes are in `09-api-reference.md`, "An agent as a file"). The file is one 
 ```
 
 It is data and nothing else. Nothing in it is run, here or anywhere: it has no step, no query, no address and no
-script, and a file that holds a field not named below is refused as a whole and is never read in part
+script, and a file that holds a field not named here is refused as a whole and is never read in part
 (`test_a_file_that_holds_anything_but_what_a_file_holds_is_refused_whole`).
 
 | In the file | What it is |
@@ -611,6 +611,20 @@ decided for this person in this workspace and never by the file
 
 Where the file's words held characters nobody can see, the draft says how many were taken out
 (`file_hidden_removed`; `test_words_nobody_can_see_are_taken_out_and_said`).
+
+**What a file may say of itself, and in other languages (E2).** A file may hold two more parts, and a file of the
+catalog does (`11-template-contribution-guide.md`):
+
+| In the file | What it is |
+|---|---|
+| `about` | `id` (lower-case letters, digits and hyphens), `version` (three numbers), `category` (one of the catalog's ten), `publisher` (words, at most 80 characters) and `language` (the language the configuration's words are written in; English when left out). All of it is the file's own word |
+| `translations` | For another language of the interface (`ar`, `es`, `fr`, `en`; never the file's own): `name`, `description`, `responsibilities`, `instructions`, and nothing else. A translation is words: it has no place for an ability, a timetable or a setting, so a file says the same thing in every language it is written in |
+
+Both are held to the rules of a person's words in every language of the file, whichever one is asked for: a file
+is read whole or refused whole. A draft is given in the reader's language where the file has it and in the file's
+own otherwise, and the answer says which (`language`) and what the file said of itself (`about`). Neither part is
+written when an agent is taken out of a workspace: an agent of a workspace is not a catalog's entry
+(`test_any_file_may_say_of_itself_and_hold_its_words_in_other_languages`).
 
 A file is at most 200,000 characters as it is written. It is not signed, and the Desk does not say who wrote one.
 

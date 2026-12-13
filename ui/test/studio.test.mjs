@@ -27,6 +27,7 @@ import {
   PERFORMANCE_ABOUT, PERFORMANCE_DAYS, PERFORMANCE_SUGGESTIONS, costWords, decisionsWords, noAccuracyWords, repeatedErrorWords, spanWords,
   suggestionWords, tookWords,
   AGENT_FILE, FILE_LEFT_OUT, fileLeftOutWords, parseAgentFile,
+  CATALOG_CATEGORIES, CATALOG_SOURCES, catalogCounts, catalogFromAddress, catalogShown, catalogSourceWords, categoryWords, signatureWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -1056,4 +1057,41 @@ test("an agent's file: what it leaves behind, what a draft from one asks and why
   assert.deepEqual(parseAgentFile("null"), { document: null });
   for (const not of ["", "{", "name: A", "[".repeat(200000)]) assert.equal(parseAgentFile(not), null);
   assert.deepEqual([AGENT_FILE.format, AGENT_FILE.version, AGENT_FILE.suffix], ["ofintech-desk-agent", 1, ".agent.json"]);
+});
+
+test("the catalog: ten categories each with a name, a search over what an entry says, and nothing said to be signed", () => {
+  assert.equal(CATALOG_CATEGORIES.length, 10);
+  const names = CATALOG_CATEGORIES.map((c) => categoryWords(c, tr));
+  assert.equal(new Set(names).size, 10);
+  assert.ok(names.every((name, i) => name !== CATALOG_CATEGORIES[i]));
+  assert.equal(categoryWords("something_new", tr), "something_new");
+  const entry = (id, more) => ({ id, source: "file", category: "reconciliation", publisher: "OfinTech", version: "1.0.0", languages: ["en"],
+    language: "en", signature: "none", name: id, description: "", responsibilities: [], instructions: "", abilities: [], asks_first: [],
+    unknown: [], knowledge: [], schedule: { type: "manual" }, ...more });
+  const entries = [
+    entry("Bank reconciliation watch", { description: "Compares the bank statement with the ledger.",
+      abilities: [{ id: "bank_reconciliation", title: "Compare a bank statement with the ledger", kind: "read" }] }),
+    entry("Cash flow watch", { source: "built_in", category: "treasury", responsibilities: ["Report the money in the bank."] }),
+    entry("Supplier bills due", { category: "accounts_payable", publisher: "Ledgerwise Community" })];
+  const shown = (filter) => catalogShown(entries, { text: "", category: "", source: "", ...filter }, tr).map((e) => e.id);
+  assert.deepEqual(shown({}), ["Bank reconciliation watch", "Cash flow watch", "Supplier bills due"]);
+  // every word typed is somewhere in what the entry says: its name, what it is for, what it does, its category, its publisher
+  assert.deepEqual(shown({ text: "bank" }), ["Bank reconciliation watch", "Cash flow watch"]);
+  assert.deepEqual(shown({ text: "  BANK   statement " }), ["Bank reconciliation watch"]);
+  assert.deepEqual(shown({ text: "treasury" }), ["Cash flow watch"]);
+  assert.deepEqual(shown({ text: "ledgerwise" }), ["Supplier bills due"]);
+  assert.deepEqual(shown({ text: "compare a bank" }), ["Bank reconciliation watch"]);           // the title of an ability it names
+  assert.deepEqual(shown({ text: "bank", category: "treasury" }), ["Cash flow watch"]);
+  assert.deepEqual(shown({ source: "file" }), ["Bank reconciliation watch", "Supplier bills due"]);
+  assert.deepEqual(shown({ text: "payroll" }), []);
+  assert.deepEqual(catalogCounts(entries), { reconciliation: 1, treasury: 1, accounts_payable: 1 });
+  // where an entry is from is said in two different sentences, and a file's publisher is called the file's own word
+  assert.deepEqual(CATALOG_SOURCES, ["built_in", "file"]);
+  assert.notEqual(catalogSourceWords("built_in", tr), catalogSourceWords("file", tr));
+  assert.ok(catalogSourceWords("file", tr).includes("the file's own word"));
+  assert.equal(signatureWords("none", tr), "Not signed");
+  // an entry asked for in the address is an id as the catalog writes one, and nothing else
+  assert.equal(catalogFromAddress("bank-reconciliation-watch"), "bank-reconciliation-watch");
+  assert.equal(catalogFromAddress("cash_flow"), "cash_flow");
+  for (const not of [null, "", "x", "../etc/passwd", "a b", "<script>", "A".repeat(80), "ok?lang=ar"]) assert.equal(catalogFromAddress(not), null);
 });

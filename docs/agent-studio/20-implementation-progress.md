@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, T1 to T7, which is phase 2, and E1, the first step of phase 3. S0 read the
+Steps S0 to S9 are done, which is phase 1, T1 to T7, which is phase 2, and E1 and E2 of phase 3. S0 read the
 repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
@@ -53,7 +53,10 @@ it, every route is held to the API reference for each kind of member, and what a
 everywhere a member who does not oversee it could be given it. E1 began phase 3: an agent can be taken out of a
 Desk as a file and a file can be brought in as a draft. The file is data and grants nothing: it holds the agent's
 words and names and nothing of the workspace it left, and what a draft from one may do is decided where it
-arrives, for the person who brings it in. E2 to E6 are not started.
+arrives, for the person who brings it in. E2 added the catalog: everything the Desk was shipped with that an agent
+can be started from, the five templates and five more kept as data files in four languages, under ten
+categories. It is read from the Desk's own files and fetches nothing; a file of it is as untrusted as any file a
+person brings in; and nothing in it is signed, which every entry says. E3 to E6 are not started.
 
 ## The steps
 
@@ -91,7 +94,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | Step | Delivers | Status | Files | Tests | Threats it closes | Result, risks and limits |
 |---|---|---|---|---|---|---|
 | E1 | An agent as a file: taken out of a Desk (`GET agents/{id}/export`) and brought into another as a draft (`POST agent-files`). One JSON document: the format's name, its version, and nine named parts of a configuration | Implemented | `engine/desk_engine/studio/portable.py`; `studio/service.py`, `config.py`, `routes/studio.py`; `desk_engine/web.py` (a body that is not JSON); `ui/src/pages/studio/Agent.tsx`, `Builder.tsx`, `ui/src/lib/studio.ts`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_portable.py` (12): what is taken out (5), what is brought in (3), nothing but data (3), from one Desk to another (1). `test_agent_studio_interface.py`: 1 more. `test_adversarial.py`: 1 more. In a browser: `from_a_file` | 3, 5, 7, 8, 17, 28, 29, 30, 31, and rows 1 and 2 for the two routes | Two more of the plan's 28 lines are carried, 25 now: an imported template cannot run code, and what a file carries from where it came. **Decided:** below. **Found in the product:** a body that is not UTF-8 or is nested too deep ended in a server error on every route with a body; corrected. **Limits:** one agent a file, never a team; a file is not signed and the Desk does not say who wrote one; its words are a stranger's and are not read for what they mean; no setting by which an admin stops editors taking agents out |
-| E2 | The catalog, bundled in the repository; browse, search, preview, versions, compatibility | Not started | | It works with no network | 23, 37 | Outside catalogs are a setting, off by default and off when sealed |
+| E2 | The catalog: what the Desk was shipped with that an agent can be started from (`GET agent-catalog`, `GET agent-catalog/{id}`), the five built-in templates and the files of a bundled folder, under ten categories; searched, narrowed, read before use, and opened in the builder as a draft. A file may say of itself (`about`) and hold its words in other languages (`translations`) | Implemented | `engine/desk_engine/studio/catalog.py`, `studio/catalog/*.agent.json` (5), `studio/portable.py`, `routes/studio.py`, `studio/service.py`; `engine/pyproject.toml`, `engine/packaging/build_engine.py`; `ui/src/pages/studio/Catalog.tsx`, `Builder.tsx`, `List.tsx`, `ui/src/pages/Studio.tsx`, `ui/src/lib/studio.ts`, `styles.css`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_catalog.py` (10): what is shipped (4), the catalog (2), a folder of other people's files (4). `test_agent_studio_interface.py`: 1 more. In a browser: `from_the_catalog` | 17, 23, 37 | No new line of the plan's 28: 25 still, one of them with more tests. **Decided:** below. **Not built, on purpose:** a catalog fetched from outside the Desk, and a setting for one. **Limits:** the five files were written for this step and are not tried on the synthetic books; their Arabic, Spanish and French have not been read by a native speaker; nothing is signed, and who contributed a file is known from the repository's history only; a workspace cannot add to the catalog |
 | E3 | Governance: effective permissions, review of a version, limits, retention, and stopping an agent or a workspace | Not started | | A stop blocks pending runs; an agent cannot change its own permissions | 2, 6 | |
 | E4 | The developer SDK: interfaces, types, schemas, examples, fixtures | Not started | | The examples run in CI | 37 | |
 | E5 | Studio agents over the embedded gateway: reading and test runs first | Not started | | A caller cannot go from reading to running | 13 | |
@@ -709,6 +712,50 @@ Numbers in this file come from these runs and from no other.
   script, 26,803 more than at T7, of which a browser fetches 2,051,707 when the app opens. The three dictionaries
   grew by 16,053 bytes of source for the 23 sentences.
 
+- **E2, local run of 13 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `584febb` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,347 tests, none failed, in 301 s. The same under
+  pytest: 1,347 passed and 482 subtests in 309 s (1,336 at E1; 10 in the new file
+  `test_agent_studio_catalog.py` and 1 more in `test_agent_studio_interface.py`), counted by area in
+  `18-regression-test-report.md`. ruff S (`desk_engine`) and F (`engine`, `e2e`, `fixtures`) clean. Translations:
+  3,082 of 3,082 in each language, none missing and none unused (36 written, and the words of five files in four
+  languages). `npm test` in `ui/`: 58 passed (1 new). `python fixtures/validate.py`: 6 of 6. All eleven browser
+  and server checks CI runs passed, one after another and with nothing beside them: `multi_tenant` 41 of 41,
+  `ui_smoke`, `agent_studio` (fifteen journeys, with the new `from_the_catalog` and five screenshots of it, one
+  on a phone and one in Arabic), `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21,
+  `figures_fit`, `site_check`, `site_serving`, `session_browser` 22 passed and 4 recorded as not verified, as on
+  every run. Not run here: the type check with React's own types, the secret scan, the dependency audits, the
+  desktop app's tests and builds, the SDK's tests and the server image. The desktop app's engine was not built
+  here, so that it carries the new folder was read in `engine/packaging/build_engine.py` and is held by a test of
+  that file's text, not by a build.
+- **E2, what failed while the step was written, and why.** Nothing in the engine. The journey in a browser was
+  wrong twice about the page and not the page about itself: it expected a list of languages joined the British
+  way where the page joins them as the reader's locale does, and it expected one entry for "bank statement"
+  where three of the ten say both words. The whole engine suite, run by itself before the pass that removes each
+  control, had one failure, in a test of E1 that lists the parts a file may hold at its top; `about` and
+  `translations` were added to its list. Reading the list of changes before the pass showed two rules of the
+  catalog that could never apply (a file with the id of a built-in template, and two files with one id: an id
+  is a file's name and cannot hold an underscore, so neither can happen) and one that was done twice (each
+  language of a file checked in a loop that the reader already makes); the two were taken out and said in a
+  comment, with a test for what does keep them from happening, and the loop was made one call.
+- **E2, each control removed in turn** (same day, same machine): 55 single changes that each break one rule of the
+  step, with `test_agent_studio_catalog`, `test_agent_studio_portable`, `test_agent_studio_interface` and the
+  test of every route run for each as CI runs them, on a copy of the step's final code (the copy's engine, tests
+  and bundled files, the two files that say what a build carries, the three files of the interface and the
+  reference the changes touch were compared with the tree by their hashes before and after). All 55 made a test
+  fail, each one a test written for that rule, in the first pass. Five change one of the bundled files, two what
+  a build carries, and nine a file of the interface or the reference. The script is not in the repository.
+- **E2, tests of earlier steps that were changed**: `test_agent_studio_portable.py` (the parts a file may hold at
+  its top), `test_agent_studio_isolation.py` (47 routes where there were 45, and an entry's id for the new one),
+  `test_agent_studio_interface.py` (a test for the step's own words and shapes) and
+  `test_agent_studio_security.py` (the journey `from_the_catalog` is among those the report must name). None
+  outside the Studio's files. No assertion was loosened.
+- **E2, the size of the interface**, same build: `app-….js` 773,189 bytes (208,444 with `gzip -9`), `chunk-….js`
+  1,298,958 (315,533), `Flow-….js` 6,123 (2,449) and `app-….css` 60,976 (11,790). Together 2,078,270 bytes of
+  script, 20,440 more than at E1, of which a browser fetches 2,072,147 when the app opens. The three dictionaries
+  grew by 9,861 bytes of source for the 36 sentences. The five bundled files are 26,610 bytes of data in all, and
+  are not part of the interface.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -1021,6 +1068,35 @@ Decided while building T2 (each is in `08-workflow-engine.md`, "Steps that no ag
 - The flow view is a file of its own that a browser fetches when the view is first opened, and a file of the
   build that is gone is answered as not found.
 
+Decided while building E2 (each is in `11-template-contribution-guide.md` or in
+`05-permissions-and-governance.md`, "The catalog", with its test):
+
+- The catalog is what was shipped: the five built-in templates and the files of one folder inside the engine's
+  package. There is no outside catalog, no setting for one and no address the Desk opens to read one. The plan
+  allowed an outside catalog behind a setting that is off by default; none was built, so there is nothing to
+  switch on and nothing to seal.
+- A file of the folder is read by the reader a person's own file goes through and opened by the same code. What
+  the Desk ships is not trusted more for having been shipped.
+- An entry of the catalog is a file with two more parts, `about` and `translations`; any file may hold them. A
+  translation is the agent's four kinds of words and nothing else, and every language of a file is held to the
+  rules whichever is asked for, so a file cannot ask for something in one language only.
+- An agent taken out of a workspace says nothing of itself: it is not a catalog's entry until somebody makes it
+  one by hand and it is reviewed in a pull request.
+- A file's id is its file's name and cannot hold an underscore, which every built-in template's id does: a file
+  cannot take a template's place, and two files cannot share an id.
+- Nothing is signed. The answer says so of every entry (`signature` is `none`), the page says "Not signed", and
+  the interface has no word for a signature that was checked. A file's publisher is shown as the file's own word.
+- What the Desk itself ships names only abilities that read or calculate, and only built-in skills: nothing a
+  person would have to tick themselves. A file that asks for more is still listed when it is in the folder, with
+  each ability shown for what it does; a test keeps such a file out of what the Desk ships.
+- A built-in template keeps the Desk's own version; a file has its own.
+- A file the Desk cannot read is not listed, and is named with the reason, so that a build carrying one fails a
+  test. At run time it is left out and written to the log.
+- The five built-in templates stay where they were (`templates.py`), with their tests on the synthetic books; the
+  catalog shows them and does not change them. The builder's own list of them stays, and leads to the catalog.
+- Search and the two filters are done in the page, over the ten entries the Desk answered with: there is no
+  search route.
+
 Decided while building E1 (each is in `07-agent-configuration-schema.md`, "An agent as a file", with its test):
 
 - A file is the name of its format, the version of it, and nine named parts of a configuration. It is refused
@@ -1194,6 +1270,10 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 ## Open
 
 - Who may switch an agent on: an editor, as with workflows today, or only after an admin approved the version.
+- The catalog, E2. Whether the five files should be tried on the synthetic books, as the five templates are
+  (they are not; it needs worked answers for five more jobs). Who reads their Arabic, Spanish and French.
+  Whether there should ever be a catalog outside the Desk, and if so who signs what is in it: none is built,
+  and nothing is signed. Whether a workspace should be able to keep a catalog of its own.
 - An agent as a file, E1. Whether an admin should be able to stop the editors of a workspace taking agents out or
   bringing files in (there is no such setting: an editor who can read an agent's words can also copy them by
   hand). Whether a team should have a file, with its agents inside it. Whether a file should carry who is told

@@ -487,11 +487,12 @@ class Studio:
                     {"version": row["current_version"], "sha256": portable.digest(document)})
         return {"file": document, "name": portable.file_name(config.name), "left_out": left}
 
-    def from_file(self, workspace: dict[str, Any], user_id: str, role: str, document: Any) -> dict[str, Any]:
+    def from_file(self, workspace: dict[str, Any], user_id: str, role: str, document: Any,
+                  lang: str | None = None) -> dict[str, Any]:
         """A file as a draft for this person (``portable.draft``). Nothing is saved and no agent exists yet; that a
         file was read is written to the audit record, with its fingerprint and none of its words."""
         self._editor(role)
-        out = portable.draft(self.engine, workspace, user_id, document)
+        out = portable.draft(self.engine, workspace, user_id, document, lang)
         self.engine.audit(workspace["id"], user_id, "agent.file_read", None,
                           {"sha256": portable.digest(document), "questions": [q["code"] for q in out["questions"]]},
                           resource_type="agent")

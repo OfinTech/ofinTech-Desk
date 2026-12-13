@@ -21,6 +21,12 @@ What a file never carries:
   workspace it is brought into;
 - who is told the result, where, and whether a person reads it first.
 
+A file in a catalog (``catalog.py``) holds two more parts, and any file may: ``about`` (an id, a version, one of
+ten categories, who published it, and the language its words are written in) and ``translations`` (its name, what
+it is for, its responsibilities and its rules in other languages of the interface). Both are words and names and
+are checked as such. Neither is written when an agent is taken out: an agent of a workspace is not a catalog's
+entry. Who a file says published it is the file's own word; no file is signed.
+
 Reading a file gives a draft in the shape of a draft proposed from a sentence (``propose.py``), so the builder opens
 it like one. Nothing is saved and nothing is switched on. What the draft may do is decided here, for this person in
 this workspace, and never by the file:
@@ -38,14 +44,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..errors import Invalid
 from ..skills.loader import builtin_skills, enabled_index
-from .abilities import ability_tools, kind
-from .config import SCHEMA_VERSION, AgentConfig, MemoryUse, Output, Timetable, unseen
+from .abilities import LANGUAGES, ability_tools, kind
+from .config import SCHEMA_VERSION, AgentConfig, MemoryUse, Output, Timetable, unseen, words
 from .propose import ABILITIES, HOW, JOB, TICKED_KINDS, WHEN
 
 if TYPE_CHECKING:
@@ -59,7 +65,12 @@ NAME_PART = 60                       # how much of an agent's name its file is c
 NAMES_SHOWN = 20
 
 # What a file holds, and nothing else. A field that is not named here is refused, with the whole file.
-TOP = ("format", "format_version", "config")
+TOP = ("format", "format_version", "config", "about", "translations")
+WORDS = ("name", "description", "responsibilities", "instructions")      # what a translation holds, and nothing else
+PUBLISHER_CHARS = 80
+# What a catalog sorts its entries by (``catalog.py``). The interface has a name for each in its four languages.
+CATEGORIES = ("accounting", "accounts_payable", "accounts_receivable", "treasury", "reconciliation", "financial_planning",
+              "financial_reporting", "expense_management", "month_end_closing", "industry_specific")
 CARRIED = ("schema_version", "name", "description", "responsibilities", "instructions", "abilities", "knowledge",
            "schedule", "memory")
 TIMETABLE = ("type", "cron", "missed")
@@ -73,6 +84,24 @@ REFUSALS = ("agent_file_not_one", "agent_file_newer", "agent_file_large", "agent
             "agent_file_invalid")
 
 _NOT_A_NAME = re.compile(r"[^A-Za-z0-9_.]")
+
+
+class About(BaseModel):
+    """What a file says of itself where it is one of many: an id that is its file's name, a version, a category, who
+    published it, and the language its configuration's words are written in. All of it is the file's own word."""
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{1,63}$")]
+    version: Annotated[str, Field(pattern=r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$")]
+    category: Literal["accounting", "accounts_payable", "accounts_receivable", "treasury", "reconciliation",
+                      "financial_planning", "financial_reporting", "expense_management", "month_end_closing",
+                      "industry_specific"]
+    publisher: str = Field(min_length=1, max_length=PUBLISHER_CHARS)
+    language: Literal["en", "ar", "es", "fr"] = "en"
+
+    @field_validator("publisher", mode="before")
+    @classmethod
+    def _one_line(cls, value: Any) -> Any:
+        return words(value)
 
 
 # -- taking an agent out ----------------------------------------------------------------------------------------------
@@ -139,9 +168,38 @@ def _whole(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else None
 
 
-def checked(document: Any) -> tuple[AgentConfig, int]:
+def _invalid(details: list[dict[str, str]]) -> Invalid:
+    return Invalid("Some of this file cannot be kept as an agent, so none of it was read.", code="agent_file_invalid",
+                   details=details[:NAMES_SHOWN])
+
+
+def described(document: Any) -> dict[str, Any] | None:
+    """What a file says of itself (``about``), or nothing when it says nothing. Refused when it is not what a file
+    may say of itself."""
+    held = document.get("about") if isinstance(document, dict) else None
+    if held is None:
+        return None
+    if not isinstance(held, dict):
+        raise _invalid([{"field": "about", "message": "what a file says of itself is an object"}])
+    try:
+        return About.model_validate(held).model_dump(mode="json")
+    except ValidationError as exc:
+        raise _invalid([{"field": "about." + ".".join(_plain(part) for part in err["loc"]), "message": err["msg"]}
+                        for err in exc.errors(include_url=False)]) from exc
+
+
+def languages(document: Any) -> list[str]:
+    """The languages a file's words are written in: the one of its configuration first, then its translations."""
+    about = described(document) or {}
+    base = about.get("language", "en")
+    held = document.get("translations") if isinstance(document, dict) else None
+    return [base, *(lang for lang in LANGUAGES if lang != base and isinstance(held, dict) and lang in held)]
+
+
+def checked(document: Any, lang: str | None = None) -> tuple[AgentConfig, int]:
     """What a file says, as a configuration, and how many characters nobody can see were taken out of its words.
-    Refused as a whole when it is not a file of this format, or holds anything such a file never holds."""
+    With ``lang``, its words are those of that translation where the file has one. Refused as a whole when it is not
+    a file of this format, or holds anything such a file never holds, in any of its languages."""
     if not isinstance(document, dict) or document.get("format") != FORMAT:
         raise _not_one()
     version = _whole(document.get("format_version"))
@@ -174,26 +232,43 @@ def checked(document: Any) -> tuple[AgentConfig, int]:
     if schema is not None and schema > SCHEMA_VERSION:
         raise _newer()
     if schema is None:
-        raise Invalid("Some of this file cannot be kept as an agent, so none of it was read.", code="agent_file_invalid",
-                      details=[{"field": "config.schema_version", "message": "a file says which schema its configuration is written in"}])
-    said = [held.get("name"), held.get("description"), held.get("instructions")]
-    duties = held.get("responsibilities")
-    said += duties if isinstance(duties, list) else []
-    hidden = sum(unseen(text) for text in said if isinstance(text, str))
-    try:
-        config = AgentConfig.model_validate(held)
-    except ValidationError as exc:
-        raise Invalid("Some of this file cannot be kept as an agent, so none of it was read.", code="agent_file_invalid",
-                      details=[{"field": "config." + ".".join(_plain(part) for part in err["loc"]), "message": err["msg"]}
-                               for err in exc.errors(include_url=False)][:NAMES_SHOWN]) from exc
-    return config, hidden
+        raise _invalid([{"field": "config.schema_version", "message": "a file says which schema its configuration is written in"}])
+    about = described(document) or {}
+    translations = document.get("translations", {})
+    if not isinstance(translations, dict):
+        raise _invalid([{"field": "translations", "message": "translations are an object, by language"}])
+    unknown = ["translations." + _plain(key) for key in translations
+               if key not in LANGUAGES or key == about.get("language", "en")]
+    unknown += [f"translations.{key}.{_plain(part)}" for key, said in translations.items() if isinstance(said, dict)
+                for part in said if part not in WORDS]
+    if unknown:
+        raise _fields(unknown)
+    hidden = 0
+    read: dict[str, AgentConfig] = {}
+    # every language of a file is held to the rules, whichever one is asked for: a file is refused or read whole
+    for key, said in [("", held), *translations.items()]:
+        if not isinstance(said, dict) or (key and not said.get("name")):
+            raise _invalid([{"field": f"translations.{key}", "message": "a translation holds the agent's words, with its name"}])
+        texts = [said.get("name"), said.get("description"), said.get("instructions")]
+        duties = said.get("responsibilities")
+        texts += duties if isinstance(duties, list) else []
+        hidden += sum(unseen(text) for text in texts if isinstance(text, str))
+        where = f"translations.{key}." if key else "config."
+        try:
+            read[key] = AgentConfig.model_validate(held | {part: said[part] for part in WORDS if part in said} if key else held)
+        except ValidationError as exc:
+            raise _invalid([{"field": where + ".".join(_plain(part) for part in err["loc"]), "message": err["msg"]}
+                            for err in exc.errors(include_url=False)]) from exc
+    return read.get(lang or "", read[""]), hidden
 
 
-def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any) -> dict[str, Any]:
+def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any, lang: str | None = None) -> dict[str, Any]:
     """A file as a draft for this person in this workspace, with what it leaves for them to decide. Saves nothing.
+    Its words are those of ``lang`` where the file has them, and of its own language otherwise.
 
     The answer has the shape of a draft proposed from a sentence (``propose.py``), so the builder opens both alike."""
-    config, hidden = checked(document)
+    config, hidden = checked(document, lang)
+    about = described(document)
     kinds = {name: kind(tool) for name, tool in ability_tools(engine).items()}
     usable = engine.studio.live(workspace, user_id).abilities
     ticked: list[str] = []
@@ -234,4 +309,6 @@ def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any
     questions.append({"code": "check_timetable" if isinstance(kept.schedule, Timetable) else "no_timetable", "step": WHEN})
     if hidden:
         questions.append({"code": "file_hidden_removed", "step": JOB, "count": hidden})
-    return {"config": kept.stored(), "questions": questions, "ignored": [], "source": "file", "why_rules": None}
+    return {"config": kept.stored(), "questions": questions, "ignored": [], "source": "file", "why_rules": None,
+            # what the file says of itself, as its own word, and the language its words were taken in
+            "about": about, "language": lang if lang in languages(document) else languages(document)[0]}

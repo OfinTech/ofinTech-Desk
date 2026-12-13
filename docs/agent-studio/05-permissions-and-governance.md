@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step E1. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step E2. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -401,6 +401,22 @@ An agent can be taken out of a Desk as a file and a file can be brought in as a 
   the workspace wrote (`test_what_arrives_is_the_agents_work_and_nothing_of_the_workspace_it_left`). An editor can
   already read every agent of the workspace and copy its words by hand; a file is that, in one piece.
 
+### The catalog
+
+What a person can start from, as it was shipped with this Desk (`engine/desk_engine/studio/catalog.py`;
+`engine/tests/test_agent_studio_catalog.py`; `11-template-contribution-guide.md`).
+
+- **Who reads it.** Every member. It holds nothing of the workspace: the same ten entries are shown to everybody
+  who runs this build, and reading it writes nothing down.
+- **Who uses an entry.** Whoever can make an agent: an editor or above. Using one fills in the builder and saves
+  nothing (`test_an_entry_opens_as_a_draft_with_nothing_saved_for_those_who_can_make_an_agent`).
+- **What an entry grants.** Nothing. A built-in template ticks what it always ticked, checked for this person
+  here. A file of the folder is opened as any file is (above, "An agent as a file").
+- **Who decides what is in it.** Whoever builds the Desk: the folder is part of the build, contributed to by pull
+  request. There is no route that adds an entry, no outside catalog, and no setting for one. A workspace's admin
+  cannot add to it or take from it.
+- **What it says of who wrote an entry.** The entry's own word, and that nothing is signed.
+
 ## Who decides what
 
 | Decision | Who |
@@ -461,7 +477,8 @@ version by somebody other than its owner; a rule that the person who decides an 
 owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
 server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
 off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
-which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a file
+which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a
+catalog fetched from outside the Desk, or entries a workspace adds to its own catalog; a file
 for a team; a signature on a file, or anything that says who wrote one; a setting by which an admin stops
 editors taking agents out or bringing files in; a page of
 how every agent of a workspace has done, for its admins; a budget that stops an agent when its runs have cost a set

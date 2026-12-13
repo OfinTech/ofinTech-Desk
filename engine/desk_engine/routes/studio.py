@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..studio import abilities, policy, saved, sources, templates, working
+from ..studio import abilities, catalog, policy, saved, sources, templates, working
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
@@ -51,6 +51,7 @@ class FileIn(_Strict):
     """An agent's file, as the one JSON document it is. It is not read as anything here: what a file may hold, and
     what is made of it, is ``desk_engine.studio.portable``'s, which refuses the whole of a file it does not know."""
     file: Any
+    lang: str | None = Field(default=None, max_length=8)      # whose words to take, where the file has a translation
 
 
 class PolicyIn(_Strict):
@@ -215,7 +216,25 @@ async def file_draft(ctx: Ctx) -> dict[str, Any]:
     """An agent's file as a draft for this person, in the shape of a draft proposed from a sentence. Nothing is
     saved and nothing is switched on. What the draft may read is decided for this person in this workspace and
     not by the file: what only reads or calculates arrives ticked, everything else is named for them to choose."""
-    return ctx.engine.studio.from_file(ctx.workspace, ctx.user_id, ctx.role, ctx.body.file)
+    return ctx.engine.studio.from_file(ctx.workspace, ctx.user_id, ctx.role, ctx.body.file, ctx.body.lang or _lang(ctx))
+
+
+# -- the catalog ----------------------------------------------------------------------------------------------
+@router.get("/api/w/{ws}/agent-catalog", role="viewer")
+async def list_catalog(ctx: Ctx) -> dict[str, Any]:
+    """Everything a person can start from, as it was shipped with this Desk: the five built-in templates and the
+    files of the bundled catalog, each with its category, who published it, its version and what it would read.
+    Nothing is fetched from anywhere, and reading it writes nothing."""
+    return await ctx.engine.read(catalog.listing, ctx.engine, _lang(ctx))
+
+
+@router.get("/api/w/{ws}/agent-catalog/{name}", role="editor")
+async def catalog_draft(ctx: Ctx) -> dict[str, Any]:
+    """One entry of the catalog as a draft for this person in this workspace, in the shape of a draft proposed from
+    a sentence. Nothing is saved. A file of the catalog is opened as any file from outside is: what arrives ticked
+    is decided here, for this person, and not by the file."""
+    return await ctx.engine.read(catalog.draft, ctx.engine, ctx.workspace, ctx.user_id,
+                                 ctx.request.path_params["name"], _lang(ctx))
 
 
 # -- a working copy: what a person had in the builder and has not saved ----------------------------------------

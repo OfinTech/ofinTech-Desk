@@ -125,7 +125,10 @@ class TakenOut(TwoDesks):
         fields = set(AgentConfig.model_fields)
         self.assertTrue(set(portable.CARRIED) <= fields)
         self.assertEqual(fields - set(portable.CARRIED), {"output", "review", "policy_rules", "team"})
-        self.assertEqual(portable.TOP, ("format", "format_version", "config"))
+        # beside its configuration a file may say of itself and hold its words in other languages (the catalog's files do)
+        self.assertEqual(portable.TOP, ("format", "format_version", "config", "about", "translations"))
+        self.assertEqual(portable.WORDS, ("name", "description", "responsibilities", "instructions"))
+        self.assertLess(set(portable.WORDS), set(portable.CARRIED))
         self.assertFalse(set(portable.QUESTION_CODES) & (set(propose.QUESTION_CODES) | set(saved.QUESTION_CODES)))
 
     def test_a_file_is_called_by_the_letters_of_its_agents_name(self) -> None:

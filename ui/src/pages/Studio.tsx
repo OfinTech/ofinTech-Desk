@@ -6,6 +6,7 @@ import { ActivityPage } from "./studio/Activity";
 import { AgentPage } from "./studio/Agent";
 import { ApprovalsPage } from "./studio/Approvals";
 import { Builder } from "./studio/Builder";
+import { CatalogPage } from "./studio/Catalog";
 import { AgentList } from "./studio/List";
 
 /** `#/agents`, `#/agents/new`, `#/agents/new-team`, `#/agents/{id}` (with `?run=` to open one run) and
@@ -18,6 +19,7 @@ export function StudioPage({ id, sub }: { id?: string; sub?: string }): ReactNod
   if (id === "new-team") return <Builder key="new-team" team />;
   if (id === "approvals") return <ApprovalsPage key={location.hash} />;
   if (id === "activity") return <ActivityPage />;
+  if (id === "catalog") return <CatalogPage />;
   if (sub === "edit") return <Builder key={id} id={id} />;
   return <AgentPage key={id} id={id} />;
 }
