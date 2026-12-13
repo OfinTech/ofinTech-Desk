@@ -169,6 +169,20 @@ migrations are applied automatically on start-up and are never rewritten once re
     for an agent and for a team, and opens on it again after the window was closed, on any device. It is kept
     for that person alone, an admin included, is never a version and runs nothing, holds no secret, and is
     thrown away on saving or cancelling (`GET`, `PUT`, `DELETE /api/w/{ws}/agent-working-copies/{slot}`).
+  - *From something saved.* A new agent can start from something a member already saved in the workspace: a
+    dashboard, a cost centre, a forecast, the KPIs that have a target, the month-end close, or a workflow that
+    asks the assistant one question on a timetable. The builder lists them under **Start from something saved
+    here**, and the Dashboards and Cost centres pages have **Turn into an agent** (`GET` and
+    `POST /api/w/{ws}/agent-saved`, for an editor). What comes back is a draft in the builder; nothing is saved
+    and nothing is switched on until its reader saves it. A dashboard is said widget by widget, each as one
+    sentence of what it asks of its dataset (the measure, the grouping, the filters, the order, the number of
+    rows); a widget that cannot be said whole is left out and named, and half a query is never said. A
+    workflow's timetable is carried only when the builder has one that says exactly the same times. What a saved
+    thing holds is checked like a person's own words, ticks no ability and switches nothing on: a draft ticks
+    only abilities that read or calculate, and a thing whose name holds a placeholder or looks like a secret is
+    not turned into an agent. Nothing about a person is read or recorded for it: the list is what was saved, the
+    audit log, sessions and conversations are not read, and neither route writes a row or an audit entry.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "A draft from something saved".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

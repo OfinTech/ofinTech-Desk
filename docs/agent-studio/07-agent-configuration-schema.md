@@ -309,6 +309,59 @@ No template ticks an ability that creates, changes or sends, and none ticks one 
 each one's abilities find on the synthetic books and what that was held against are in
 `06-financial-integrity.md`; how a template is written is in `11-template-contribution-guide.md`.
 
+## A draft from something saved
+
+`GET /api/w/{ws}/agent-saved` lists what members of the workspace have saved that an agent can be started from, and
+`POST /api/w/{ws}/agent-saved` with a kind and an id answers with one of them as a draft, in the shape of a draft
+proposed from a sentence (`engine/desk_engine/studio/saved.py`). The tests named here are in
+`engine/tests/test_agent_studio_saved.py`.
+
+**Nothing about a person is read or recorded to make this possible.** What is offered is what somebody saved, by
+its name. The list and a draft read the saved rows, the dataset a widget names, and what decides which abilities
+the person who asks can use: their role, what an admin switched off, and whether there is anything for an ability
+to work on. They read none of what the Desk keeps about what people did: not the audit log, a session, a
+conversation, a run, an approval, a notification or a form that was not saved, and nothing is worked out from when
+or how often somebody did something (`test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did` asks
+SQLite which tables each statement read). There is no table for it, and neither route writes a row or an audit
+entry (`test_nothing_is_written_to_offer_or_to_draft` compares every table of the database before and after).
+
+| Kind | What was saved | The draft |
+|---|---|---|
+| `dashboard` | A dashboard that has widgets | One responsibility for each widget, saying what the widget asks of its dataset: the measure, the grouping, the filters, the order and the number of rows, with each column called what its dataset calls it. Ticks `query_dataset` and `describe_dataset`. Every Monday at 08:00 |
+| `workflow` | A workflow that starts on a timetable and whose steps are one question to the assistant, then nothing but telling members | The question is the agent's one responsibility when it fits in one (300 characters); a longer one becomes its rules, whole. The abilities its words name are suggested by the plain rules a sentence is read with. The workflow's own timetable and who it told |
+| `cost_centre` | A cost centre that is not closed | What it has cost, its budget and when that runs out (only where it has a budget), its largest lines, and what was paid. Ticks `cost_centre_report` and `cost_centre_lines`. On day 3 of every month |
+| `forecast` | A forecast, once for each of its scenarios: the newest version that has not been put away | The latest month against the forecast, the lines furthest from it, and the lowest cash. Ticks `forecast_report`, `financial_statements` and `cash_runway`. On day 5 of every month |
+| `kpis` | The KPIs that are switched on and have a target or a warning level: one thing in a workspace, under the id `targets` | Each such KPI against its target, those that are off it, and the figures behind them. Ticks `financial_kpis` and `kpi_detail`. On day 5 of every month |
+| `close` | The month-end close that was opened last | The month-end close template, word for word (above) |
+
+Every other workflow stays a workflow: one that calls a tool by name, holds a condition, a loop, a file or an
+approval, is started by hand or from outside, or is an agent's own row
+(`test_what_is_offered_is_what_somebody_saved`, `test_a_workflows_question_and_its_timetable`).
+
+What a saved thing holds was written by a member, perhaps another one, perhaps long ago. It is put into a draft
+as a person's own words are, and it decides nothing else:
+
+| From the saved thing | In the draft | Test |
+|---|---|---|
+| Its name | The agent's name, and named in the draft's sentences. A name that is longer than a name may be, or holds a placeholder, something that looks like a secret or a character nobody can see, is refused with `saved_name_refused`: every sentence would name the thing, and an ability finds a cost centre or a forecast by its name. A forecast is named as the ability that reads forecasts finds it, its name then its scenario | `test_a_secret_or_a_placeholder_in_a_saved_thing_is_not_carried`, `test_a_cost_centre_a_forecast_and_the_kpis` |
+| A widget | One sentence, or none. A widget is left out, and named in the question `saved_left_out`, when it cannot be said whole: its dataset or a column is gone, a filter's value is not a plain one or is a list of more than twelve, it has more than one order, its sentence would be longer than a responsibility, or the sentence would be refused as a person's words. The first ten that can be said are; the rest are left out and counted. Half a query is never said, and a number is said as it was typed | `test_a_dashboard_is_said_widget_by_widget`, `test_every_way_a_widget_asks_has_words`, `test_half_a_query_is_never_said` |
+| A workflow's question | Carried whole or not at all. One that holds a placeholder or something that looks like a secret, or is longer than an agent's rules may be, is not carried, and the question `saved_words_not_taken` says so | `test_a_workflows_question_and_its_timetable`, `test_a_secret_or_a_placeholder_in_a_saved_thing_is_not_carried` |
+| A workflow's timetable | Taken only when one of the builder's shapes says exactly the same times, and the workflow keeps no clock other than the workspace's. Otherwise the draft has no timetable and `saved_timetable_not_taken` says so. A timetable is never moved to the nearest shape | `test_a_workflows_question_and_its_timetable` |
+| Whatever its words say to do | Nothing. They are a title, a name or a value inside quotes | `test_what_a_saved_thing_holds_cannot_give_an_agent_anything` |
+| The abilities | Never from the saved thing: a list in the module for each kind, each of which reads or calculates, checked against the registry and against this person as any proposal's are. One that makes or changes something is offered as a question and never ticked; one this person cannot use is named with the reason | the same test, `test_a_cost_centre_a_forecast_and_the_kpis`, `test_the_month_end_close_is_the_template` |
+| Who hears the result | The agent's owner, except for a workflow that told other members: that is carried, and asked about (`result_for_others`) | `test_a_workflows_question_and_its_timetable` |
+
+The request holds a kind, an id and the language of the answer, and nothing else: a body that names a configuration, an owner or an ability is
+refused as a whole, and the thing is found by its id *and* the workspace of the request
+(`test_it_is_of_one_workspace_and_for_those_who_may_make_an_agent`). The draft's words are written in English,
+Arabic, Spanish and French (`test_it_is_written_in_four_languages`).
+
+A draft from a dashboard ticks `query_dataset`, which no template does: it can read any dataset its owner can
+read, not only the ones the dashboard uses. The question the draft opens with names it, and the person unticks it
+or keeps it. What a widget's sentence says is what the agent is asked to do; that the agent's query matches the
+widget's is not checked by the Desk, and the figures an agent reports are held to what its abilities answered as
+any agent's are (`06-financial-integrity.md`).
+
 ## Versions
 
 - Every save is a new version. No version is ever changed afterwards.

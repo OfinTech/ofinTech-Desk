@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..studio import abilities, sources, templates, working
+from ..studio import abilities, saved, sources, templates, working
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
@@ -37,6 +37,14 @@ class AgentIn(_Strict):
     @classmethod
     def _as_any_words(cls, value: Any) -> Any:
         return words(value)      # kept beside the configuration, so held to the same rules
+
+
+class SavedIn(_Strict):
+    """Which saved thing of the workspace a draft is asked from: its kind and its id, and nothing of what it holds.
+    What it holds is read from the workspace's own row."""
+    kind: Literal["dashboard", "workflow", "cost_centre", "forecast", "kpis", "close"]
+    id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    lang: str | None = Field(default=None, max_length=8)
 
 
 class DuplicateIn(_Strict):
@@ -158,6 +166,23 @@ async def template_draft(ctx: Ctx) -> dict[str, Any]:
     Nothing is saved: the caller reads the draft and creates an agent from it, or does not."""
     return await ctx.engine.read(templates.draft, ctx.engine, ctx.workspace, ctx.user_id,
                                  ctx.request.path_params["name"], _lang(ctx))
+
+
+# -- an agent from something the Desk already keeps ---------------------------------------------------------
+@router.get("/api/w/{ws}/agent-saved", role="editor")
+async def list_saved(ctx: Ctx) -> list[dict[str, Any]]:
+    """What of this workspace a draft can be made from: dashboards, cost centres, forecasts, the KPIs that have a
+    target, the month-end close, and workflows that ask the assistant one question on a timetable. Each is
+    something a member saved, by its name; nothing here was worked out from what anybody did."""
+    return await ctx.engine.read(saved.listing, ctx.engine, ctx.ws_id)
+
+
+@router.post("/api/w/{ws}/agent-saved", role="editor", body=SavedIn)
+async def saved_draft(ctx: Ctx) -> dict[str, Any]:
+    """One of them as a draft for this person, in the shape of a draft proposed from a sentence. Nothing is saved
+    and nothing is written down: the caller reads the draft and creates an agent from it, or does not."""
+    return await ctx.engine.read(saved.draft, ctx.engine, ctx.workspace, ctx.user_id, ctx.body.kind, ctx.body.id,
+                                 ctx.body.lang or _lang(ctx))
 
 
 # -- a working copy: what a person had in the builder and has not saved ----------------------------------------

@@ -908,6 +908,15 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
   border-radius: var(--radius); min-width: 0; overflow-wrap: anywhere; }
 .studio-templates ul { margin: 2px 0 0; padding-inline-start: 16px; list-style: disc; }
 .studio-templates > li > .btn { align-self: flex-start; margin-top: auto; }
+/* what was saved in the workspace that a new agent can start from: a short list under each kind */
+.studio-saved { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--s3); }
+.studio-saved > li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.studio-saved ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-saved li li { overflow-wrap: anywhere; }
+/* The way into Agent Studio from a dashboard's or a cost centre's own page. Those pages' headers do not wrap on a
+   phone, so there the button is not added to them; the same things are offered where a new agent begins. */
+@media (max-width: 640px) { .page-head .to-agent { display: none; } }
 .studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */
 .studio-notice { flex-wrap: wrap; }

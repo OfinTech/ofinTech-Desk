@@ -7,13 +7,14 @@ import { ApiError, del, get, post, put } from "../../lib/api";
 import { can, useApp, wsPath } from "../../lib/app";
 import { fmtDateTime, formatLocale } from "../../lib/format";
 import { N, lang, tr } from "../../lib/i18n";
-import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad } from "../../components/ui";
+import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
   draftProblems, emptyConfig, emptyTeam, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst,
   rulesWords, sameConfig, scheduleWords, stepFinished, teamProblems, toSave, weekdayName,
   type Ability, type AbilityKind, type Agent, type AgentConfig, type AgentSummary, type Choice, type Every, type Missed, type Problem,
   type Proposal, type Recipients, type Schedule, type TeamPlan, type Template,
+  SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords, type SavedKind, type SavedThing,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
 import { Facts, Problems, said, translated, useAgents, useCatalog } from "./parts";
@@ -128,6 +129,7 @@ const dropUnsaved = (key: string) => { unsaved.delete(key); unsavedBase.delete(k
 const withARow = (c: AgentConfig): AgentConfig => ({ ...c, responsibilities: c.responsibilities.length || c.team ? c.responsibilities : [""] });
 
 type Skill = { name: string; description: string; enabled: boolean };
+const SAVED_SHOWN = 8;           // of each kind of saved thing, in the list a new agent can start from
 type Show = "all" | "chosen" | AbilityKind;
 
 export function Builder({ id, team = false }: { id?: string; team?: boolean }): ReactNode {
@@ -139,6 +141,12 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   const skills = useLoad(() => get<Skill[]>(wsPath(ws, "/skills")), [ws.id]);
   // the agents a person can start from, in the language of the interface; asked for only where a new agent begins
   const templates = useLoad<Template[]>(() => (id || team ? Promise.resolve([]) : get<Template[]>(wsPath(ws, `/agent-templates?lang=${lang()}`))), [ws.id, id, team]);
+  // what members saved in this workspace that a draft can be made from; asked for only where a new agent begins
+  const savedThings = useLoad<SavedThing[]>(() => (id || team ? Promise.resolve([]) : get<SavedThing[]>(wsPath(ws, "/agent-saved"))), [ws.id, id, team]);
+  // a page that shows one of them sends its reader here with it in the address: `#/agents/new?from=dashboard:…`
+  const [asked] = useState(() => (id || team ? null : savedFromAddress(query().get("from"))));
+  const openSaved = useRef<(thing: { kind: SavedKind; id: string }) => void>(() => undefined);
+  const openedAsked = useRef(false);
   const [draft, setDraft] = useState<AgentConfig | null>(id ? null : unsaved.get(key) || blank());
   const [brought, setBrought] = useState(Boolean(unsaved.get(key)));    // whether the form holds what was left unsaved
   const [step, setStep] = useState(0);
@@ -192,6 +200,15 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
     return () => window.removeEventListener("beforeunload", warn);
   }, [atRisk]);
   useEffect(() => { heading.current?.focus(); }, [step]);
+  useEffect(() => {
+    // Opened once, when it is decided what the form opens on, and only into an empty form: what a person had typed
+    // and not saved is not replaced by a draft they asked for on another page.
+    if (!asked || openedAsked.current || !settled) return;
+    openedAsked.current = true;
+    window.history.replaceState(null, "", "#/agents/new"); // loading the page again does not ask for it a second time
+    if (!dirty) openSaved.current(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, settled]);
 
   if (!can(ws, "editor")) return <div className="page"><div className="panel"><Empty title={tr("Editors create and change agents")}>
     {tr("You can read every agent of this workspace in Agent Studio.")}</Empty></div></div>;
@@ -251,6 +268,17 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
     setStep(0);
   }
 
+  /** Something a member saved as a draft. Like a template, it fills in the form and saves nothing. */
+  async function fromSaved(thing: { kind: SavedKind; id: string }) {
+    const out = await run(() => translated(post<Proposal>(wsPath(ws, "/agent-saved"), { kind: thing.kind, id: thing.id, lang: lang() })));
+    if (!out) return;
+    const filled = readConfig(out.config);
+    set({ ...filled, responsibilities: filled.responsibilities.length ? filled.responsibilities : [""] });
+    setProposal(out);
+    setStep(0);
+  }
+  openSaved.current = (thing) => { void fromSaved(thing); };
+
   async function save(switchOn: boolean) {
     const config = toSave(draft as AgentConfig);
     const path = wsPath(ws, "/agents");
@@ -303,6 +331,32 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
           <div><button className="btn primary" disabled={busy || !sentence.trim()} onClick={propose}>{tr("Propose a draft")}</button></div>
         </section>
       )}
+      {!agent && !isTeam && !proposal && !dirty && Boolean(savedThings.data?.length) && (
+        <section className="panel panel-pad stack studio-sentence" aria-labelledby="saved-heading">
+          <h2 className="h3" id="saved-heading">{tr("Start from something saved here")}</h2>
+          <p className="small muted" style={{ margin: 0 }}>{tr("These were saved in this workspace. Choosing one fills in the five steps for an agent that looks at the same thing. Nothing is saved, and you can change every word. The list is what was saved, by its name: nothing in it was worked out from what anybody opens or does.")}</p>
+          <ul className="studio-saved">
+            {SAVED_KINDS.filter((k) => (savedThings.data || []).some((s) => s.kind === k)).map((k) => (
+              <li key={k}>
+                <span className="small muted">{savedKindWords(k, tr)}</span>
+                <ul>
+                  {(savedThings.data || []).filter((s) => s.kind === k).slice(0, SAVED_SHOWN).map((s) => (
+                    <li key={s.id}>
+                      {/* named in full, so that saying it finds it: "The dashboard “Spend board”" */}
+                      <button type="button" className="linklike" disabled={busy} onClick={() => fromSaved(s)} aria-label={savedThingWords(s, tr)}>
+                        {s.kind === "kpis" || s.kind === "close" ? savedThingWords(s, tr) : <bdi>{s.name}</bdi>}</button>
+                      {s.kind === "dashboard" && s.count ? <span className="xs muted"> · {tr("{n} widgets", { n: s.count })}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+                {(savedThings.data || []).filter((s) => s.kind === k).length > SAVED_SHOWN && (
+                  <span className="xs muted">{tr("The {n} changed last are listed.", { n: SAVED_SHOWN })}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!agent && !isTeam && !proposal && !dirty && Boolean(templates.data?.length) && (
         <section className="panel panel-pad stack studio-sentence" aria-labelledby="templates-heading">
           <h2 className="h3" id="templates-heading">{tr("Start from a template")}</h2>
@@ -329,9 +383,11 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
         <section className="notice studio-proposal" aria-labelledby="proposal-heading">
           <div className="spread">
             <strong id="proposal-heading">{proposal.source === "template"
-              ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen }) : tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
+              ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen })
+              : proposal.source === "saved" && proposal.from ? tr("{thing}, as a draft of an agent. Nothing is saved yet.", { thing: savedThingWords(proposal.from, tr) })
+                : tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
             <button className="btn small" onClick={() => { dropUnsaved(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
-              {proposal.source === "template" ? tr("Discard the template") : tr("Discard the proposal")}</button>
+              {proposal.source === "template" ? tr("Discard the template") : proposal.source === "saved" ? tr("Discard the draft") : tr("Discard the proposal")}</button>
           </div>
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
           <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>

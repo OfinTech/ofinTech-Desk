@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, propose, review, schedule, service, sources, teams, templates,
+from desk_engine.studio import (abilities, activity, config, figures, propose, review, saved, schedule, service, sources, teams, templates,
                                 trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
@@ -68,7 +68,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         engine = ROOT / "engine" / "desk_engine"
         raised: set[str] = set()
         for path in [*(engine / "studio").glob("*.py"), engine / "routes" / "studio.py"]:
-            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_|team_)[a-z_]*)"',
+            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_|team_|saved_)[a-z_]*)"',
                                      path.read_text(encoding="utf-8")))
         # an approval is refused by the approvals themselves (decided already, out of time) and by the Studio's own
         # rules for an agent's (not this person's to decide, changes asked for too often, changes asked of a team)
@@ -306,8 +306,22 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         of_a_template = set(re.findall(r'"code": "([a-z_]+)"', inspect.getsource(templates.draft)))
         self.assertEqual(of_a_template - asked, {"abilities_not_yet"})         # the one question only a template asks
         self.assertEqual(asked | of_a_template, set(propose.QUESTION_CODES))
+        # and the questions only a draft from something saved asks (saved.py)
+        of_something_saved = set(re.findall(r'"code": "([a-z_]+)"', inspect.getsource(saved)))
+        self.assertEqual(of_something_saved, set(saved.QUESTION_CODES))
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function questionWords(", "\n}\n")))
-        self.assertEqual(worded, set(propose.QUESTION_CODES))
+        self.assertEqual(worded, set(propose.QUESTION_CODES) | set(saved.QUESTION_CODES))
+        # the kinds of saved thing, in the order they are offered, each with a heading and a way to say one of them
+        kinds = re.findall(r'"([a-z_]+)"', self.block("export const SAVED_KINDS = [", "]"))
+        self.assertEqual(kinds, list(saved.KINDS))
+        for function in ("export function savedKindWords(", "export function savedThingWords("):
+            named = set(re.findall(r'case "([a-z_]+)":', self.block(function, "\n}\n")))
+            self.assertEqual(named, set(saved.KINDS) - {"close"}, function)       # the last kind is the default of each
+        # what the address of the new-agent page may ask for is a kind and an id of the shape a request takes
+        limits = {k: getattr(m, k) for m in routes.SavedIn.model_fields["id"].metadata for k in ("pattern", "min_length", "max_length")
+                  if getattr(m, k, None) is not None}
+        self.assertEqual(limits, {"pattern": r"^[A-Za-z0-9_-]+$", "min_length": 1, "max_length": 80})
+        self.assertIn(r"/^[A-Za-z0-9_-]{1,80}$/", self.ts)
         reasons = set(re.findall(r'why === "([a-z_]+)"', self.block("export function rulesWords(", "\n}\n")))
         self.assertLessEqual(reasons, set(propose.RULES_REASONS))
         self.assertEqual(int(re.search(r"export const SENTENCE_CHARS = (\d+);", self.ts).group(1)), propose.SENTENCE_CHARS)

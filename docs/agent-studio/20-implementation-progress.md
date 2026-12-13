@@ -7,7 +7,8 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, and T1 and T2, the first two steps of phase 2. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S9 are done, which is phase 1, and T1, T2 and T3, the first three steps of phase 2. S0 read the
+repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
@@ -32,8 +33,11 @@ T2 added the flow: a plan can hold steps that no agent does (the Desk reads a fi
 ability by its own code, a person approves, a communication waits for approval and is then delivered, members are
 told a sentence), a condition can ask about a figure a source read, a plan that is unfit is refused before it is
 switched on with the reason on the step, and the builder shows the plan as a list or as a flow, with undo and redo,
-a working copy kept for its author, the plans of earlier versions and what a run will do, in words. The rest of
-phase 2 (turning saved things into an agent, a policy into rules, memory, performance) is not started.
+a working copy kept for its author, the plans of earlier versions and what a run will do, in words. T3 added a
+draft from something saved: a new agent can be started from a dashboard, a cost centre, a forecast, the KPIs that
+have a target, the month-end close or a workflow that asks the assistant one question on a timetable, as a draft
+its reader checks, changes and saves; nothing about a person is read or recorded for it. The rest of phase 2 (a
+policy into rules, memory, performance) is not started.
 
 ## The steps
 
@@ -60,7 +64,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 |---|---|---|---|---|---|---|
 | T1 | Teams: a plan of steps, each done by one of its owner's own agents or read by a person, carried out as one run whose steps are runs of those agents; what a step waits for, conditions on what the engine recorded of a step, what happens when a step does not finish, tries; limits on calls, tokens and minutes; one report put together by code | Implemented | `engine/desk_engine/studio/teams.py` (new), `config.py`, `compile.py`, `scope.py`, `schedule.py`, `service.py`, `review.py`, `activity.py`, `figures.py`; `workflows/engine.py`, `agent/harness.py`, `db.py` (migration 31); `ui/src/pages/studio/Plan.tsx` (new), `Builder.tsx`, `Agent.tsx`, `List.tsx`, `Approvals.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`; `e2e/agent_studio.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_teams.py` (39): the plan as a plan (6); no unauthorised path (11); no endless plan (14); carrying out (8). One more in `test_agent_studio_interface.py`: every code a plan and a run of it say has words in four languages. In a browser: the journey `a_team` | 13, 14, 15, 33, 34 and 35; added to 4, 6, 18, 19, 21, 32, 38, 39 and 40; two threats the list did not name | Two more of the plan's 28 lines are carried: 21 now (`15-security-test-report.md`). **Decided:** a team is made of its owner's own agents, an admin's too. **Limits:** a plan is written as a list, and a condition is about how a step went, not about a figure of the books (T2); changes cannot be asked of a team's report; a team has no test of its own; limits are for a team's run, an agent that runs alone has none of its own; the budget is in tokens, not in money; every model is scripted; migration 31 |
 | T2 | The flow: steps of a plan that no agent does (a financial data source, one ability, an approval, a communication, a notification); conditions on a figure a source read; the checks that refuse an unfit plan before it is switched on; and the builder's flow view beside the list, drawn with no library, with undo and redo, a working copy kept for its author, the plans of earlier versions and what a run will do, in words | Implemented | `engine/desk_engine/studio/sources.py` and `working.py` (new), `config.py`, `teams.py`, `service.py`, `review.py`, `activity.py`, `schedule.py`; `routes/studio.py`, `workflows/engine.py`, `app.py`, `db.py` (migration 32); `ui/src/pages/studio/Flow.tsx` (new), `Plan.tsx`, `Builder.tsx`, `Agent.tsx`, `Approvals.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/build.mjs`; `e2e/agent_studio.py`, `e2e/bundle_cache.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_flow.py` (26): the flow as a plan (7); by the Desk's own code (9); a person first (7); a working copy (3). One more in `test_agent_studio_interface.py` (what a flow may hold is the engine's) and one in `test_ui_cache.py`. `ui/test/studio.test.mjs`: 6 more, 34 in all. In a browser: the journey `a_flow` | 24; added to 1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 15, 18, 19, 20, 22, 31, 32, 33, 35 and 39; three threats the list did not name | No new line of the plan's 28 is carried: 21 still (`15-security-test-report.md`). An invalid flow is refused with the reason on its step: a missing input, a step that is not there, a cycle, an ability that may not be a step by itself, a missing approval, a figure a step does not read, too deep or too many agents, a step no run could come to, and missing error handling where a step tells people something or makes something. **Decided:** below. **Limits:** seven sources and their figures, for the latest month of the ledger, and no argument, query or comparison of two figures; a plan sends nothing to an address outside the workspace; a step the Desk does is tried again by the workflow engine's rule for a plain step, and is done again from its start after a restart, so a notification, a communication or an ability that makes a record can be made twice then; of the script only the flow view's own 6,123 bytes are loaded when it is opened, the rest at the start; blocks are moved with buttons and the keyboard, not dragged; every model is scripted; migration 32 |
-| T3 | Turn this into an agent, from things the Desk already saves and repeats | Not started | | Nothing is recorded but the saved thing itself | | No recording of the person |
+| T3 | Turn this into an agent: a draft of an agent from something a member saved (a dashboard, a cost centre, a forecast, the KPIs that have a target, the month-end close, a workflow that asks the assistant one question on a timetable), opened in the builder and saved by nobody but its reader | Implemented | `engine/desk_engine/studio/saved.py` (new), `routes/studio.py`; `ui/src/pages/studio/Builder.tsx`, `ui/src/pages/Dashboards.tsx`, `CostCentres.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_saved.py` (14): what is offered, nothing written and nothing about what anybody did read (4); the draft (7); not trusted (3). `test_agent_studio_interface.py`: the kinds, the codes, the words and the limits of an id are the engine's. `ui/test/studio.test.mjs`: 1 more, 49 in all. In a browser: the journey `from_something_saved` | Added to 1, 3, 4, 5, 7, 8, 12, 14, 24 and 31 | No new line of the plan's 28 is carried: 21 still (`15-security-test-report.md`). **Decided:** below. **Limits:** six kinds, and of a workflow one shape; of a dashboard the first ten widgets that can each be said whole in one sentence, the rest named; the sentences are words a model reads, the Desk does not compare what the agent then asks of a dataset with what the widget asks, and no model was asked to follow them; a draft from a dashboard ticks `query_dataset`, which reaches every dataset of the workspace; the agent does not follow its dashboard when that changes later; two pages have the button, which is not shown under 640 px; the words in Arabic, Spanish and French have not been read by the owner; no migration |
 | T4 | A policy into rules, each approved by a person | Not started | | A document cannot grant an ability; a description cannot override a policy | 9, 29 | |
 | T5 | Agent memory: a view for one agent, a switch to run without it, how long it is kept | Not started | | A secret is not stored; a test run writes nothing | 16 | |
 | T6 | Performance: measured figures for an agent over time | Not started | | Acceptance is never shown as accuracy | | Accuracy only where ground truth exists |
@@ -386,6 +390,60 @@ Numbers in this file come from these runs and from no other.
   of the journey on this machine, the flow view stood 65 ms after the click that first opened it, its file
   fetched from the same machine; that is one measurement and no study.
 
+- **T3, local run of 13 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `376cfcc` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,248 tests, none failed, in 229 s. The same under
+  pytest: 1,248 passed and 418 subtests in 234 s (1,234 at T2; the 14 more are the new file), counted by area in
+  `18-regression-test-report.md`. ruff S (`desk_engine`) and F (`engine`, `e2e`, `fixtures`) clean. Translations:
+  2,882 of 2,882 in each language, none missing and none unused (19 written). `npm test` in `ui/`: 49 passed (1
+  new). `python fixtures/validate.py`: 6 of 6. All eleven browser and server checks CI runs passed, one after
+  another, at the third time (below): `multi_tenant` 41 of 41, `ui_smoke`, `agent_studio` (ten journeys, with the
+  new `from_something_saved` and three screenshots of it), `agent_studio_members`, `bundle_cache`, `installable`,
+  `install_sh` 21 of 21, `figures_fit`, `site_check`, `site_serving`, `session_browser` 22 passed and 4 recorded
+  as not verified, as on every run. Not run here: the type check with React's own types, the secret scan, the
+  dependency audits, the desktop app's tests and builds, the SDK's tests and the server image.
+- **T3, each control removed in turn** (same day, same machine): 64 single changes that each break one rule of the
+  step, with `test_agent_studio_saved` and `test_agent_studio_interface` run for each as CI runs them, on a copy of
+  the step's final code. All 64 made a test fail, each one a test written for that rule. This was the second
+  pass. The first, of 59 changes, reported 55: an agent's own row could be offered as a workflow, and be turned
+  into an agent again, a forecast that had been put away could be offered or hide the version before it, and the
+  number of things listed could be anything, without a test noticing. Each got a test: an agent's row shaped like
+  a workflow that asks a question, a forecast whose newer version was put away, and more dashboards than are
+  listed. Five changes were then added with a test that did not exist at the first pass
+  (`test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did`): the list or a draft made to look at
+  the audit log, at sessions, at runs, at conversations and at a form that was not saved. The script is not in
+  the repository.
+- **T3, found while it was built**: the module's own first description of itself, and the documents written from
+  it, said the Desk keeps no account of what a person opens, clicks or types. That is not so: the Desk keeps an
+  audit log of what people do, the moment a session was last used, conversations and, since T2, a form that was
+  not saved. What is true, and is what is now written and tested, is that none of it is read to offer a saved
+  thing or to make a draft. A forecast was first offered once for each group, which hid its scenarios, though the
+  ability that reads a forecast finds it by name and scenario; it is now offered once for each scenario. A
+  dashboard's header button made the page 252 px wider than a phone's window, where it had been 68 px wider
+  before (one measurement each, headless Chromium at 390 px), so the button is not shown under 640 px.
+- **T3, two failures of the browser checks that were not this step's code.** The first sequence stopped in
+  `on_its_timetable` (S7): the journey counts hours back from the hour the clock shows and writes that into the
+  agent's row, and the scheduler, which comes round within fifteen seconds, counts the times that have passed
+  from the hour it shows then. The journey did the first in the last seconds before 02:00 and the scheduler came
+  at 02:00:08 (the run's own record), so the run that was left out said three later times had passed where the
+  journey expects two. Nothing of the engine
+  was wrong. The journey now waits for the turn of an hour that is less than 45 seconds away; before that it
+  could fail in up to about fifteen seconds of every hour, in CI too. The tests of the engine that count hours the
+  same way (`hour` in `test_agent_studio_timetable.py`, `comes` in `test_agent_studio_teams.py`) write the time
+  and call the scheduler in the next statement, a few milliseconds apart, and were left as they are. The second
+  sequence stopped with `from_something_saved` not defined: the journey had been written below the line that
+  starts the script, and until then it had only been run from a wrapper that imports the file, where that makes
+  no difference. It was moved, and the third sequence ran the script as CI does.
+- **T3, tests of earlier steps that were changed**: `test_agent_studio_interface.py` (the kinds of saved thing,
+  the three codes a draft from one can ask with, the code of a name that is refused and the limits of an id are
+  held to the engine's, and a sentence for each is required); `test_agent_studio_security.py` (the journey
+  `from_something_saved` is among those the report must name); `e2e/agent_studio.py` (the wait above). No
+  assertion was loosened.
+- **T3, the size of the interface**, same build: `app-….js` 746,207 bytes (201,629 with `gzip -9`), `chunk-….js`
+  1,154,148 (281,686), `Flow-….js` 6,123 (2,448) and `app-….css` 58,935 (11,484). Together 1,906,478 bytes of
+  script, 18,736 more than at T2, of which a browser fetches 1,900,355 when the app opens. The three dictionaries
+  grew by 10,597 bytes of source for the 19 sentences.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -482,6 +540,15 @@ Found while reading for S1; they decided how an agent is connected to the engine
   the engine does and then lets its loop come round once, so that the function which did it has run to its end;
   `under_way` waits for a step's own run to have come to the model. A test that asserts something the engine
   does a moment later without one of the two passes on a quiet machine and fails on a busy one.
+- A new kind of saved thing an agent can start from is a name in `saved.KINDS` with its rows in `saved.listing`,
+  its builder in `saved._BUILD` and its words in four languages there, and its two sentences in
+  `ui/src/lib/studio.ts` (`savedKindWords`, `savedThingWords`), or `tests/test_agent_studio_interface.py` fails.
+  It reads rows somebody saved and nothing else: a table it reads is named in one of the three sets at the top of
+  `tests/test_agent_studio_saved.py`, or
+  `test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did` fails, and none of the three is for a
+  table that keeps what somebody did.
+- A new comparison, measure or grain of a dataset query (`data/query.py`) gets words in four languages in
+  `saved.py` (`_FILTER`, `_AGG`, `_BY_GRAIN`), or `test_every_way_a_widget_asks_has_words` fails.
 - The interface is built in parts (`ui/build.mjs`). A part that is loaded later is imported with `import()` behind
   a state that says when it could not be loaded (`useFlow` in `Builder.tsx`); `e2e/bundle_cache.py` fails when a
   file the app asks for was not built or is not named by its content.
@@ -655,6 +722,22 @@ Decided while building T2 (each is in `08-workflow-engine.md`, "Steps that no ag
 - The flow view is a file of its own that a browser fetches when the view is first opened, and a file of the
   build that is gone is answered as not found.
 
+Decided while building T3 (each is in `07-agent-configuration-schema.md`, "A draft from something saved", with
+its test):
+
+- "What the Desk already saves and repeats" is six kinds of row a member saved. Nothing is inferred from use: the
+  list and a draft read no table that keeps what somebody did, and write nothing, an audit entry included.
+- The answer is a draft in the shape of a draft proposed from a sentence, so the builder, the checks and the
+  questions are the ones that exist, and there is no second way to save an agent.
+- A widget is said whole, in one sentence, or it is left out and named. Half a query is never said.
+- A thing whose own name would be refused, cut or cleaned is not turned into an agent, and the person renames it:
+  every sentence of the draft would carry the name, and an ability finds the thing by it.
+- A workflow's timetable is carried only when the builder has a shape that says exactly the same times, on the
+  workspace's clock. It is never moved to the nearest one.
+- The abilities of each kind are the module's, and each reads or calculates. A workflow's question can have
+  abilities suggested by its words, by the plain rules a sentence is read with; no model is asked.
+- A draft from the close is the month-end close template: one set of words for one job.
+
 Decided while building T1 (each is in `08-workflow-engine.md`, "A team", with its test):
 
 - A team is a record like an agent whose configuration holds a plan and no work of its own. It has no table, no
@@ -792,6 +875,22 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
   step it waited for, it does not look again at whether the run has ended meanwhile. No run of the Studio has a
   step after one that is waited for, and a workflow's run cannot be stopped from outside, so nothing reaches it
   today.
+- Whether the pages of a forecast, the KPIs, the close and a workflow should have **Turn into an agent** too.
+  Today the Dashboards and Cost centres pages have it, and the other four kinds are reached from the list where a
+  new agent begins.
+- Whether an agent drafted from a dashboard should be held to the datasets its widgets name. Today it is given
+  `query_dataset`, which reaches every dataset of the workspace, as for any agent that is given it; a scope of
+  data narrower than the abilities is not in the configuration.
+- Whether an agent made from a saved thing should follow it. Today the draft is that thing in words at the moment
+  it was asked for; a dashboard changed afterwards changes no agent.
+- Whether asking for a draft from something saved should leave an audit entry, as proposing from a sentence does.
+  Today it leaves none, by the rule that this step records nothing about anybody.
+- The words of a draft from something saved in Arabic, Spanish and French (19 strings of the interface, and in
+  the engine the sentences for a widget's measures, groupings, filters and orders and for each kind:
+  `studio/saved.py`) are the first written and have not been read by the owner.
+- Seen while building T3 and left as it is: the heading of a page of the Desk does not wrap in a narrow window,
+  so a page with several buttons beside its title is wider than a phone. The Dashboards page was 68 px wider than
+  a window of 390 px before this step. The new button is not shown under 640 px, so it adds nothing to that.
 - Seen in the pass and left as it is: `Approvals.expire_stale` is never called (an approval is closed when
   somebody asks about it or when the Studio's own round finds it); the importer's assumed date order is still not
   recorded; no dependency on a time zone database is declared for systems that do not ship one.

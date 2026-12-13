@@ -174,6 +174,7 @@ def main() -> int:
                 asked_and_decided(pg, base, out, ws, data)
                 a_team(pg, base, out, ws)
                 a_flow(pg, browser, base, out, ws)
+                from_something_saved(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -744,6 +745,12 @@ def on_its_timetable(pg: Page, base: str, out: Path, ws: str, data: Path) -> Non
     runs_path = f"/api/w/{ws}/agents/{aid}/runs"
 
     def a_time_comes(hours_ago: int) -> None:
+        # The time is counted back from the hour the clock shows now, and the scheduler, which comes round within
+        # fifteen seconds, counts the times that have passed from the hour it shows then. In the last moments of
+        # an hour the two would differ by one, so the turn of the hour is waited for first.
+        into_the_hour = time.time() % 3600
+        if into_the_hour > 3600 - 45:
+            time.sleep(3600 - into_the_hour + 1)
         at = math.floor(time.time() / 3600) * 3600 - hours_ago * 3600
         with sqlite3.connect(data / "desk.sqlite3", timeout=30) as db:
             db.execute("UPDATE workflows SET next_run_at = ? WHERE agent_id = ?", (at, aid))
@@ -1606,6 +1613,110 @@ def a_flow(pg: Page, browser: Any, base: str, out: Path, ws: str) -> None:
     except urllib.error.HTTPError as exc:
         assert exc.code == 404 and "<" not in exc.read().decode(), exc
     assert writer
+
+
+def from_something_saved(pg: Page, base: str, out: Path, ws: str) -> None:
+    """A report somebody already keeps, turned into an agent: a dashboard is made on the Dashboards page as any
+    dashboard is, and its page offers to turn it into an agent. The builder opens with a draft that says the
+    dashboard's own widgets, one sentence each; nothing exists until its reader saves it, and what is saved is an
+    agent that is not switched on. The same dashboard is offered on the new-agent page, by its name."""
+    ledger = "Alpha Trading (synthetic) · General ledger"
+    before = len(api(base, "GET", f"/api/w/{ws}/agents"))
+
+    # -- a dashboard, made the way the Dashboards page makes one ---------------------------------------------------------
+    pg.goto(f"{base}/#/dashboards")
+    pg.get_by_role("button", name="New dashboard").click()
+    field(pg, "Dataset").select_option(label=ledger)
+    field(pg, "Name (optional)").fill("Ledger at a glance")
+    pg.get_by_role("button", name="Create", exact=True).click()
+    pg.wait_for_selector("h1:text-is('Ledger at a glance')")
+    board = pg.url.rsplit("/", 1)[1]
+    widgets = api(base, "GET", f"/api/w/{ws}/dashboards/{board}")["widgets"]
+    assert len(widgets) >= 3, widgets
+    offered = [x for x in api(base, "GET", f"/api/w/{ws}/agent-saved") if x["kind"] == "dashboard"]
+    assert [(x["id"], x["name"], x["count"]) for x in offered] == [(board, "Ledger at a glance", len(widgets))], offered
+    no_sideways_scroll(pg, "the dashboard with its new button")
+    shot(pg, out / "studio-saved-dashboard.png", full=False)
+    # On a phone this page's header does not wrap, so the button is not added to it there: the page is no wider than
+    # it was. The dashboard is offered on the new-agent page at every width (below).
+    wider = "() => { const m = document.querySelector('.main'); return m.scrollWidth - m.clientWidth; }"
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    assert not pg.get_by_role("button", name="Turn into an agent").is_visible()
+    on_a_phone = pg.evaluate(wider)
+    pg.evaluate("() => document.querySelectorAll('.page-head .to-agent').forEach((b) => b.remove())")
+    assert pg.evaluate(wider) == on_a_phone, (on_a_phone, pg.evaluate(wider))
+    pg.set_viewport_size({"width": 1360, "height": 900})
+    pg.goto(f"{base}/#/dashboards")
+    pg.goto(f"{base}/#/dashboards/{board}")
+    pg.wait_for_selector("h1:text-is('Ledger at a glance')")
+    assert pg.get_by_role("button", name="Turn into an agent").is_visible()
+
+    # -- its page offers to turn it into an agent: a draft, and nothing else ---------------------------------------------
+    pg.get_by_role("button", name="Turn into an agent").click()
+    pg.wait_for_selector("text=The dashboard “Ledger at a glance”, as a draft of an agent. Nothing is saved yet.")
+    assert pg.url.endswith("#/agents/new"), pg.url                                   # the address no longer asks for it
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before                    # opening it saved nothing
+    assert field(pg, "Name").input_value() == "Ledger at a glance"
+    asked = pg.locator(".studio-proposal").inner_text()
+    for said in ("only reads or calculates. Untick any the job does not need:", "A timetable was proposed. Check when it runs."):
+        assert said in asked, f"the draft's questions do not say {said!r}:\n{asked}"
+    duties = [el.input_value() for el in pg.locator("textarea, input[type=text], input:not([type])").all()]
+    lines = [d for d in duties if d.startswith("Report “")]
+    assert len(lines) == len(widgets), (lines, [w["title"] for w in widgets])
+    assert f"Report “Rows”: the number of rows, from the dataset “{ledger}”." in lines, lines
+    assert all(f"from the dataset “{ledger}”" in line for line in lines), lines
+    every_control_is_named(pg, "the draft from a dashboard")
+    no_sideways_scroll(pg, "the draft from a dashboard")
+    shot(pg, out / "studio-saved-draft.png")
+    # what it may call reads and nothing else: the two abilities that describe and query a dataset
+    pg.locator(".wizard-steps").get_by_role("button", name="What it may read and do").click()
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    assert pg.locator("text=2 chosen, 40 at most").count() == 1
+    catalogue = {a["id"]: a for a in api(base, "GET", f"/api/w/{ws}/agent-abilities?lang=en")}
+    for name in ("query_dataset", "describe_dataset"):
+        assert catalogue[name]["kind"] == "read" and pg.get_by_label(catalogue[name]["title"], exact=True).is_checked(), name
+    pg.locator(".wizard-steps").get_by_role("button", name="Check and save").click()
+    facts = pg.locator(".facts").inner_text()
+    for said in ("Every Monday at 08:00", "Only me", "Report “Rows”"):
+        assert said in facts, f"the summary does not say {said!r}:\n{facts}"
+    pg.get_by_role("button", name="Save draft").last.click()
+    pg.wait_for_selector("h1:text-is('Ledger at a glance')")
+    made = api(base, "GET", f"/api/w/{ws}/agents/{pg.url.rsplit('/', 1)[1]}")
+    assert (made["state"], made["active_version"], made["kind"]) == ("ready", None, "agent"), made   # saved, and not switched on
+    assert api(base, "GET", f"/api/w/{ws}/agents/{made['id']}/runs")["runs"] == []
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before + 1
+
+    # -- the same dashboard is offered where a new agent begins, by its name ---------------------------------------------
+    pg.goto(f"{base}/#/agents/new")
+    pg.wait_for_selector("h2:text-is('Start from something saved here')")
+    listed = pg.locator(".studio-saved").inner_text()
+    assert "Dashboards" in listed and "Ledger at a glance" in listed and f"{len(widgets)} widgets" in listed, listed
+    every_control_is_named(pg, "the list of saved things")
+    no_sideways_scroll(pg, "the list of saved things")
+    # it stands between the sentence and the templates, where it is seen without scrolling past them
+    order = pg.locator(".main h2").all_inner_texts()
+    assert order[:3] == ["Start from a sentence", "Start from something saved here", "Start from a template"], order
+    shot(pg, out / "studio-saved-list.png", full=False)
+    pg.get_by_role("button", name="The dashboard “Ledger at a glance”").click()
+    pg.wait_for_selector("text=The dashboard “Ledger at a glance”, as a draft of an agent. Nothing is saved yet.")
+    pg.get_by_role("button", name="Discard the draft").click()
+    pg.wait_for_selector("h2:text-is('Start from something saved here')")
+    assert field(pg, "Name").input_value() == ""
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before + 1                # looking at it again saved nothing
+
+    # -- one that is not there is said in words, and the form stays empty ------------------------------------------------
+    MEANT.append((404, "POST", "/agent-saved"))
+    pg.goto(f"{base}/#/agents")
+    pg.goto(f"{base}/#/agents/new?from=dashboard:db_not_there")
+    pg.wait_for_selector("text=Dashboard not found.")
+    assert pg.url.endswith("#/agents/new") and field(pg, "Name").input_value() == ""
+    assert pg.locator(".studio-proposal").count() == 0
+    # and a kind that is no kind is not asked of the engine at all
+    pg.goto(f"{base}/#/agents")
+    pg.goto(f"{base}/#/agents/new?from=datasets:{board}")
+    pg.wait_for_selector("h2:text-is('Start from a sentence')")
+    assert pg.locator(".studio-proposal").count() == 0 and not MEANT, MEANT
 
 
 if __name__ == "__main__":

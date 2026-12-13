@@ -6,7 +6,7 @@ which tests that existed before were changed and why, where the product itself n
 was not run on this machine. It says what was measured, with the run. It is written by the people who wrote the
 code and is not an independent review.
 
-State: step T2 (the flow), on top of commit `57eaa2b` (13 December 2026). It was first written at S9, the end of
+State: step T3 (an agent from something saved), on top of commit `57eaa2b` (13 December 2026). It was first written at S9, the end of
 phase 1, and every number in it was measured again for this step.
 
 ## What "as before" is measured against
@@ -30,14 +30,14 @@ belongs to:
 | Documents, search, memory and skills | `knowledge`, `knowledge_cache`, `search`, `memory` | 28 | 28 |
 | The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 14 | 14 |
 | Running a server: health, metrics, shutdown | `health`, `observability`, `shutdown_race` | 30 | 30 |
-| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_flow`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 286 | 286 |
-| **All** | | **1,234** | **1,234** |
+| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_flow`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_saved`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 300 | 300 |
+| **All** | | **1,248** | **1,248** |
 
-948 of these are outside the Studio's own eleven files and 286 are in them. At T1 the two numbers were 947 and
-259: the flow added 27 tests to the Studio's files (26 in a new file, `test_agent_studio_flow.py`, and one in
-`test_agent_studio_interface.py`) and one to `test_ui_cache.py`. The 948 are the 922 of the starting commit and 26
-added since to the areas above by the corrections and the changes listed below. None failed, none was skipped, and
-none is marked as expected to fail.
+948 of these are outside the Studio's own twelve files and 300 are in them. At T2 the two numbers were 948 and
+286: a draft from something saved added 14 tests, all in a new file, `test_agent_studio_saved.py`, and none
+outside the Studio's files. The 948 are the 922 of the starting commit and 26 added since to the areas above by
+the corrections and the changes listed below. None failed, none was skipped, and none is marked as expected to
+fail.
 
 ## Tests that existed before and were changed
 
@@ -83,6 +83,14 @@ so that it can be merged without the Studio.
 | An approval **an agent** asked for shows its content to the agent's owner and to admins only. Approvals of conversations and of workflows are as they were, decided by any editor | `test_agent_studio_approvals.py`; the product's own `test_approvals_and_audit.py` is unchanged in what it asserts |
 | The interface is built as three files of script where it was one: the app, the code the app shares with its parts, and the flow view of Agent Studio, which a browser fetches when that view is first opened. The page names the first two, and every file still carries its content hash | `e2e/bundle_cache.py` |
 | A request for a file under `/assets/` that the build does not have is answered 404 in plain text and is not kept by the browser. It used to be answered with the app's page, like any address of the app. Every other address is as it was | `test_ui_cache.py`: `test_a_file_of_the_build_that_is_gone_is_not_answered_with_the_app` |
+
+Two pages the Studio did not add were changed for it, and not because of a defect. The Dashboards page, for a
+dashboard that has widgets, and the Cost centres page, for a cost centre that is not closed, show an editor one
+more button, **Turn into an agent**, which opens Agent Studio's builder on a draft
+(`12-user-guide.md`, "Starting from something saved here"). It is not shown in a window narrower than 640 px,
+where the heading of a page does not wrap, so that the page is no wider than it was. Nothing else on either page
+changed: `e2e/agent_studio.py` (`from_something_saved`) presses the button and measures the page on a phone with
+and without it, and `e2e/ui_smoke.py`, which visits both pages, is unchanged and passes.
 
 Nothing else of the existing product was changed on purpose. The workflow engine gained calls into the Studio at
 the points where a run of an agent differs from a workflow's run (its abilities, its owner, its approvals, its
@@ -137,21 +145,27 @@ their result.
 
 Every number in this file is from these runs and from no other, all of 13 December 2026 on one machine (Python
 3.13.18 with library versions older than the pins; Node for the interface; headless Chromium through Playwright),
-on commit `4db336f` with the changes of T2 on top. CI has not run on any commit of this branch.
+on commit `376cfcc` with the changes of T3 on top. CI has not run on any commit of this branch.
 
-- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,234 tests passed and 418 subtests, in 236 s. The table
+- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,248 tests passed and 418 subtests, in 234 s. The table
   by area is counted from that file's test cases.
-- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,234 tests, none
-  failed, in 241 s. The two are both run since T1, because a test that asserted something the engine does a moment
+- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,248 tests, none
+  failed, in 229 s. The two are both run since T1, because a test that asserted something the engine does a moment
   later passed under the first and failed under the second.
 - `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine`, and `ruff check --select F` over `engine`,
   `e2e` and `fixtures`: clean.
-- In `ui/`: translations 2,863 of 2,863 in each of three languages; `npm test`: 48 passed; the build: three files
-  of script, `app-….js` 743,669 bytes (200,979 with `gzip -9`), the shared `chunk-….js` 1,137,950 (277,811) and
-  `Flow-….js` 6,123 (2,450), and `app-….css` 58,532 (11,432). A browser fetches the first two and the stylesheet
-  when the app opens, which is 1,881,619 bytes of script where T1 had 1,771,868 in one file; the third is fetched
-  when the flow view is first opened. What each step added is in `20-implementation-progress.md`.
+- In `ui/`: translations 2,882 of 2,882 in each of three languages; `npm test`: 49 passed; the build: three files
+  of script, `app-….js` 746,207 bytes (201,629 with `gzip -9`), the shared `chunk-….js` 1,154,148 (281,686) and
+  `Flow-….js` 6,123 (2,448), and `app-….css` 58,935 (11,484). A browser fetches the first two and the stylesheet
+  when the app opens, which is 1,900,355 bytes of script where T2 had 1,881,619; the third is fetched when the
+  flow view is first opened. What each step added is in `20-implementation-progress.md`.
 - The eleven checks of the table above, one after another, each with exit code 0: `multi_tenant` (41 of 41),
   `ui_smoke`, `agent_studio`, `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` (21 of 21),
-  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified).
+  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified). That was
+  the third time they were run for this step. The first time `agent_studio` stopped in `on_its_timetable`, a
+  journey that has been there since S7: it counts the hours back from the hour the clock shows, it did so in the
+  last seconds before 02:00, and the scheduler came round eight seconds after 02:00, when one more time of the
+  timetable had passed than the journey expected. The journey now waits for the turn of an hour that is less than 45 seconds
+  away, and no code of the engine was changed. The second time it stopped because this step's journey had been
+  written below the line that starts the script. The other ten checks passed all three times.
 - `python fixtures/validate.py`: 6 of 6 fixtures read as expected.

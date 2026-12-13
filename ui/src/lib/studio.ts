@@ -586,16 +586,55 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "team_ability_not_direct": return tr("This ability cannot be a step by itself. Give it to an agent of the plan instead.");
     case "team_not_approved": return tr("Nobody had read or approved what this step needs a person for in this run, so it did not start.");
     case "test_team": return tr("A team has no test of its own. Test each of its agents.");
+    case "saved_name_refused": return tr("Its name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder, something that looks like a secret or a character nobody can see. Rename it and try again.");
     default:
       // an approval that no longer stands is refused with the reason its run ended for
       return code.startsWith("approval_") ? runReasonWords(code.slice("approval_".length), tr) : null;
   }
 }
 
-// ---- a draft proposed from a sentence, or opened from a template (desk_engine/studio/propose.py, templates.py) --
+// ---- a draft proposed from a sentence, opened from a template, or made from something saved --------------------
+// (desk_engine/studio/propose.py, templates.py, saved.py)
 export type Question = { code: string; step: number; names?: string[]; count?: number };
-export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template";
-  why_rules: string | null; template?: string };
+export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved";
+  why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string } };
+
+/** The kinds of thing a member saved that a draft can be made from (saved.py), in the order they are offered. */
+export const SAVED_KINDS = ["dashboard", "workflow", "cost_centre", "forecast", "kpis", "close"] as const;
+export type SavedKind = (typeof SAVED_KINDS)[number];
+/** One of them. Its name is the words of whoever saved it; `count` is a dashboard's widgets, or the KPIs with a target. */
+export type SavedThing = { kind: SavedKind; id: string; name: string; count: number | null; updated_at: number | null };
+
+/** A kind of saved thing, as the heading its things are offered under. */
+export function savedKindWords(kind: SavedKind, tr: Tr): string {
+  switch (kind) {
+    case "dashboard": return tr("Dashboards");
+    case "workflow": return tr("Workflows that ask the assistant one question on a timetable");
+    case "cost_centre": return tr("Cost centres");
+    case "forecast": return tr("Forecasts");
+    case "kpis": return tr("KPIs");
+    default: return tr("Month-end close");
+  }
+}
+
+/** One saved thing, said in full: what a draft says it was made from, and what the two things with no name of their
+ *  own are offered as. */
+export function savedThingWords(thing: { kind: SavedKind; name: string }, tr: Tr): string {
+  switch (thing.kind) {
+    case "dashboard": return tr("The dashboard “{name}”", { name: thing.name });
+    case "workflow": return tr("The workflow “{name}”", { name: thing.name });
+    case "cost_centre": return tr("The cost centre “{name}”", { name: thing.name });
+    case "forecast": return tr("The forecast “{name}”", { name: thing.name });
+    case "kpis": return tr("The KPIs that have a target or a warning level");
+    default: return tr("The month-end close, last opened for {name}", { name: thing.name });
+  }
+}
+
+/** A saved thing asked for in the address of the new-agent page, as `kind:id` (`#/agents/new?from=dashboard:…`). */
+export function savedFromAddress(value: string | null): { kind: SavedKind; id: string } | null {
+  const [kind, id] = (value || "").split(":", 2);
+  return (SAVED_KINDS as readonly string[]).includes(kind) && /^[A-Za-z0-9_-]{1,80}$/.test(id || "") ? { kind: kind as SavedKind, id } : null;
+}
 /** An agent a person can start from, in their language (desk_engine/studio/templates.py). */
 export type Template = { id: string; name: string; description: string; responsibilities: string[];
   abilities: { id: string; title: string }[]; asks_first: { id: string; title: string }[]; schedule: Schedule };
@@ -614,6 +653,11 @@ export function questionWords(q: Question, titles: Map<string, string>, tr: Tr, 
     case "no_timetable": return tr("No timetable was proposed, so it runs only when you start it.");
     case "result_for_others": return tr("The result would go to other people. A person reads it first unless you change that.");
     case "not_taken": return tr("Parts of the proposal were not taken, because a proposal may only fill in this form: {n}.", { n: q.count ?? 0 });
+    case "saved_left_out": return names
+      ? tr("{n} of its widgets could not each be said whole in one sentence and were left out, among them: {names}. Write what the agent reports for them yourself.", { n: q.count ?? 0, names })
+      : tr("{n} of its widgets could not each be said whole in one sentence and were left out. Write what the agent reports for them yourself.", { n: q.count ?? 0 });
+    case "saved_words_not_taken": return tr("Its question was not carried over: it is longer than an agent's rules may be, or it holds a placeholder or something that looks like a secret. Write what the agent does yourself.");
+    case "saved_timetable_not_taken": return tr("Its timetable was not carried over: none of the builder's timetables says exactly the same times, or it keeps a clock other than the workspace's. Set when the agent runs.");
     default: return q.code;
   }
 }

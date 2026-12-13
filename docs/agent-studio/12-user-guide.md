@@ -1,7 +1,7 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T2: an agent made from a sentence, from a
-template or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
+**What this file is.** How to use Agent Studio as it stands after step T3: an agent made from a sentence, from a
+template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
 after; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
@@ -95,6 +95,47 @@ Two things worth knowing before you rely on one:
 The five were tried on invented books written for the purpose, against answers worked out separately from the
 Desk: `06-financial-integrity.md` has the figures and the tests. Those books cannot be loaded from the interface
 yet.
+
+## Starting from something saved here
+
+A workspace usually holds, already saved, the things somebody looks at again and again. **New agent** lists them
+under **Start from something saved here**, between the sentence box and the templates, when there are any:
+
+| What was saved | The agent it becomes |
+|---|---|
+| A **dashboard** with widgets | Reports the same figures on a timetable. One line of *What it is responsible for* for each widget says what the widget asks of its data: "Report “Spend by month”: the sum of “Debit” for each month of “Date”, from the dataset “General ledger”, only where “Account code” is one of “6100”, “6200”." |
+| A **cost centre** that is not closed | What it has cost, its budget and when that runs out if it has a budget, its largest lines, and what was paid |
+| A **forecast**, each scenario by itself | The latest month against the forecast, the lines furthest from it, and the lowest cash |
+| The **KPIs** that have a target or a warning level | Each of them against its target, and the ones that are off it |
+| The **month-end close** | The month-end close template (above) |
+| A **workflow** that asks the assistant one question on a timetable | The same question, on the same timetable, told to the same people. Any other workflow stays a workflow and is not listed |
+
+A dashboard's own page and a cost centre's own page have a button for the same thing, **Turn into an agent**.
+
+Choosing one fills in the five steps, like a template. Then it is your agent:
+
+- Nothing is saved and nothing is switched on. Read each step, change any word, and save. **Discard the draft**
+  gives the empty form back. What you save is an agent that is not switched on.
+- It ticks only abilities that read or calculate, and the page lists them first. A draft from a dashboard ticks
+  *Total and group the figures of a dataset*, which can read any dataset you can read, not only the dashboard's:
+  untick it if that is more than you want the agent to have.
+- **A widget is said whole or not at all.** When a widget cannot be put into one sentence with nothing left out (a
+  column or a dataset that is no longer there, a list of more than twelve values, more than one order, a sentence
+  too long), it is left out and the page names it. Add what the agent should report for it yourself. The first ten
+  widgets that can be said are; a dashboard with more has the rest named in the same way.
+- **A workflow's timetable is carried only when the builder has the same one.** If it has none that says exactly
+  the same times, or the workflow keeps a clock other than the workspace's, the draft has no timetable and the
+  page says so. A question that is too long for an agent's rules, or that holds a placeholder such as
+  `{{trigger.input}}`, is not carried, and you write what the agent does.
+- A thing whose own name cannot be used in an agent's words (it holds a placeholder, or something that looks like
+  a password or a key) is not turned into an agent, and the page says to rename it.
+
+**This list is what was saved, and nothing else.** It is not worked out from what you open, click or type, or
+from your habits: the Desk reads the saved things themselves, and not its audit log, your sessions or your
+conversations. Opening the list and opening a draft write nothing down.
+
+What the sentences of a draft from a dashboard ask for is yours to check, as with any agent: try it with **Test**
+before you switch it on. The Desk does not compare what the agent reports with what the dashboard shows.
 
 ## Creating an agent
 
@@ -489,8 +530,11 @@ people as if it had been checked. These are enforced by the engine on every step
 
 ## Limits today
 
-- An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
-  already repeats comes with a later step.
+- An agent is made from a sentence, from one of five templates, from something saved in the workspace, or by
+  hand. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
+  close and a workflow that asks one question on a timetable; a saved file, a saved search or a conversation
+  cannot. On a phone the **Turn into an agent** button is not on a dashboard's or a cost centre's page; the list
+  under **New agent** is.
 - The flow shows the steps in the rows they run in. It does not draw a line for every wait between two steps:
   each block says what it waits for in words. Steps are moved with buttons and the keyboard, not by dragging.
 - A step the Desk does by itself reads the latest month of the ledger. A plan cannot name another month, give an

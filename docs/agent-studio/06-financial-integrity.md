@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step T2: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T3: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -99,6 +99,31 @@ only in the ledger and two only on the statement; cash 171,482.49, 25,926.23 a m
 expenses as the cost accounts add up; and five KPIs against what the KPIs page itself computes. A source reads the
 latest month of the ledger; a plan cannot name another.
 
+## A dashboard said in sentences
+
+A draft made from a dashboard (`07-agent-configuration-schema.md`, "A draft from something saved") does not copy
+any figure. It says, one sentence for each widget, what the widget asks of its dataset, and the agent works the
+figures out again with `query_dataset` each time it runs. What keeps that from going wrong quietly, each with its
+test in `engine/tests/test_agent_studio_saved.py`:
+
+- **A widget is said whole or not at all.** The measure, the grouping, every filter with its value, the order and
+  the number of rows are in the sentence, or the widget is left out and named: a dataset or a column that is gone,
+  a value that is not a plain one, a list of more than twelve values, more than one order, a sentence longer than
+  a responsibility may be. A filter is never dropped to make a sentence fit (`test_half_a_query_is_never_said`).
+- **A number is said as it was typed.** `5000.0` is 5000 and `1234567.89` is 1234567.89; a value that is not a
+  number at all is not said as one (the same test).
+- **A column is called what its dataset calls it**, so that the sentence names something the dataset has
+  (`test_a_dashboard_is_said_widget_by_widget`).
+- **"The last six months" means what the widget means.** A widget's two filters on time are counted from the
+  latest date the data holds, not from today, and their sentences say so
+  (`test_a_dashboard_is_said_widget_by_widget`).
+- **The figures the agent then reports are held like any agent's.** A figure in its result that is in nothing its
+  abilities answered is named, and the result is read by a person before it reaches anybody but its owner (above).
+
+What is not checked: that the query the agent asks is the query the sentence describes. The sentence is the
+agent's instruction, in words a person can read and change; the Desk does not compare the agent's query with the
+widget's, and no test asked a model to follow one.
+
 ## When the data is not there
 
 An ability whose data is missing (the ledger was removed, a connection was taken away) is not offered to a model at
@@ -174,6 +199,9 @@ way today is only this:
 
 - no template ticks `query_dataset`, so an agent made from one cannot total a mixed column unless a person ticks
   that ability;
+- a draft made from a dashboard does tick it, because a dashboard's widgets are such totals. The draft opens with
+  the question that names the ability, its rules say to report each currency on its own, and a widget that totals
+  a mixed column gives on the dashboard's own page the same total the agent would be asked for;
 - the receivables template's instructions say to report each currency on its own;
 - the synthetic invoices keep the amount in the invoice's currency and the amount in SAR in separate columns, and
   the test that shows what a person gets by ticking the ability groups by currency
@@ -274,6 +302,8 @@ never handed what the failed try had read.
   figure in what the agent read; it does not read the sentence.
 - That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.
 - That a test on a day in the past is what a run on that day would have been. It reads today's data cut by date.
+- That an agent made from a dashboard reports the figures the dashboard shows. The draft says what each widget
+  asks; what a model does with those sentences was not tested.
 - Anything about a company's real books. The comparison is with books written for the purpose, in one currency,
   with one bank account, no sales tax, no fixed assets and no loans.
 - Ageing from a due date. The ageing report counts from the document's date and says so; the due-date figure in the

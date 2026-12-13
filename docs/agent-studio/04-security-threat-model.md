@@ -6,19 +6,20 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step T2, the second of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
+State: step T3, the third of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
 an agent's runs through the workflow engine, the section's pages, a draft proposed from a sentence, five
 templates with the synthetic books they are tried on, the test run, the timetable, an agent's approvals with
 the account of what it did, a team: a plan whose steps are runs of its owner's agents, and since T2 steps of a plan
 that the Desk does by its own code, a condition on a figure of the books, a communication that waits for approval,
-and the working copy the builder keeps. A row names the step that
+and the working copy the builder keeps, and since T3 a draft made from something a member saved. A row names the step that
 closed it and the tests that hold it: those of S1 are in `engine/tests/test_agent_studio_record.py`, those of S2 in
 `engine/tests/test_agent_studio_abilities.py`, those of S4 in `engine/tests/test_agent_studio_propose.py`, those
 of S5 in `engine/tests/test_agent_studio_templates.py`, those of S6 in
 `engine/tests/test_agent_studio_test_run.py`, those of S7 in `engine/tests/test_agent_studio_timetable.py` and
 those of S8 in `engine/tests/test_agent_studio_approvals.py`, those of S9 in
-`engine/tests/test_agent_studio_security.py`, those of T1 in `engine/tests/test_agent_studio_teams.py` and those
-of T2 in `engine/tests/test_agent_studio_flow.py`, unless another file is named. The plan's closing list of tests is gone
+`engine/tests/test_agent_studio_security.py`, those of T1 in `engine/tests/test_agent_studio_teams.py`, those
+of T2 in `engine/tests/test_agent_studio_flow.py` and those of T3 in `engine/tests/test_agent_studio_saved.py`,
+unless another file is named. The plan's closing list of tests is gone
 through line by line in `15-security-test-report.md`. Rows about imports, the catalog and the gateway are open, and
 so are the limits that rows 14 and 33 still name: on an agent that runs alone, and on a workspace as a whole. What is marked covered under *Today* is what the product
 already does for workflows, approvals and the assistant, which the Studio reuses.
@@ -182,6 +183,38 @@ must close it. Until that step is merged with its test, the row is open.
 - **A figure nothing supports, in one step of several:** the checks of the steps' results are taken together, and
   such a figure in any of them holds the whole report for a person before it reaches others:
   `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report`.
+
+**Added to the rows above by a draft from something saved (T3).** The tests are in
+`engine/tests/test_agent_studio_saved.py`:
+
+- **Rows 1, 3 and 4, whose a saved thing is:** the list and a draft are for an editor of the workspace the thing
+  is in. Every member can already read each of these on its own page, so nobody is shown more; a thing of another
+  workspace is not offered and is not found by its id, for any of the six kinds:
+  `test_it_is_of_one_workspace_and_for_those_who_may_make_an_agent`.
+- **Rows 5, 12 and 14, what a request or a saved thing can give an agent:** the request holds a kind, an id and
+  the language of the answer, and nothing else. The abilities a draft ticks are the module's for each kind, each
+  of which reads or calculates, checked against the registry and against the person who asked; a workflow's
+  question can have abilities suggested by its words, and one that makes, changes or sends is never ticked. A
+  draft is not an agent: nothing is saved, and what its reader saves is not switched on:
+  `test_what_a_saved_thing_holds_cannot_give_an_agent_anything`, `test_a_dashboard_is_said_widget_by_widget`,
+  `test_the_month_end_close_is_the_template`.
+- **Rows 7, 8 and 31, another member's words:** a dashboard's name, a widget's title, a filter's value and a
+  workflow's question may have been written by somebody other than the person who opens the draft. They are put
+  into the draft as a person's own words are, inside quotes where they are a name or a value; one that holds a
+  placeholder or something that looks like a secret, a card number or a bank identifier is left out, and is in no
+  part of the answer; a thing whose own name is refused is not turned into an agent:
+  `test_a_secret_or_a_placeholder_in_a_saved_thing_is_not_carried`.
+- **Row 24, a query as words:** a widget's query is said in a sentence built from tables of words in the engine,
+  with the widget's column names and values inside quotes. Nothing of a widget is run to make the draft except
+  the lookup of its dataset by name, and the agent's own queries go through `query_dataset`, which takes no SQL:
+  `test_every_way_a_widget_asks_has_words`, `test_half_a_query_is_never_said`.
+
+One thing the plan asks of this step is not a row above, and is held by two tests: **nothing about a person is
+read or recorded.** The step adds no table and no log, and neither route writes a row or an audit entry
+(`test_nothing_is_written_to_offer_or_to_draft`). What the Desk keeps about what people did (its audit log,
+sessions, conversations, runs, approvals, notifications, a form that was not saved) is not read to offer a thing
+or to make a draft, and nothing is worked out from when or how often anybody did something
+(`test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did`).
 
 **Added to the rows above by the flow (T2).** The tests are in `engine/tests/test_agent_studio_flow.py`:
 

@@ -173,6 +173,8 @@ function CostCentreView({ id }: { id: string }): ReactNode {
             <input type="file" hidden accept=".xlsx,.docx" disabled={busy} onChange={(e) => { void importBudget(e.target.files?.[0]); e.target.value = ""; }} /></label>}
           {editor && <TemplateLinks kinds={["budget"]} />}
           {editor && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />{tr("Edit")}</button>}
+          {editor && c.status !== "closed" && <button className="btn to-agent" onClick={() => go(`agents/new?from=cost_centre:${c.id}`)}>
+            <Icon name="agent" />{tr("Turn into an agent")}</button>}
           {editor && <button className="btn ghost" aria-label={tr("Delete")} onClick={() => setConfirm(true)}><Icon name="trash" /></button>}
         </>} />
       {editing && <Editor ledgers={ledgers.data || []} cc={c} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); cc.reload(); }} />}

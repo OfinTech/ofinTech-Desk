@@ -150,6 +150,9 @@ function DashboardView({ id }: { id: string }): ReactNode {
           {can(ws, "editor") && <button className="btn" onClick={() => setEditing({ index: null, widget: { title: "", type: "bar", width: 1,
             query: { dataset: "", measures: [{ column: "", agg: "sum" }], group_by: [], filters: [], sort: [], limit: 1000 } } })}>
             <Icon name="plus" />{tr("Add widget")}</button>}
+          {/* an agent that reports the same figures on a timetable: opened as a draft in Agent Studio, where nothing is saved until its reader saves it */}
+          {can(ws, "editor") && widgets.length > 0 && <button className="btn to-agent" onClick={() => go(`agents/new?from=dashboard:${d.id}`)}>
+            <Icon name="agent" />{tr("Turn into an agent")}</button>}
           {can(ws, "editor") && <button className="btn danger" onClick={() => setConfirm(true)}><Icon name="trash" /></button>}
         </>} />
       {widgets.length === 0 && <div className="panel"><Empty title={tr("This dashboard is empty")}>{tr("Add a widget, or ask the assistant: “Add a chart of expenses by month to")}{" "}{d.name}”.</Empty></div>}

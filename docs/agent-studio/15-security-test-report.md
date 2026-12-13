@@ -3,11 +3,11 @@
 **What this file is.** The plan for the Studio ends with a list of things that must each be shown by a test against
 the engine, not by a button being absent. This file goes through that list line by line: the test that carries
 the line today, or the step that still has to add it. It then says what the security pass at the end of phase 1
-found and changed, what teams and the flow added, how each control was checked by taking it away, and what was not
-tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
+found and changed, what teams, the flow and a draft from something saved added, how each control was checked by
+taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step T2 (the flow), the second of phase 2, on top of commit `57eaa2b` (13 December 2026). The rest of
-phase 2 (turning saved things into an agent, a policy turned into rules, memory, performance) and phase 3 (export,
+State: step T3 (an agent from something saved), the third of phase 2, on top of commit `57eaa2b` (13 December
+2026). The rest of phase 2 (a policy turned into rules, memory, performance) and phase 3 (export,
 import, the catalog, governance, the gateway) are not built; their lines are marked *open* and name the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here
@@ -64,7 +64,9 @@ files of that name after the same beginning.
 | A copied agent leaks no customer data (written here for export and import) | Nothing: there is no export | open, E1 |
 
 Of the 28 lines, 21 are carried: the 19 of phase 1, and a team's path and an endless flow, which T1 carries. T2
-carries no new line; it adds tests to three that were carried.
+carries no new line; it adds tests to three that were carried. T3 carries none either: none of the 28 is about
+turning saved things into an agent, and what the plan asks of that step is told under *What a draft from something
+saved added*.
 Three are open and nothing of them exists yet (an imported template, the gateway's caller, what an export
 carries). Four are carried for what exists and open for the rest: an agent's permissions (the page that shows them
 is E3), a document and a description (a policy turned into rules is T4), and a stop (E3).
@@ -165,19 +167,38 @@ three things were found while it was built. Each with its test in `test_agent_st
 | **A run that ends takes with it a step that was waiting to be tried again.** A rule the engine had, and that no test showed until such waits existed | A step the Desk does is tried again after a wait inside its own run. Were a stop to leave that wait running, the ability would be called once more, half a minute after its run had ended | `test_a_step_that_waits_to_be_tried_again_is_not_tried_once_its_run_has_ended` |
 | **The working copy is its author's alone.** | It holds what a person typed before any rule on a configuration was applied to it, so it is given to nobody else, is never a version and holds no secret | `test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`, `test_what_it_may_hold` |
 
+## What a draft from something saved added (T3)
+
+A new agent can be started from something a member saved in the workspace: a dashboard, a cost centre, a forecast,
+the KPIs that have a target, the month-end close, or a workflow that asks the assistant one question on a
+timetable (`07-agent-configuration-schema.md`, "A draft from something saved"). The plan asks four things of this
+step, and none of them is a line of the list above. Each with its test in `test_agent_studio_saved.py`:
+
+| What the plan asks | How it is held | Test |
+|---|---|---|
+| **Only from things the Desk already saves and repeats.** | What is offered is read from six kinds of row a member saved, by name. A workflow is offered only when it asks the assistant one question on a timetable and then tells members; an agent's own row is not a workflow | `test_what_is_offered_is_what_somebody_saved`, `test_a_workflows_question_and_its_timetable` |
+| **No keylogging, no screen or session recording, no capture of credentials or of what is typed in a form, no tracking of behaviour.** | The step adds nothing that records a person: no table, no log and no audit entry, and the interface asks the Desk for the list and for a draft of what a person chose and sends it nothing else. Every table of the database is the same before and after the list is read and a draft is made of each kind in each language. And it reads nothing that does: SQLite is asked which tables the list and the drafts read, and they are the saved things, the dataset a widget names and what decides which abilities the asker can use. The audit log, sessions, conversations, runs, approvals, notifications and a form that was not saved are not among them, so nothing is worked out from when or how often somebody did something | `test_nothing_is_written_to_offer_or_to_draft`, `test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did` |
+| **Safe, editable, declarative steps.** | The draft is a configuration like any other: words a person can change, abilities by name, a timetable. It ticks only abilities that read or calculate; one that makes or changes something is offered as a question. What a saved thing holds is put in as a person's own words are, or left out and named, and what it says to do is not done. A secret or a placeholder in it is in no part of the answer | `test_what_a_saved_thing_holds_cannot_give_an_agent_anything`, `test_a_secret_or_a_placeholder_in_a_saved_thing_is_not_carried`, `test_half_a_query_is_never_said` |
+| **Reviewed and confirmed before it is saved or switched on.** | Neither route saves anything. The builder opens on the draft with what it leaves to decide; what its reader then saves is an agent that is not switched on and has never run | `test_a_dashboard_is_said_widget_by_widget`, and in a browser `from_something_saved` |
+
+It is also held to the rule every route is held to: the list and a draft are for an editor of the workspace the
+thing is in, and a thing of another workspace is not found by its id
+(`test_it_is_of_one_workspace_and_for_those_who_may_make_an_agent`).
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
 one at a time and the tests run; the count for each step is in `20-implementation-progress.md` under its run. For
-the pass at the end of phase 1, for teams and for the flow: see *The runs* at the end of this file.
+the pass at the end of phase 1, for teams, for the flow and for a draft from something saved: see *The runs* at
+the end of this file.
 
 ## In a browser
 
 `e2e/agent_studio.py` (one person, desktop mode) and `e2e/agent_studio_members.py` (six people on a Team Server,
 each in a browser of their own) drive the built interface in Chromium against a real engine with its own
-scheduler and a fake model. Of the plan's nineteen journeys, sixteen are in these two files: the fourteen that
-phase 1 can carry, creating a team, and building a conditional flow. The other three need turning a report into an
-agent, import, and the workspace's stop, and are not written.
+scheduler and a fake model. Of the plan's nineteen journeys, seventeen are in these two files: the fourteen that
+phase 1 can carry, creating a team, building a conditional flow, and turning a report into an agent. The other two
+need import and the workspace's stop, and are not written.
 
 | The plan's journey | Where |
 |---|---|
@@ -191,7 +212,8 @@ agent, import, and the workspace's stop, and are not written.
 | an agent meets a malicious document | `agent_studio_members.py`: `the_books_hold_an_order` |
 | creates a team | `agent_studio.py`: `a_team` (two agents and a reading in a plan written as a list; the plan's steps on the run's panel; the reading approved under Approvals; one report; the same plan in Arabic, right to left) |
 | builds a conditional flow | `agent_studio.py`: `a_flow` (in the flow view: financial data, an agent, a notification beside it and a communication on a condition about a figure; a block refused with the reason on it; a block moved and removed with the keyboard and brought back with undo; the same plan in the list; what a run will do; what was typed still there after the page is loaded again; the flow on a phone; a run in which the Desk reads the books, the agent repeats the figure, and the communication is approved and delivered; an earlier version's plan brought back; the flow in Arabic; and a file of the flow that is gone, said in words) |
-| turns a report into an agent; imports a community template; an administrator uses the stop | Not written: T3, E1 and E2, E3 |
+| turns a report into an agent | `agent_studio.py`: `from_something_saved` (a dashboard made on the Dashboards page; its page's own button; the builder open on a draft that says each widget in a sentence, with nothing saved; the two abilities it ticks, which read; saved as an agent that is not switched on; the same dashboard offered where a new agent begins; one that is not there said in words; the button not added to a header that does not wrap on a phone) |
+| imports a community template; an administrator uses the stop | Not written: E1 and E2, E3 |
 
 ## What was not tested
 
@@ -213,7 +235,7 @@ agent, import, and the workspace's stop, and are not written.
 Every number in this file is from these runs and from no other. They were made on one machine, with Python 3.13.18
 and library versions older than the repository pins; CI, on Python 3.12 with the pinned versions, is the authority
 and has not run on this commit. The first five are of the pass at the end of phase 1 (S9), the sixth is of teams
-(T1) and the last is of the flow (T2).
+(T1), the seventh of the flow (T2) and the last of a draft from something saved (T3).
 
 - **The engine suite**, 12 December 2026, on the tree of this step (commit `c04b2d0` with this step's changes on
   top): `python -m pytest tests -q` in `engine/`: 1,166 tests passed and 400 subtests, in 217 s; none failed, none
@@ -271,3 +293,22 @@ and has not run on this commit. The first five are of the pass at the end of pha
   `python e2e/agent_studio_members.py` passed. **The interface:** 2,863 of 2,863 strings in Arabic, Spanish and
   French, none missing and none unused; `npm test` in `ui/`: 48 passed. The type check that CI runs was not run
   here.
+- **A draft from something saved (T3)**, 13 December 2026, same machine, on commit `376cfcc` with that step's
+  changes on top. The engine suite as CI runs it, `python -m unittest discover -s tests -t .` in `engine/`: 1,248
+  tests, none failed, in 229 s; and `python -m pytest tests -q`: 1,248 passed and 418 subtests in 234 s.
+  `tests/test_agent_studio_saved.py` holds 14 of them. **Each control taken away in turn:** 64 single changes, each
+  of which breaks one rule of this step (a thing of another workspace found by its id, a viewer given the list, an
+  agent's own row offered as a workflow, a widget's sentence cut to fit, a column that is gone said by the widget's
+  own word, a name cleaned without a word, a timetable moved to the nearest shape, a draft or the list written
+  down, the list put together with a look at the audit log, a draft that looks at its asker's conversations, and so
+  on), with `test_agent_studio_saved.py` and `test_agent_studio_interface.py` run for each. All 64 made a test
+  fail, and for each the failing test is one written for that rule. This was the second pass. The first, of 59
+  changes, left four unnoticed (an agent's own row offered as a workflow, and turned into an agent again; a
+  forecast that was put away offered; the number of things listed), which each got a test; five changes were added
+  with the test of what is read. **In a browser:** `python e2e/agent_studio.py` passed with the journey
+  `from_something_saved` (ten journeys, three screenshots of this one), and `python e2e/agent_studio_members.py`
+  passed. That was the third run of the checks one after another, and the first two are told in
+  `20-implementation-progress.md`: one stopped in a journey of the timetable at the turn of an hour, and one
+  because the new journey was written below the line that starts the script. **The interface:** 2,882 of 2,882
+  strings in Arabic, Spanish and French, none missing and none unused; `npm test` in `ui/`: 49 passed. The type
+  check that CI runs was not run here.

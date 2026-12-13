@@ -18,6 +18,7 @@ import {
   ASKED_FOR, CHECKPOINT_KINDS, COMPARISONS, FIGURE_WORDS, HISTORY_KEPT, HISTORY_TYPING_MS, MESSAGE_CHARS, RESULT_KINDS, STEP_KINDS,
   TELLING_KINDS, UNITS, comparisonWords, conditionsAgainst, emptyHistory, figureWords, historyChange, historyRedo, historyUndo, kindWords,
   planCatalog, planRows, planWaits, readWhen, sourceOf, stepFinished, tidySteps, unitWords,
+  SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -770,4 +771,34 @@ test("a flow's steps, figures and conditions are said in the reader's words", ()
     assert.ok(words && words !== "the engine's own words", code);
   }
   assert.ok(refusalWords("team_ability_not_direct", tr));
+});
+
+test("something saved is offered by its kind and its name, and asked for in an address only as a kind and an id", () => {
+  // each kind has a heading of its own, and one thing of each is said in full
+  assert.equal(new Set(SAVED_KINDS.map((k) => savedKindWords(k, tr))).size, SAVED_KINDS.length);
+  const one = SAVED_KINDS.map((kind) => savedThingWords({ kind, name: "Spend board" }, tr));
+  assert.equal(new Set(one).size, SAVED_KINDS.length);
+  assert.equal(savedThingWords({ kind: "dashboard", name: "Spend board" }, tr), "The dashboard “Spend board”");
+  assert.equal(savedThingWords({ kind: "close", name: "2026-11" }, tr), "The month-end close, last opened for 2026-11");
+  // the KPIs that have a target are one thing in a workspace, with no name of its own
+  assert.ok(!savedThingWords({ kind: "kpis", name: "" }, tr).includes("“"));
+  for (const words of one) assert.ok(!words.includes("{name}"), words);
+  // the address of the new-agent page: `?from=kind:id`, and nothing that is not a kind and an id
+  assert.deepEqual(savedFromAddress("dashboard:db_611322fddde24288a37d"), { kind: "dashboard", id: "db_611322fddde24288a37d" });
+  assert.deepEqual(savedFromAddress("kpis:targets"), { kind: "kpis", id: "targets" });
+  for (const wrong of [null, "", "dashboard", "dashboard:", ":db_1", "datasets:ds_1", "dashboard:../etc", "dashboard:db 1",
+    "dashboard:" + "x".repeat(81), "DASHBOARD:db_1", "dashboard:db_1?x=1", "dashboard:<script>"]) {
+    assert.equal(savedFromAddress(wrong), null, String(wrong));
+  }
+  // what such a draft leaves for the person to decide, beyond what any draft does
+  const titles = new Map();
+  const left = questionWords({ code: "saved_left_out", step: 0, names: ["By key", "Paid to IBAN"], count: 4 }, titles, tr, "en-GB");
+  assert.ok(left.startsWith("4 of its widgets") && left.includes("among them: By key and Paid to IBAN."), left);
+  const uncounted = questionWords({ code: "saved_left_out", step: 0, names: [], count: 2 }, titles, tr, "en-GB");
+  assert.ok(uncounted.startsWith("2 of its widgets") && !uncounted.includes("among them") && !uncounted.includes("{"), uncounted);
+  const said = ["saved_left_out", "saved_words_not_taken", "saved_timetable_not_taken"].map((code) =>
+    questionWords({ code, step: 0, names: ["question"], count: 1 }, titles, tr, "en-GB"));
+  assert.equal(new Set(said).size, 3);
+  for (const [i, words] of said.entries()) assert.ok(words && !words.startsWith("saved_") && !words.includes("{"), String(i));
+  assert.ok(refusalWords("saved_name_refused", tr).includes("Rename it"));
 });

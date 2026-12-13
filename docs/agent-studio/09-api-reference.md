@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T2. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T3. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -41,6 +41,8 @@ translates from.
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
+| `GET agent-saved` | editor | | | What members saved in this workspace that a draft can be made from (below). Nothing is written |
+| `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 | `GET agent-section` | viewer | | | `{"approvals", "activity", "waiting", "for_me"}`: whether any agent has asked for an approval or run, how many approvals wait, and how many of them this person may decide |
@@ -273,6 +275,28 @@ language asked for. `asks_first` are abilities that create, change or send, whic
 `accounts_receivable`, `duplicate_payments`, `cash_flow`, `expense_review` and `month_end_close`; an id that is not
 one of them answers `404`.
 
+## Something saved
+
+```json
+[{"kind": "dashboard", "id": "db_611322fddde24288a37d", "name": "Spend board", "count": 3, "updated_at": 1797123120.4},
+ {"kind": "forecast", "id": "fc_6b7d06f30bb14100b6bc", "name": "FY plan Base", "count": null, "updated_at": 1797123118.9},
+ {"kind": "kpis", "id": "targets", "name": "", "count": 2, "updated_at": 1797123101.2}]
+```
+
+`GET agent-saved` answers with what members of the workspace saved that a draft can be made from, the fifty newest
+of each kind. `kind` is `dashboard`, `workflow`, `cost_centre`, `forecast`, `kpis` or `close`; `name` is the words
+of whoever saved it (a forecast's name and scenario; the month of the close; empty for `kpis`); `count` is a
+dashboard's widgets or the KPIs that have a target. Each of these can be read by every member on its own page; the
+list is for those who may make an agent.
+
+`POST agent-saved` takes `{"kind": "…", "id": "…", "lang": "…"}` and nothing else, and answers with a draft in the
+shape of a proposed draft, with `"source": "saved"`, `"from": {"kind": "…", "id": "…", "name": "…"}`, an empty
+`ignored` and no `why_rules`. Three questions are its own: `saved_left_out` (`count` widgets of the dashboard
+could not each be said whole in one sentence; `names` are the titles of the first of them that can be shown),
+`saved_words_not_taken` (a workflow's question was not carried) and `saved_timetable_not_taken`. A draft from the
+close is the month-end close template and carries `template`. Neither route saves anything or writes to the audit
+log. What is taken from a saved thing is in `07-agent-configuration-schema.md`.
+
 ## A test's report
 
 `GET agents/{id}/tests/{run}` answers while the test is under way (`status` is `running` or `waiting`) and after it
@@ -362,7 +386,7 @@ first time the version was switched on and is empty for a version that never was
 | 403 | `forbidden` | The caller's role is below the route's |
 | 403 | `not_agent_owner` | The agent belongs to somebody else, and the caller is not an admin where an admin would do |
 | 403 | `bad_origin` | A signed-in browser's write did not come from the Desk's own address |
-| 404 | `not_found` | The workspace, the agent or the version is not there for this caller |
+| 404 | `not_found` | The workspace, the agent or the version is not there for this caller. Also: a saved thing of that kind and id is not in this workspace, or is a workflow that does more than ask one question on a timetable |
 | 409 | `agent_archived` | The agent is in the archive and was asked to change, be switched on or be archived again |
 | 409 | `agent_not_active`, `agent_not_paused`, `agent_not_archived` | The move does not start from the state the agent is in |
 | 409 | `agent_changed` | The agent was saved or moved while this request was switching it on |
@@ -390,6 +414,7 @@ first time the version was switched on and is empty for a version that never was
 | 422 | `test_period` | The days asked for are not the last 7, 30 or 90, or a first and a last day that is not after today |
 | 422 | `test_too_large` | The workspace's datasets hold more than 2,000,000 rows up to the last day |
 | 422 | `no_sample` | This build does not carry the sample company |
+| 422 | `saved_name_refused` | A draft was asked from a saved thing whose own name cannot be an agent's words: too long, a placeholder, something that looks like a secret, a character nobody can see |
 | 422 | `agent_unreadable` | The stored version cannot be read by this version of the Desk |
 | 422 | `agent_not_compilable` | The workflow engine's validator refused what the version compiles to |
 

@@ -255,11 +255,35 @@ What a person typed in the builder and has not saved is kept by the Desk for tha
 an admin cannot read it, and a record that is somebody else's has no slot for the caller
 (`test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`).
 
+### A draft from something saved
+
+Since T3 a new agent can be started from something a member saved in the workspace: a dashboard, a cost centre, a
+forecast, the KPIs that have a target, the month-end close, or a workflow that asks the assistant one question on a
+timetable (`07-agent-configuration-schema.md`, "A draft from something saved"). The tests named here are in
+`engine/tests/test_agent_studio_saved.py`.
+
+- **Nobody is shown more.** Every member can already read each of these on its own page. The list, and a draft from
+  one of them, are for those who may make an agent: an editor of that workspace. A thing of another workspace is
+  not offered and is not found by its id (`test_it_is_of_one_workspace_and_for_those_who_may_make_an_agent`).
+- **A draft gives nothing.** It is a filled-in form. Nothing is saved, nothing is switched on, and what the person
+  saves from it is their own agent, not switched on, with their own rights and no others
+  (`test_a_dashboard_is_said_widget_by_widget`).
+- **What somebody else saved decides nothing.** A dashboard's widgets and a workflow's question may be another
+  member's words. They become sentences of the draft, as a person's own words would, or are left out. The abilities
+  a draft ticks, its timetable and who hears the result are the module's, checked against the registry and against
+  the person who asked; nothing a saved thing says can tick an ability, and one that makes or changes something is
+  never ticked (`test_what_a_saved_thing_holds_cannot_give_an_agent_anything`).
+- **Nothing about anybody is read or recorded.** What is offered is what was saved. The Desk's audit log,
+  sessions, conversations, runs and approvals are not read for it, and nothing is worked out from when or how
+  often somebody did something (`test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did`).
+  Neither route writes a row or an audit entry (`test_nothing_is_written_to_offer_or_to_draft`).
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
 | Which abilities an agent has | Its owner, by saving a version and switching it on |
+| Starting an agent from something saved in the workspace | An editor or above, of that workspace. What they save is their own agent |
 | Trying an agent | Its owner, on the newest version saved, switched on or not. Not an admin: a test works as the owner |
 | Reading what a test did | The owner and the workspace's admins. Nobody else, and it is delivered to nobody |
 | Switching an ability off for every agent of the workspace, or back on | An admin (`PUT /api/w/{ws}/agent-abilities/{id}`). The default is on |
