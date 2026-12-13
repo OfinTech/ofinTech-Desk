@@ -1034,7 +1034,13 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, user_id, slot)
     );
     """,
-    # 33 — Arabic keyword search: the text is written one way before it is indexed and before it is asked
+    # 33 — optional reranking after retrieval fusion (desk_engine/knowledge/rerank.py): the provider and model a
+    #      workspace chose for its rerank endpoint. Both empty means no reranking, as before.
+    """
+    ALTER TABLE workspaces ADD COLUMN rerank_provider_id TEXT;
+    ALTER TABLE workspaces ADD COLUMN rerank_model TEXT;
+    """,
+    # 34 — Arabic keyword search: the text is written one way before it is indexed and before it is asked
     #      (desk_engine/textnorm.py, issue #105). FTS5's porter/unicode61 tokenizer knows English and not Arabic
     #      orthography, so «الفاتورة» and «فاتورة» were two different words, and an Arabic question found less than
     #      the same question in English. Each table keeps the text as it was written and gains a shadow column
@@ -1159,8 +1165,8 @@ class Database:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=30000")
-        # the folding the full-text index is built with, so that the triggers of migration 33 apply the one function
-        # of textnorm.py and no write path has to remember it (deterministic, so a trigger may call it)
+        # the folding the full-text index is built with, so that the triggers of migration 34 apply the one
+        # function of textnorm.py and no write path has to remember it (deterministic, so a trigger may call it)
         conn.create_function("desk_index_text", 1, index_text, deterministic=True)
         return conn
 
