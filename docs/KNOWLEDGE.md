@@ -42,15 +42,29 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
 - **Arabic is folded to one form, before it is indexed and before it is asked** (#105). The four forms of alef
   (أ إ آ ا), alef maqsura and yeh (ى ي), teh marbuta and heh (ة ه), a tatweel drawn in the middle of a word, and
   Arabic-Indic or Persian digits are each one thing to the index. A word is kept both as it was written and with
-  its article or one joined particle taken off, so «الفاتورة»، «فاتورة»، «بالفاتورة» and «وفاتورة» find one another.
-  A particle comes off only when three letters remain, so «بنك»، «وصل»، «فرع» and «كشف» keep theirs, and a search for
-  «وصل» cannot reach a passage that says «صلة». The passage itself is stored as it was written, so a result shows
-  the spelling the document used. The cost is disk: the folded text is kept beside the original, and on Arabic
-  prose the index holds about a third more words.
+  its article and the particles joined to it taken off, so «الفاتورة»، «فاتورة»، «بالفاتورة»، «وفاتورة» and
+  «وبالفاتورة» find one another, and «وللشركة» is reached by «شركة». A particle comes off only when three letters
+  remain, so «بنك»، «وصل»، «فرع» and «كشف» keep theirs, and a search for «وصل» cannot reach a passage that says
+  «صلة». The passage itself is stored as it was written, so a result shows the spelling the document used. The cost
+  is disk: the folded text is kept beside the original, and the index holds about half again as many words on
+  Arabic prose. The folding is applied by the triggers through a function the engine registers on its connection
+  (`desk_index_text`), so a change to `messages`, `memories` or `doc_chunks` made from an outside sqlite3 tool,
+  without that function registered, fails rather than storing a row the index cannot find.
 - **Semantic search** turns on when an admin chooses an embedding model under **Documents → Search settings**. Any
   provider with an OpenAI-compatible `/embeddings` endpoint works: OpenAI (`text-embedding-3-small`), Gemini
   (`gemini-embedding-001`), Mistral, Together, Azure OpenAI, or Ollama locally (`nomic-embed-text`, so nothing
   leaves the computer). Changing the model re-embeds every document in the background.
+- **Tables.** A table in a Word, Excel or CSV file is split between whole rows. Every passage that holds rows
+  starts with the table's header row and carries the sheet name or the heading above the table, so a row found on
+  its own still names its columns. Prose without a table is split as before. Tables inside PDFs are read as text.
+- **Reranking (optional).** A workspace can point its search at a rerank endpoint (Cohere, Jina, vLLM and similar,
+  `POST <base>/rerank`), set with `PUT /api/w/{ws}/knowledge/reranker`. The endpoint scores the top candidates
+  against the question and they are ordered by that score. Without one, search is as before. If the call fails or
+  takes longer than ten seconds in total, the search keeps the fused order, and its log line says `rerank=fallback:<error>`.
+  After such a failure the reranker is skipped for that workspace for a minute (`rerank=paused`), so one dead endpoint
+  does not add its wait to every search. Reranked hits carry a `rerank_score` next to the fused `score`. Deleting the
+  provider clears the setting. For now it is set through the API only, with no settings screen.
+  A sealed workspace never sends passages to a cloud endpoint, the same rule embeddings follow.
 - **Collections** group documents, for example Contracts, Policies or Board. The assistant can search one collection,
   and the system prompt lists the collections.
 - **A collection can follow a Google Drive folder** (Documents → collection → *Follow a Drive folder*, paste the
