@@ -34,7 +34,7 @@ from .channels.service import Channels
 from .close import Close
 from .config import VERSION, Settings
 from .costcentres import CostCentres
-from .db import Database, dumps, new_id, now
+from .db import Database, dumps, loads, new_id, now
 from .events import EventHub
 from .metrics import Metrics, watch_event_loop
 from .health import CACHE_SECONDS, log_line, readiness, response_body
@@ -125,12 +125,16 @@ class Engine:
         self.close = Close(self)
         from .embedded.gateway import Embedded
         self.embedded = Embedded(self)
+        from .studio import Studio
+        self.studio = Studio(self)
         self.mcp_server_lifespan: Any = None
         self._background: list[asyncio.Task[None]] = []
         # When the scheduler last came round, on the monotonic clock. The loop swallows every exception to stay
         # alive, so it does not die by raising: it dies by awaiting something that never returns, and a
         # heartbeat is the only thing that tells the difference between that and a quiet few minutes.
         self.scheduler_beat: float | None = None
+        # the assistant's turns that the last stop cut short while a workflow's run was waiting for them (bootstrap)
+        self.cut_short: list[str] = []
 
     @staticmethod
     def _storage_hosts(settings: Settings) -> frozenset[str]:
@@ -151,9 +155,21 @@ class Engine:
                 name = "Me"
             self.db.insert("users", {"id": new_id("u_"), "email": "me@this-computer.local", "name": name or "Me",
                                      "password_hash": None, "is_local": 1, "created_at": now()})
-        # runs that were mid-flight when the engine stopped
-        self.db.execute("UPDATE agent_runs SET status = 'error', error = 'Interrupted by a restart.' "
-                        "WHERE status = 'running'")
+        # Runs that were mid-flight when the engine stopped. A turn that a workflow's run was waiting for can no
+        # longer tell that run how it ended, so its id is kept until the background starts
+        # (``Workflows.resume_interrupted``): without that the run would wait for an answer that never comes.
+        # The turn's stored state says why it ended (``interrupted``): a run that an agent's timetable started and
+        # that ended this way is tried again (desk_engine.studio.schedule).
+        cut = self.db.all("SELECT id, state FROM agent_runs WHERE status = 'running'")
+        with self.db.tx() as c:
+            for r in cut:
+                state = loads(r["state"], {}) or {}
+                c.execute("UPDATE agent_runs SET status = 'error', error = 'Interrupted by a restart.', state = ? "
+                          "WHERE id = ? AND status = 'running'", (dumps(state | {"error_code": "interrupted"}), r["id"]))
+        self.cut_short = [r["id"] for r in cut
+                          if ((loads(r["state"], {}) or {}).get("parent") or {}).get("type") == "workflow_run"]
+        # a test of a Studio agent reads a copy that lives only as long as the process: none is carried over
+        self.studio.forget_tests()
 
     def _observe_process(self) -> None:
         from .metrics import process_cpu_seconds, process_rss_bytes
@@ -313,8 +329,6 @@ class Engine:
                 self.notify(ws_id, m["user_id"], kind, title, link)
 
     async def on_agent_run_update(self, run: dict[str, Any]) -> None:
-        from .db import loads
-
         parent = loads(run["state"], {}).get("parent")
         if not parent:
             return
@@ -447,6 +461,12 @@ def _ui_handler(ui_dir: Path) -> Any:
         if rel and candidate.is_file() and root in candidate.parents:
             cache = "public, max-age=31536000, immutable" if _is_hashed_asset(rel) else "no-cache"
             return FileResponse(candidate, headers={"cache-control": cache})
+        if rel.startswith("assets/"):
+            # A file of the build that is not there is not a page of the app. A part of the app that is loaded when
+            # it is first opened asks for its file by the name the build gave it; after an update that file is gone,
+            # and answering with index.html would hand the browser a page where it asked for a script. It is told
+            # the truth, and the app says what to do (ui/src/pages/studio/Builder.tsx).
+            return PlainTextResponse("Not found.", status_code=404, headers={"cache-control": "no-store"})
         return FileResponse(root / "index.html", headers={"cache-control": "no-cache"})
 
     return serve

@@ -33,7 +33,9 @@ def _summary(row: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/api/w/{ws}/workflows", role="viewer")
 async def list_workflows(ctx: Ctx) -> list[dict[str, Any]]:
-    rows = ctx.engine.db.all("SELECT * FROM workflows WHERE workspace_id = ? ORDER BY name", (ctx.ws_id,))
+    # the row a Studio agent runs through is not a workflow: it is listed, read and changed in the Studio only
+    rows = ctx.engine.db.all("SELECT * FROM workflows WHERE workspace_id = ? AND agent_id IS NULL ORDER BY name",
+                             (ctx.ws_id,))
     out = []
     for r in rows:
         s = _summary(r)
@@ -73,7 +75,8 @@ async def update(ctx: Ctx) -> dict[str, Any]:
 @router.delete("/api/w/{ws}/workflows/{wid}", role="editor")
 async def delete(ctx: Ctx) -> None:
     wid = ctx.request.path_params["wid"]
-    if not ctx.engine.db.execute("DELETE FROM workflows WHERE id = ? AND workspace_id = ?", (wid, ctx.ws_id)):
+    if not ctx.engine.db.execute("DELETE FROM workflows WHERE id = ? AND workspace_id = ? AND agent_id IS NULL",
+                                 (wid, ctx.ws_id)):
         raise NotFound("Workflow not found.")
     ctx.audit("workflow.delete", wid)
 
@@ -91,7 +94,11 @@ async def run(ctx: Ctx) -> dict[str, Any]:
 
 @router.get("/api/w/{ws}/workflow-runs/{rid}", role="viewer")
 async def get_run(ctx: Ctx) -> dict[str, Any]:
-    return ctx.engine.workflows.run_out(ctx.ws_id, ctx.request.path_params["rid"])
+    out = ctx.engine.workflows.run_out(ctx.ws_id, ctx.request.path_params["rid"])
+    if out.get("agent_id"):
+        # a Studio agent's run is read through its agent, which decides who sees what it produced
+        raise NotFound("Run not found.")
+    return out
 
 
 @router.get("/api/w/{ws}/tools", role="viewer")

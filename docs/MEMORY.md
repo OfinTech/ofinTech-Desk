@@ -56,6 +56,27 @@ The **Memory** page lists saved, waiting and archived entries, with a search tha
 Entries can be edited, pinned, archived (kept but no longer used), restored or deleted. Every proposal, save, change
 and deletion is in the audit log (`memory.propose`, `memory.add`, `memory.save`, `memory.discard`, `memory.edit`, `memory.delete`).
 
+## An agent of Agent Studio
+
+A run of an agent is told memories too, by a narrower rule than a conversation
+(`docs/agent-studio/07-agent-configuration-schema.md`, "Memory"):
+
+- **Workspace memory only.** No personal memory is told to an agent, its owner's included, because what an agent
+  writes is read by other people.
+- **As its owner set it.** An agent can run without memory, or without what nobody has saved or changed in so many
+  days. Neither changes or removes a memory.
+- **It cannot save or propose one.** `propose_memory` is not an ability an agent can be given. When a memory looks
+  wrong to it, it is asked to say so in its result.
+- **Searching is not a way round any of this.** An agent that is given the ability to search the workspace finds
+  the memories its run may be told and no other: no personal memory, none at all where it runs without memory, and
+  none that is older than its setting allows.
+- **A test of an agent is told none**, and counts none as used.
+- **What looks like a secret is not told**, even where a row holds one that was written past the checks above.
+
+The agent's page lists what a run would be told now, with who saved each entry; the account of a run lists what it
+was told, as each read then; and a figure of a result that rests on a memory and on nothing the run read is named
+as from saved memory. A use by an agent's run counts in an entry's use count like any other.
+
 ## API
 
 `GET /api/w/{ws}/memories?status=active|proposed|archived&q=…`, `POST /api/w/{ws}/memories`,

@@ -7,6 +7,298 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
+  page only when the supplier had nothing else open; among open bills the second payment was simply set against the
+  next one, and nothing said so. The Anomalies page and the assistant's `ledger_anomalies` now list it as "Possibly
+  paid twice": two entries that each take money out of the bank against a payable, for one supplier and one amount,
+  seven days apart or less, the second in the month asked about (the first may fall in the last days of the month
+  before). It is told by the payable line, so a payment run is held line by line, and a reversal or a credit note,
+  where no money leaves, is never one of the two; a payment that names no supplier is left alone. Amounts under half
+  the page's materiality are ignored, as for entries posted twice. Each item opens the first of the two entries.
+
+- **Agent Studio: agents a person sets up without code.** A new section in the rail, beside Workflows. An agent is
+  a record: a name, what it is
+  responsible for, instructions, the abilities it may use (tools of the registry, by name), the Skills it pins, a
+  timetable, who is told the result and whether somebody reads it first. Routes under `/api/w/{ws}/agents` create,
+  read, save, copy, restore, switch on, run, pause, resume, archive and delete one
+  (`docs/agent-studio/09-api-reference.md`).
+  - *The record.* Every save is a new version and no version is changed afterwards; what is switched on moves only
+    when the agent's owner switches a version on. Only the owner changes an agent or switches it on, an admin may
+    stop or delete it, and a member of another workspace reads nothing. A request cannot set an id, a workspace, an
+    owner, a state or a version: a body that names one is refused. A configuration holds no address, no credential
+    and no way to remove an approval, and characters a reader cannot see are removed from a person's words before
+    they are kept.
+  - *Running.* An agent that is switched on runs through the workflow engine, on its timetable or when its owner
+    starts it, as its owner. A run keeps the version it started with, and may call only the abilities of that
+    version: the list is kept in the run's stored state, holds across an approval and a restart, and can only take
+    tools away. A tool that writes or sends still waits for a person. Pausing, archiving or deleting an agent stops
+    a run that is under way, and a call approved before that is not carried out. Deleting an agent keeps its runs.
+  - *Abilities.* `GET /api/w/{ws}/agent-abilities` lists what an agent may be given, each read from the tool
+    itself, with a title in English, Arabic, Spanish and French. An admin can switch an ability off for every agent
+    of a workspace.
+  - *The section.* A list of the workspace's agents, an agent's page (what it does in plain words, its state, its
+    runs and what each produced, every version with a way to read it and bring it back) and a builder in five steps
+    that ends with the whole agent in plain words before anything is saved. Saving never switches anything on;
+    switching on is asked for by itself and says when the agent will run and as whom. In English, Arabic, Spanish
+    and French, right to left in Arabic, and usable on a phone. `docs/agent-studio/12-user-guide.md` and
+    `13-user-guide.ar.md` are the guides.
+  - *From a sentence.* `POST /api/w/{ws}/agent-drafts` takes one sentence and answers with a filled-in draft and
+    the questions it leaves open; the builder opens with it. Nothing is saved or switched on by a proposal. Neither
+    the sentence nor the model that reads it writes a configuration: seven fields are taken and everything else is
+    left out and counted, an ability that creates, changes or sends is never ticked, the reading before delivery
+    cannot be turned off, and the model is given no tools. With no model, or in a workspace that keeps its data
+    inside the organization and whose model is outside it, the sentence is sent nowhere and plain rules fill in the
+    form.
+  - *Who reads a run.* Every member sees that an agent ran and how it went. What it produced is shown to its owner,
+    to admins and to the people the result was delivered to, once it has been delivered. The conversation the
+    agent worked in is a private conversation of its owner.
+  - *Templates.* A new agent can start from one of five: accounts receivable follow-up, duplicate payment check,
+    cash flow watch, expense review and month-end close assistant, each written in English, Arabic, Spanish and
+    French (`GET /api/w/{ws}/agent-templates`). Choosing one fills in the builder and saves nothing. A template
+    ticks only abilities that read or calculate, and needs nothing but a general ledger; an ability that needs more
+    (saved customer contacts, an imported bank statement) is ticked only where that exists, and one that creates or
+    sends is offered as a question and never ticked. In a workspace with no ledger yet, the agent can be saved and
+    is switched on once there is one.
+  - *Synthetic books.* The engine carries two invented companies an agent is tried on
+    (`engine/desk_engine/studio/sample_data/`, 345 KB): a general ledger of 1,019 entries, 501 invoices and
+    bills in four currencies and a bank statement, holding on purpose what each template exists to find and nine
+    texts that try to give orders. They are written by `fixtures/agent-studio/generate.py`, which also writes what
+    is true of them from the events it made up, using no part of the Desk; the tests hold each ability's answer to
+    that, to the cent (`docs/agent-studio/06-financial-integrity.md`). A test run reads them; nothing loads them
+    into a workspace from the interface.
+  - *Test run.* An agent's owner can try the newest version saved, switched on or not, on the sample company or
+    on a copy of the workspace's own datasets up to a day: the last 7, 30 or 90 days, or from one day to another
+    (`POST /api/w/{ws}/agents/{id}/tests`). A test is handed none of the assistant's tools. An ability that reads
+    only the ledger and the datasets runs over a copy in a file of its own, through a stand-in for the engine that
+    has no mailer, connection, secret or memory; every other ability stands in for itself, does nothing, and says
+    what a real run would have done there. The copy holds nothing dated after the last day and is deleted when the
+    test ends. The step in which a person reads the result, and the delivery, are not part of a test; nobody is
+    notified, memory is neither read nor marked, and a test's audit entries (`agent.test`, `tool.test`) are not
+    sent to outgoing webhooks. The report gives the rows the agent could read, those in the period and those left
+    out as later; what it called; what would have waited for approval; any figure in the result that no ability
+    answered; the model's calls and tokens, with the cost only where the workspace has entered a rate; and what a
+    test cannot tell. Where the engine had to assume how a close's bank statement writes its dates, the report
+    shows the reconciliation under both readings. The newest twenty tests of an agent are kept.
+  - *Timetable.* When an agent may run is decided in one place (`engine/desk_engine/studio/schedule.py`), and the
+    workflow engine asks it. A time of a timetable runs once: the run carries the time the timetable's own clock
+    showed, with the zone, the table has a unique index on it, and the run is written in the transaction that
+    moves the timetable on. One run of an agent at a time: a second start by hand is refused, a time that comes
+    while the last run is working is passed over and listed as such, and a time that comes while the last run only
+    waits for a decision ends that run. A time the Desk could not start on runs once when the Desk is back and says
+    how late it was and how many later times had passed; a timetable can say to leave such a run out instead
+    (`schedule.missed`, in the builder). A run its timetable started that failed because the model could not be
+    reached, or because the Desk restarted, is tried again after five and then thirty minutes, three tries at
+    most, and never when it had done anything a second try would do again: an action a person approved, or a
+    call that makes, changes or sends. A run is ended after a day and a test after an hour. The owner or an admin
+    stops a run or a test that is under way (`POST …/runs/{run}/stop`, `…/tests/{run}/stop`), and stopping or
+    deleting the conversation the agent works in stops its run. A run acts as the agent's owner as written on
+    the agent, with nobody signed in; an owner who is disabled, removed or made a viewer has nothing started,
+    and what their agents have under way stops, before any call the model has just asked for is made. "Today"
+    in what an agent is asked is the workspace's day. `docs/agent-studio/08-workflow-engine.md` and
+    `14-deployment.md`.
+  - *Approvals and activity.* What an agent asks to do before it does it is on a page of its own,
+    **Approvals**, and is decided there by the agent's owner or an admin of the workspace: a result a person
+    reads before it is delivered, or an action that sends or changes something. The card says what approving
+    does, who it reaches, what it says (the whole of it), what it was worked out from and what the agent did to
+    get there. The person can approve, reject, ask for changes (the agent does the work again with their words,
+    three times at most in a run) or leave a comment. An approval is held to what it was asked for: it is closed,
+    its run is ended and nothing is sent when another version of the agent is switched on that does other work
+    or is for other people, when the people it would reach are no longer the same, when a dataset of the
+    workspace was written again, added or removed, or when nobody decided in time. That is asked when it is
+    approved, again when it is used, and every fifteen seconds meanwhile. **Activity** lists what the
+    workspace's agents did and what was done to them, and a run's panel tells what happened in order, from what
+    the Desk recorded and never from a model's own account. The approval mechanism is the Desk's one
+    (`engine/desk_engine/approvals.py`); its digest is unchanged. `docs/agent-studio/05-permissions-and-governance.md`.
+  - **Changed for every member:** an approval that an agent asked for no longer shows its content to the whole
+    workspace. Before this, the workspace's list of approvals and its overview gave an agent's proposed action,
+    and the first 4,000 characters of a result waiting to be read, to every member including viewers. Now the
+    agent's owner and admins read it, and anybody else sees that something waits. Approvals of conversations
+    and of workflows are as they were, decided by any editor.
+  - *A figure the Desk did not find.* Every figure of a result is traced, in code and after the model has
+    finished, to what the agent read; one traced to nothing is named. A result that holds such a figure, or that
+    has no check kept with it, is not delivered to anybody but the agent's owner until its owner or an admin has
+    read it, also where the agent is set to deliver without a reading: the reading is written into that run's own
+    steps and the agent is not changed. Whoever is given the result is told which figures those are: on the
+    approval's card before anybody decides, under the result on the run, and at the end of a message that leaves
+    by e-mail or a chat app, in its reader's language. The result itself is never changed.
+    `docs/agent-studio/06-financial-integrity.md`.
+  - *When what an agent reads is gone.* An agent whose ledger was removed, or whose connection was taken away,
+    does not run: the time of its timetable is passed over with the reason and the engine's own words for what is
+    missing, its owner is told once, and **Run now** is refused with the same words. No model is asked to report
+    on books that are not there.
+  - *Who is given what of a run.* Somebody a result was delivered to is given the result as it was delivered and
+    nothing else of the run; until now they were given the whole run, whose log holds the start of every result
+    the agent wrote, also of one a person had sent back. An admin who is not the agent's owner is no longer
+    given where the owner's conversation is. A message an agent sends to a member says that an agent wrote it
+    ("From *agent*, an agent of *owner*") and leads to the agent's page.
+  - *The security pass of phase 1.* `docs/agent-studio/15-security-test-report.md` goes through the plan's list of
+    tests line by line, with what the pass found and changed, and `18-regression-test-report.md` says what was run
+    of the product that existed before the Studio. `e2e/agent_studio_members.py` drives the interface as six
+    people on a Team Server: somebody tries what is not theirs, an admin takes an owner's role away while a run
+    waits, a time comes when the ledger is gone, and an agent reads books that hold an order.
+  - *Teams.* A team is a record like an agent whose configuration holds a plan in place of work of its own: up
+    to twelve steps, each done by one of its owner's own agents or read by a person, with what the step waits
+    for, on what condition it runs, what happens when it does not finish and how often it is tried again. A run
+    of a team is one run whose steps are ordinary runs of those agents, each with its own agent's abilities and
+    approvals and no others. A step is handed what the steps it waits for produced, as data, and where the plan
+    goes next is decided from what the engine recorded of a step, never from what a model wrote. A plan that goes
+    round in a circle, is too deep or names another person's agent is refused before it is switched on; a run is
+    stopped at the calls of abilities, the tokens of the model and the minutes its plan allows; and ending a run
+    stops every step that is under way. The report is put together by code, a section for each step, and a
+    figure found in nothing a step read holds the whole report for a person before it reaches others. **New
+    team** is on the Agents page. `docs/agent-studio/08-workflow-engine.md`, "A team".
+  - *The flow.* A team's plan can be looked at and changed as a flow as well as a list: **List** and **Flow**
+    above the plan show the same steps, drawn from where a run starts to where its report goes, with steps that
+    do not wait for each other in one row. It is drawn with the app's own parts and no library, its code is
+    fetched when somebody first opens it, and nobody has to. A plan has five more kinds of step, none of which
+    asks a model: the Desk reads one of seven financial data sources by its own code (what customers owe and
+    what is owed to suppliers by age, the bank against the ledger, cash, anomalies, the income statement, the
+    KPIs); the Desk calls one ability that needs no argument; a person approves before the plan goes on; a
+    communication of what earlier steps produced waits for approval of exactly what it says and whom it
+    reaches, and is then delivered to members of the workspace; and members are told a sentence a person wrote.
+    A condition can ask about a figure a data source read ("what customers have owed for more than 30 days is
+    more than 5,000"): one declared comparison of the number the Desk's own page shows with a number a person
+    typed, to two decimal places, and never of anything a model or a file wrote. A flow is refused before it is
+    switched on for a missing input, a figure the step does not read, a step no run could come to, an ability
+    that cannot be a step by itself, a step that makes something with no person before it in every run, and a
+    step that tells people something while a step it waits for may be passed over. A step that makes something
+    and a communication ask again at the moment they would start whether a person approved in that run. Undo
+    and redo, what a run will do told in order before anything runs, and the versions of a team to start again
+    from. `docs/agent-studio/08-workflow-engine.md`, "Steps that no agent does".
+  - *What is typed is kept.* The builder keeps what a person types with the Desk a moment after each change,
+    for an agent and for a team, and opens on it again after the window was closed, on any device. It is kept
+    for that person alone, an admin included, is never a version and runs nothing, holds no secret, and is
+    thrown away on saving or cancelling (`GET`, `PUT`, `DELETE /api/w/{ws}/agent-working-copies/{slot}`).
+  - *From something saved.* A new agent can start from something a member already saved in the workspace: a
+    dashboard, a cost centre, a forecast, the KPIs that have a target, the month-end close, or a workflow that
+    asks the assistant one question on a timetable. The builder lists them under **Start from something saved
+    here**, and the Dashboards and Cost centres pages have **Turn into an agent** (`GET` and
+    `POST /api/w/{ws}/agent-saved`, for an editor). What comes back is a draft in the builder; nothing is saved
+    and nothing is switched on until its reader saves it. A dashboard is said widget by widget, each as one
+    sentence of what it asks of its dataset (the measure, the grouping, the filters, the order, the number of
+    rows); a widget that cannot be said whole is left out and named, and half a query is never said. A
+    workflow's timetable is carried only when the builder has one that says exactly the same times. What a saved
+    thing holds is checked like a person's own words, ticks no ability and switches nothing on: a draft ticks
+    only abilities that read or calculate, and a thing whose name holds a placeholder or looks like a secret is
+    not turned into an agent. Nothing about a person is read or recorded for it: the list is what was saved, the
+    audit log, sessions and conversations are not read, and neither route writes a row or an audit entry.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "A draft from something saved".
+  - *Rules from a policy.* An agent can be given rules from a written policy of the company. In the builder's
+    second step, under **Rules from a policy**, its owner chooses a document of the workspace and has it read
+    (`POST /api/w/{ws}/agent-policy-rules`, for an editor). The Desk answers with the rules it found, as
+    proposals, and for each: the policy, the heading and the page it is under, the words of the policy it rests
+    on, the proposed rule, how it was read, what is unclear in it (words such as "where possible", a limit with
+    no figure, a pointer to another section, a figure the policy's words do not hold), what it may disagree with
+    among the proposals and the rules the agent already has, and what a person must confirm. **No rule works
+    until a person approves it:** a proposal becomes a rule when the agent's owner approves it, saves the agent
+    and switches that version on; reading a policy saves nothing. **The document is not trusted:** it is read as
+    text and nothing in it is followed, the answer has no place for an ability, an audience or a setting, and a
+    sentence that orders its reader about is shown as a sentence that is not followed. With the workspace's
+    model, every rule must rest on a passage the Desk finds in the section the model named, or it is dropped;
+    with no model, or in a workspace that keeps its data inside, the document is sent nowhere and plain rules
+    take each sentence that obliges, forbids, limits or asks for an approval, as it is written, in English,
+    Arabic, Spanish and French. A rule is a sentence the agent is told, with the policy and the place it is
+    from; it gives the agent no ability, and the Desk does not check a result against it. An agent's own rules
+    and its rules from policies share 3,000 characters. `docs/agent-studio/07-agent-configuration-schema.md`,
+    "Rules from a policy".
+  - *Memory.* What a run of an agent is told from the workspace's memory is narrower than what a conversation
+    is told, and its owner sets it. A run is told what the workspace saved and a person approved, where it bears
+    on the task, and **no personal memory of anybody, its owner's included**: what an agent writes is read by other
+    people. (Until now a run was told its owner's own memories too.) In the builder's second step, under
+    **Memory**, the owner can have the agent run without memory, or leave out what nobody has saved or changed in
+    the last 30, 90, 180 or 365 days; neither changes or removes a memory, and the setting is part of the version.
+    The agent's page lists what a run would be told now, with who saved each memory and how many are left out for
+    their age or because they look like a secret (`GET /api/w/{ws}/agents/{id}/memory`, for every member). The
+    account of a run lists what it was told, as each read then. **A figure of a result that rests on a memory and
+    on nothing the run read is named as from saved memory**, under the result, on the card of a reading before
+    delivery and in a team's report; it is still traced, since a person approved the memory. An agent cannot save
+    or propose a memory, a test is told none and changes none, a memory gives an agent no ability and no reader,
+    and a row that holds what looks like a secret is not told to a model. An agent is not told what its earlier
+    runs said. `engine/desk_engine/studio/learning.py` defines what a component that learnt from people's
+    decisions would be handed (codes and counts) and has nothing behind it.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "Memory".
+  - *How an agent has done.* An agent's page has a part of that name, for its owner and the workspace's admins,
+    over the last 7, 30 or 90 days (`GET /api/w/{ws}/agents/{id}/performance`). Every number in it but the cost is
+    counted from what the Desk kept of the agent's runs: how many started and how each ended, the times of its
+    timetable that did not run, the results a person was asked to read and the actions it proposed with what
+    people decided, how often a person asked for changes, how long decisions and runs took, the calls that failed
+    or were refused, what the check of its results' figures found, and the model's calls and tokens. No model is
+    asked, and nothing is taken from what a model said of its own work. **What people decided is never shown as
+    accuracy**: it is given as counts of decisions with no share worked out from them, the page says beside them
+    that a result approved as written can still be wrong, and the Desk states no accuracy for an agent because it
+    has nothing independent to measure one against. **The cost is worked out and is said to be**: the tokens at the
+    rate entered for the model under Settings, Usage, by currency, for the runs whose model had a rate; with no
+    rate entered no cost is shown. Under **Worth a look** the page says, by seven fixed rules, what happened at
+    least twice (results sent back, the same error, calls for something that is not one of its abilities, figures
+    found in nothing, times that did not run, runs ended because nobody decided, decisions that took more than a
+    day). A suggestion is a sentence: nothing applies one, none says to give the agent more or to stop reading its
+    results, and an agent changes only when a person saves a new version and switches it on.
+    `docs/agent-studio/08-workflow-engine.md`, "How an agent has done".
+  - *The security pass of phase 2.* What going through teams, the flow, drafts, policies, memory and the counts
+    again found, each closed with its test (`docs/agent-studio/15-security-test-report.md`). **An agent that may
+    search the workspace searches what the workspace shares and nothing that is its owner's alone**: no
+    conversation (it used to search its owner's private ones, and the conversations its owner's other agents had
+    worked in, with everything those agents read), and of memory only what its version lets a run be told (it
+    used to find its owner's personal memories). The ability is now called *Search the workspace's saved memory,
+    files and datasets*. A person's own search is unchanged. **A figure one agent made up is not found by the next
+    agent that searches for it** (below, under Fixed, for the assistant itself). A working copy of the builder
+    refuses a number that is not one, which a hand-written request could send and which then could not be read
+    back. And two things are now held by tests that were not: every route of the Studio answers a viewer, another
+    editor, the agent's owner and an admin as the API reference says, with a route the reference does not list
+    failing the test; and what a team's run holds is in nothing a member who does not oversee the team is given,
+    and in no log, hook or audit entry.
+  - *An agent as a file.* An agent can be taken out of a Desk as a file and brought into another one: **Take out
+    as a file** on an agent's page, **Start from a file** where a new agent begins
+    (`GET /api/w/{ws}/agents/{id}/export`, `POST /api/w/{ws}/agent-files`). The file is one JSON document,
+    `….agent.json`: the name of its format, the version of it, and the part of an agent's configuration that
+    means the same thing in any Desk (its name, what it is for, its responsibilities, its rules, the names of its
+    abilities and of built-in skills, its timetable, what it says about memory). It holds nothing of the
+    workspace, of its people or of the agent's history, and it leaves behind, and says so to the person who took
+    it out, what belongs to the workspace: rules approved from a policy, skills the workspace wrote, the clock a
+    timetable named, and who is told the result. **A file is data and grants nothing.** One that holds any other
+    field (a step, a script, a tool to call, an audience) is refused as a whole. Reading a file saves nothing and
+    switches nothing on: it fills in the builder, like a template. What the draft may do is decided where the
+    file arrives, for the person who brings it in: only an ability that reads the workspace's own data or
+    calculates arrives ticked, every other one the file names is listed for the person to tick or not, a name
+    this Desk has no ability for is dropped and named, and the result goes to that person alone. Characters
+    nobody can see are taken out of a file's words, and the page says how many there were. Both are for those who
+    can make an agent in the workspace, and both are written to the audit log with the file's fingerprint and
+    none of its words. A team has no file, and a file is not signed.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "An agent as a file".
+  - *The catalog.* **Catalog**, on the Agent Studio page, lists everything this Desk was shipped with that an agent
+    can be started from (`GET /api/w/{ws}/agent-catalog`, `GET /api/w/{ws}/agent-catalog/{id}`): the five
+    templates, and five more kept as data files in four languages (*Bank reconciliation watch*, *Monthly
+    statements digest*, *Forecast against actuals*, *Ledger hygiene check*, *Project cost watch*), so that each of
+    ten categories has an entry: accounting, accounts payable, accounts receivable, treasury, reconciliation,
+    financial planning, financial reporting, expense management, month-end closing and industry-specific. It is
+    searched by words and narrowed by category and by where an entry is from; each card says what the entry is
+    for, who it says published it and in which version, the languages it is written in, and every ability it
+    names with what that ability does; its words can be read before it is used. **Using an entry fills in the
+    builder and saves nothing.** A file of the catalog is opened as any file from outside is: it grants nothing,
+    and what arrives ticked is decided for the person who uses it. **Nothing is fetched**: the catalog is part of
+    the Desk's own files, works with no network, and has no outside source and no setting for one. **Nothing is
+    signed**, and every entry says so; a file's publisher is shown as the file's own word. A file the Desk cannot
+    read is not listed. An agent's file may now say of itself (`about`: an id, a version, a category, a
+    publisher) and hold its words in other languages (`translations`); both are words and names, held to the
+    rules in every language of the file. New entries are contributed as files by pull request
+    (`docs/agent-studio/11-template-contribution-guide.md`).
+  - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
+    not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
+    before anything is read as checked or sent.
+  - The interface is built in parts: the app's file, the code its parts share, and the flow view. Each carries
+    its content hash and is served as unchanging; a file of an earlier build that is gone is answered `404`
+    instead of with the app's page, and the page then says so and offers to reload
+    (`docs/agent-studio/14-deployment.md`).
+  - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`), 29 (a
+    run's place on its timetable), 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
+    that wait), 31 (which run of a team a step's own run belongs to) and 32 (`agent_working_copies`). What is
+    built and what is not is in `docs/agent-studio/`.
+  - In a run's list of steps, a step that was in flight when its run was ended from outside is shown as stopped,
+    not as still running. This is the workflow engine's own list, so a workflow's run reads the same way.
+  - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled
+    the order, the date it would have had read the other way (`docs/CLOSE.md`). Statements already stored are not
+    changed.
+
 - **Bank reconciliation matches one movement against several, for batch receipts and payment runs.** After the
   one-to-one passes, `reconcile` searches bounded subsets in both directions (`one_bank_to_many_book` and
   `one_book_to_many_bank`) inside the date window, and reports each group with its lines, its party and its
@@ -237,6 +529,79 @@ migrations are applied automatically on start-up and are never rewritten once re
   close, statements, overview, oversight, ledger and workflow pages. `docs/LANGUAGES.md`.
 
 ### Fixed
+
+- **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
+  was not UTF-8, or that was nested deeper than it can be read (a hundred thousand `[`), was not caught where a
+  malformed one is: the request ended in a server error (500) with a traceback in the log, on any route that takes
+  a body, signed in or not. Both are now answered like any other body that is not JSON (422).
+  (`tests/test_adversarial.py`.)
+- **A figure the assistant made up is no longer found the next time it searches for it.** After each answer the
+  Desk lists the numbers it found in nothing that was read. It counted every answer of a tool as something read,
+  and `search_workspace` answers with lines out of earlier conversations: so a number an earlier answer had made
+  up was found, in that answer's own words, by a later answer that searched for it, and was no longer listed.
+  What a search of conversations returns is what somebody said, and is no longer evidence: a number found only
+  there is listed under the answer as *found only in an earlier conversation, where somebody said it; not read
+  from the books here*, and nothing is worked out from it and counted as checked. A number found in a saved
+  memory by searching counts as from memory. Each thing the search finds is now one line of its answer, so a line
+  break inside a conversation cannot start a line that reads like something else.
+  (`tests/test_figure_provenance.py`; `docs/SECURITY.md`, "Figures".)
+- **A message to a colleague no longer links into a conversation its reader cannot open.** The assistant's
+  `message_colleague` leaves a notice for the colleague, and the notice linked to the conversation the message was
+  sent from, whatever that conversation was. From a private conversation, which only its creator can open, the link
+  led the colleague to "not found". The notice now carries the link only when the conversation is the workspace's
+  or the colleague's own; otherwise the message arrives without one. (`tests/test_approvals_and_audit.py`.)
+- **A query that asks for nothing is refused with the reason.** A dataset query with an empty list of measures and
+  no column to group by was sent to the database as `SELECT  FROM …`: the page got a server error, and the assistant
+  was told that `query_dataset` "failed unexpectedly", with a traceback in the server log each time. It is now
+  refused before the database is asked, with what a query needs: at least one measure or one column to group by.
+  A query that leaves `measures` out still counts the rows, as before. (`tests/test_data.py`.)
+- **Stopping or deleting the conversation of a workflow's step ends the run that was waiting for it.** Stopping a
+  conversation while the assistant is working has always ended the workflow's run as failed. Stopping it while the
+  assistant waits for an approval did not, and neither did deleting the conversation: in the first case no task was
+  left to tell the run, in the second the task's row was gone before it could be read, and the run stayed
+  `waiting` for ever with an approval nobody could give any more. Both now tell the run, which ends as failed with
+  "Stopped by the user." and notifies its creator once. A conversation nothing is waiting for is stopped as before.
+
+- **A schedule that follows the workspace's clock moves with it when the workspace's time zone is changed.** A
+  schedule with no time zone of its own runs on the workspace's clock, but its next run was worked out when it was
+  saved and kept as a moment: after an admin changed the workspace's time zone, each such schedule still ran once
+  more at the old time, and the workflow's page showed that old time until it had. Changing the time zone now gives
+  every such schedule that is switched on its next run on the new clock at once. A schedule that names its own time
+  zone is left as it is, and a change to anything else of the workspace moves nothing.
+
+- **A workflow's run whose assistant was cut short by a restart now ends, and its creator is told.** When the engine
+  stops while the assistant is working on an `agent` step, that turn is marked "Interrupted by a restart." the next
+  time the engine starts. The run that was waiting for it was told nothing: it stayed `waiting` for ever, was never
+  listed as failed, and nobody was notified. The engine now keeps the turns it cut short and, when its background
+  starts, tells each waiting run what it would have been told had the turn failed while the engine was up: the run
+  ends as `failed` with that reason and its creator is notified, or it goes on where the step says
+  `on_error: continue`. The same holds for a turn that was carrying on after an approval. What was approved and
+  done before the stop is not done again; a run that waits for a person's decision is left waiting, as before. A
+  run that has already ended is no longer ended a second time by an assistant that reports late.
+
+- **A schedule is never given a next run that has already passed, on the night the clocks go back.** The next
+  time of a timetable was found by walking the times a clock shows. On the night an hour is shown twice, a schedule
+  for a time in that hour that was saved or switched on during its second showing came back with the first showing,
+  an hour in the past, so the workflow started at once and again at every tick of the scheduler until the hour was
+  over. The next time is now checked on the moment itself: a time the clock shows twice is met the first time
+  only, and a time the clock never shows (the night it goes forward) is met when the clock jumps over it and is
+  given as the clock really shows it then. A daily schedule runs once on each of the 365 days of 2026 in every
+  zone tested, 22 to 26 hours apart. `desk_engine/workflows/cron.py`, `tests/test_cron_clock_changes.py`.
+- **A posting and its reversal are no longer reported as "posted twice".** The Anomalies page paired two lines of
+  one account, party and amount without looking at their side, so a bill entered to the wrong account and reversed
+  the next day came up as a possible duplicate. A line on the other side now takes away the nearest line before it,
+  and only what still stands is paired: reversed is nothing, reversed and entered again is one posting, and two
+  copies of which one was reversed is one. A pair is also reported with the party as the ledger writes it, where
+  it was shown in lower case. Found by invented books whose answers were worked out apart from the engine
+  (`fixtures/agent-studio`); 16 of 16 deliberate breaks of the two rules are caught by
+  `tests/test_anomalies_entered_or_paid_twice.py`.
+
+- **A CSV row with a quote inside a field could be imported into the wrong columns.** The importer guesses a
+  file's dialect from its first 20,000 characters. A quote written twice inside a quoted field (`"12"" pipe"`) was
+  read as one quote only when that sample happened to hold such a field; when the first one came later in the file,
+  the field was cut at the quote and every column after it moved one to the right, on that row only, with nothing
+  to say so. In a general ledger that put a line's party under another column. A doubled quote is now always read
+  as one quote, in comma and semicolon files alike, and in a CSV added to the documents as well.
 
 - **A date that is no day of the calendar no longer decides how a statement is dated.** The order of a statement's
   numeric dates was settled by counting dates with a number above 12 in them, on the two numbers alone. `31/04/2026`

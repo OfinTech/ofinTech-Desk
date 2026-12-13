@@ -145,6 +145,18 @@ class AuthenticationAndSessions(unittest.TestCase):
             self.assertEqual(self.c.post("/api/workspaces", json=body, headers=h).status_code, 403, h)
         self.assertEqual(self.c.post("/api/workspaces", json=body, headers=self.origin).status_code, 200)
 
+    def test_a_body_that_is_not_json_is_refused_whatever_is_wrong_with_it(self) -> None:
+        # malformed, not UTF-8, or nested deeper than it can be read: each is the caller's mistake (422) and never an
+        # error of the server, signed in or not
+        json_type = {"content-type": "application/json"}
+        for raw in (b"{not json", b'{"email": "\xff"}', b"[" * 100_000 + b"]" * 100_000,
+                    b'{"email": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"):
+            r = self.c.post("/api/auth/login", content=raw, headers=self.origin | json_type)
+            self.assertEqual((r.status_code, r.json()["error"]), (422, "invalid"), raw[:20])
+            r = self.c.post(f"/api/w/{self.ws}/invites", content=raw, headers=self.origin | json_type)
+            self.assertEqual((r.status_code, r.json()["error"]), (422, "invalid"), raw[:20])
+        self.assertEqual(self.c.get("/api/session").status_code, 200)
+
     def test_role_escalation_attempts(self) -> None:
         from starlette.testclient import TestClient
 

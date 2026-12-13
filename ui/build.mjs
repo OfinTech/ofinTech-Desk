@@ -35,6 +35,12 @@ const options = {
   // redeploy could reach it. Watch mode keeps plain names for a stable dev loop; the engine
   // recognises those as unhashed and serves them no-cache.
   entryNames: watch ? "[name]" : "[name]-[hash]",
+  // A part of the app that is opened by few (the flow view of Agent Studio) is a file of its own, fetched when it
+  // is first opened and not before. Such a file, and the code it shares with the app, always carries its content
+  // hash, in watch mode too: the app asks for it by the name the build wrote into the app, so the name can never
+  // point at other contents.
+  splitting: true,
+  chunkNames: "[name]-[hash]",
   metafile: !watch,
   define: { "process.env.NODE_ENV": JSON.stringify(watch ? "development" : "production") },
   logLevel: "info",
@@ -54,6 +60,23 @@ if (watch) {
     if (!html.includes(plain)) throw new Error(`index.html does not reference ${plain}, so it cannot be rewritten`);
     html = html.replaceAll(plain, hashed);
   }
+  // The app's own file begins by importing the code it shares with the parts that are loaded later. The page says
+  // so up front, so that a browser fetches the two side by side instead of finding the second inside the first.
+  const outputs = result.metafile.outputs;
+  const entry = Object.keys(outputs).find((p) => /^dist\/assets\/app-[^/]+\.js$/.test(p));
+  const together = [];
+  const walk = (file) => {
+    for (const imported of outputs[file]?.imports || []) {
+      if (imported.kind !== "import-statement" || imported.external || together.includes(imported.path)) continue;
+      together.push(imported.path);
+      walk(imported.path);
+    }
+  };
+  walk(entry);
+  const preloads = together.map((p) => `  <link rel="modulepreload" href="${p.replace(/^dist\//, "./")}" />\n`).join("");
+  if (!html.includes("</head>")) throw new Error("index.html has no </head> to put the preloads before");
+  html = html.replace("</head>", `${preloads}</head>`);
   writeFileSync("dist/index.html", html);
-  console.log(`index.html points at ${built.filter((p) => /app-/.test(p)).join(" and ")}`);
+  console.log(`index.html points at ${built.filter((p) => /\/app-[^/]+\.(js|css)$/.test(p)).join(" and ")}`
+    + (together.length ? `, and preloads ${together.map((p) => p.replace(/^dist\//, "./")).join(" and ")}` : ""));
 }

@@ -84,6 +84,24 @@ class Parsing(unittest.TestCase):
         self.assertEqual([c.type for c in t.columns], ["date", "text", "number"])
         self.assertEqual(t.rows[1], ["2026-02-28", "Reise", -45.5])
 
+    def test_csv_a_quote_inside_a_field_that_comes_late_in_the_file(self) -> None:
+        # The dialect is guessed from the first 20,000 characters. A quote written twice inside a quoted field ("")
+        # was read as one quote only when that sample happened to hold one. When the first such field came later,
+        # the field was cut at the quote and every column after it moved one to the right, on that row only.
+        plain = "".join(f"2026-01-{n % 28 + 1:02d},Rent,Office rent for the month,Landlord Ltd,1200\n" for n in range(600))
+        late = '2026-02-01,Supplies,"Pipe, 12"" wide, ""as agreed""",Fittings Ltd,350\n'
+        data = "Date,Account,Memo,Party,Amount\n" + plain + late
+        self.assertGreater(len(data) - len(late), 20000, "the row must lie outside what the dialect is guessed from")
+        t = importer.shape(importer.read_workbook(data.encode(), "export.csv")[0])
+        self.assertEqual([c.name for c in t.columns], ["Date", "Account", "Memo", "Party", "Amount"])
+        self.assertEqual(t.rows[-1], ["2026-02-01", "Supplies", 'Pipe, 12" wide, "as agreed"', "Fittings Ltd", 350.0])
+        self.assertEqual(t.rows[0], ["2026-01-01", "Rent", "Office rent for the month", "Landlord Ltd", 1200.0])
+        # the same in a file that separates with semicolons and writes numbers the European way
+        plain = "".join(f"{n % 28 + 1:02d}.01.2026;Miete;Büromiete für den Monat;1.200,00\n" for n in range(600))
+        data = "Datum;Konto;Text;Betrag\n" + plain + '01.02.2026;Material;"Rohr; 12"" breit";350,00\n'
+        t = importer.shape(importer.read_workbook(data.encode(), "export.csv")[0])
+        self.assertEqual(t.rows[-1], ["2026-02-01", "Material", 'Rohr; 12" breit', 350.0])
+
     def test_unpivot_months(self) -> None:
         raw = [["Account", "Jan 2026", "Feb 2026", "Mar 2026"], ["Sales", 100, 120, 130], ["Rent", 50, 50, None]]
         t = importer.shape(importer.Table("pl", raw))
@@ -136,6 +154,9 @@ class DataApi(unittest.TestCase):
         r = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": [
             {"column": "Amount); DROP TABLE users; --", "agg": "sum"}]}, expect=422)
         self.assertIn("has no column", r["message"])
+        # a query that asks for nothing says so; it used to be sent to the database as "SELECT  FROM ..."
+        r = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": []}, expect=422)
+        self.assertIn("at least one measure", r["message"])
         res = h.api("POST", f"/api/w/{ws}/query", json={"dataset": ds["id"], "measures": [{"agg": "count"}],
                                                         "filters": [{"column": "Account", "op": "eq",
                                                                      "value": "x' OR '1'='1"}]})

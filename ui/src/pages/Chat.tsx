@@ -313,6 +313,7 @@ function MessageView({ m }: { m: Message }): ReactNode {
   if (!m.content) return null;
   const flagged: string[] = m.payload?.unverified_figures || [];
   const fromUser: string[] = m.payload?.user_figures || [];
+  const saidBefore: string[] = m.payload?.said_figures || [];
   const unsourced: string[] = m.payload?.unsourced_inputs || [];
   return (
     <div className="msg">
@@ -333,6 +334,9 @@ function MessageView({ m }: { m: Message }): ReactNode {
       <CitationIssues issues={m.payload?.citation_issues} />
       {fromUser.length > 0 && (
         <div className="figcheck" dir="auto">{tr("From your messages, not checked against the books:")}{" "}{fromUser.join(", ")}</div>
+      )}
+      {saidBefore.length > 0 && (
+        <div className="figcheck" dir="auto">{tr("Found only in an earlier conversation, where somebody said it. Not read from the books here:")}{" "}{saidBefore.join(", ")}</div>
       )}
     </div>
   );

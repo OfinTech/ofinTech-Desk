@@ -17,6 +17,8 @@ const paths: Record<string, string> = {
   send: "M4 12 20 4l-6 16-3-7z",
   stop: "M7 7h10v10H7z",
   x: "M6 6l12 12M18 6 6 18",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
   team: "M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm13 9v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
   upload: "M12 16V4m0 0-5 5m5-5 5 5M4 20h16",
   download: "M12 4v12m0 0-5-5m5 5 5-5M4 20h16",
@@ -38,6 +40,7 @@ const paths: Record<string, string> = {
   ledger: "M5 3h14v18H5zM9 3v18M12 8h4M12 12h4M12 16h4",
   book: "M4 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zm16 0h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4",
+  agent: "M12 3v4M6 7h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM9 12v2M15 12v2M2 12v3M22 12v3",
 };
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }): ReactNode {

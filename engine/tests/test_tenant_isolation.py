@@ -31,10 +31,17 @@ ORIGIN = {"origin": "http://localhost"}
 CANARY = "CanaryLedgerFalconAndCo"
 
 # A path segment that selects a format, a kind or a named enumeration is not a resource id and is left alone.
-NOT_A_RESOURCE = {"fmt", "kind", "measure", "name", "provider", "entry"}
+# (``version`` is the number of one of an agent's versions; the agent's own id in the same path is the resource.
+# ``slot`` is where a person's own working copy of an agent is kept: "new", "new-team" or the id of an agent, and
+# the row is found by the workspace and the person of the session as well; tests/test_agent_studio_flow.py asks
+# for it as somebody else.)
+NOT_A_RESOURCE = {"fmt", "kind", "measure", "name", "provider", "entry", "version", "slot"}
 
 # family (first segment after /api/w/{ws}/) and parameter -> the table the handler reads it from
 RESOURCE_TABLES: dict[tuple[str, str], tuple[str, str]] = {
+    ("agent-approvals", "approval"): ("approvals", "id"),
+    ("agents", "aid"): ("agents", "id"),
+    ("agents", "rid"): ("workflow_runs", "id"),
     ("analysis", "kid"): ("kpi_settings", "kpi_id"),
     ("approvals", "aid"): ("approvals", "id"),
     ("close", "rid"): ("close_runs", "id"),

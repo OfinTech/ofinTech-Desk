@@ -84,7 +84,7 @@ def retry_delay(attempt: int, retry_after: float | None) -> float:
 
 # How a run ended; stored in the run's state as ``outcome`` (the status column keeps its existing values)
 OUTCOME_FOR_CODE = {"llm_timeout": "timed_out", "too_many_steps": "failed", "answer_incomplete": "incomplete",
-                    "answer_empty": "failed", "repeated_calls": "failed"}
+                    "answer_empty": "failed", "repeated_calls": "failed", "agent_stopped": "stopped"}
 
 
 # --- figure check -----------------------------------------------------------------------------
@@ -310,9 +310,10 @@ class Agent:
             await task
 
     async def decide(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str,
-                     approve: bool, note: str | None = None) -> dict[str, Any]:
-        """A person decides (see ``desk_engine.approvals``); a run waiting on it resumes once nothing is pending."""
-        appr = self.engine.approvals.decide(workspace, approval_id, user_id, role, approve, note)
+                     approve: bool, note: str | None = None, *, changes: bool = False) -> dict[str, Any]:
+        """A person decides (see ``desk_engine.approvals``); a run waiting on it resumes once nothing is pending.
+        ``changes`` is a rejection that asks for the thing to be done again differently, in the words of ``note``."""
+        appr = self.engine.approvals.decide(workspace, approval_id, user_id, role, approve, note, changes=changes)
         if appr["source"] == "agent":
             run = self.engine.db.one("SELECT * FROM agent_runs WHERE id = ?", (appr["source_id"],))
             if run:
@@ -326,7 +327,8 @@ class Agent:
                     self.engine.events.start_run(run["thread_id"])
                     self._spawn(run["thread_id"], run["id"])
         elif appr["source"] == "workflow":
-            await self.engine.workflows.on_approval(appr, approve)
+            await self.engine.workflows.on_approval(appr, approve, changes=(note if changes and not approve else None),
+                                                    by=user_id)
         return self.approval_out(approval_id)
 
     def approval_out(self, approval_id: str) -> dict[str, Any]:
@@ -410,12 +412,30 @@ class Agent:
             raise NotFound("Conversation not found.")
         state = loads(run["state"], {})
         ctx = ToolContext(engine, workspace, run["user_id"], thread["id"], run["id"], state.get("source") or "chat")
-        tools = await engine.tools.for_context(ctx)
-        if state.get("tool_scope"):
-            # a run started through the embedded gateway is limited to the read-only tool set of its agent; the
-            # scope is part of the persisted run state, so it holds across approval pauses and restarts too
-            from ..embedded.scope import ToolScope
-            tools = ToolScope.from_state(state["tool_scope"]).apply(tools)
+        agent_scope = trial = None
+        if "agent_scope" in state:
+            # a turn of a Studio agent may call only the abilities of its version (desk_engine.studio.scope). The
+            # list is part of the persisted run state, like the scope below; what was switched off since it was
+            # stored is taken out, and a list that cannot be read allows nothing
+            from ..studio.scope import TEST, AgentScope
+            agent_scope = engine.studio.narrowed(workspace["id"], AgentScope.from_state(state["agent_scope"]))
+            self._agent_may_go_on(workspace["id"], agent_scope)       # before an approved call is carried out
+            if agent_scope.mode == TEST:
+                trial = engine.studio.trial_of(workspace, state, agent_scope)
+        if trial is not None:
+            # A test is handed nothing of the registry's. Each of its abilities reads a copy or stands in for
+            # itself (desk_engine.studio.trial), so there is no tool here that could send, create or change, and
+            # no outside server is asked what it offers.
+            tools = await engine.read(trial.tools, ctx)
+        else:
+            tools = await engine.tools.for_context(ctx)
+            if state.get("tool_scope"):
+                # a run started through the embedded gateway is limited to the read-only tool set of its agent;
+                # the scope is part of the persisted run state, so it holds across approval pauses and restarts too
+                from ..embedded.scope import ToolScope
+                tools = ToolScope.from_state(state["tool_scope"]).apply(tools)
+            if agent_scope is not None:
+                tools = agent_scope.apply(tools)
         usage = Usage(**loads(run["usage"], {})) if run["usage"] and run["usage"] != "{}" else Usage()
 
         # 1. finish pending tool calls decided by approvers
@@ -425,7 +445,7 @@ class Agent:
         model = build_model(engine, workspace["id"], provider_id, model_name)
         # the prompt's context (skills, connections, datasets, memories) is a dozen reads: built in a worker thread
         system, dynamic, context, datasets, memories = await engine.read(
-            self._prompt_context, run, thread, workspace, state)
+            self._prompt_context, run, thread, workspace, state, trial)
 
         step = int(state.get("step", 0))
         seen: dict[tuple[str, str], int] = {}          # identical read calls in this run segment
@@ -439,6 +459,11 @@ class Agent:
             step += 1
             past = await engine.read(history, engine, thread["id"])
             groups = select_groups(past, tools, has_datasets=bool(datasets), extra=state.get("extra_instructions") or "")
+            if agent_scope is not None:
+                # an agent's list is short and it is the whole of what it may call: it is offered in full at every
+                # step, and the agent is asked about again before each one
+                self._agent_may_go_on(workspace["id"], agent_scope)
+                groups = {t.category for t in tools.values()}
             chosen = choose_tools(tools, groups)
             answer_now = reused >= REPEAT_STOP
             specs = [] if answer_now else [t.spec() for t in chosen]
@@ -504,11 +529,23 @@ class Agent:
                            if m.role == "tool" and m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name)]
                 calcs = [(asked[past[i].tool_call_id].arguments, past[i].content) for i in calc_at]
                 this_turn = max((i for i, m in enumerate(past) if m.role == "user"), default=-1)
-                read = [m.content for m in past if m.role == "tool"
-                        and not (m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name))]
+                # what a search of the workspace returned is not all something read: the lines of earlier
+                # conversations are what somebody said, and the lines of memories are memories
+                from .knowledge_tools import what_a_search_read
+                read, said, remembered = [], [], []
+                for m in past:
+                    if m.role != "tool" or (m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name)):
+                        continue
+                    if m.tool_call_id in asked and asked[m.tool_call_id].name == "search_workspace":
+                        found, heard, kept = what_a_search_read(m.content)
+                        read.append(found)
+                        said += heard
+                        remembered += kept
+                    else:
+                        read.append(m.content)
                 payload.update(report(result.text, read, [m.content for m in past if m.role == "user"],
-                                      [m["content"] for m in memories], calcs=calcs,
-                                      calcs_since=sum(1 for i in calc_at if i < this_turn)))
+                                      [m["content"] for m in memories] + remembered, calcs=calcs,
+                                      calcs_since=sum(1 for i in calc_at if i < this_turn), said_texts=said))
                 # citations: [n] refers to the passages of this turn's searches, or of the latest earlier one
                 from .citations import check as check_citations, passages
                 searches = [i for i, m in enumerate(past) if m.role == "tool" and m.tool_call_id in asked
@@ -555,6 +592,10 @@ class Agent:
                                   (dumps(state), dumps(usage.__dict__), now(), run["id"]))
                 continue
 
+            if agent_scope is not None:
+                # The model may have taken a minute to answer. An agent that was paused meanwhile, or whose owner
+                # can no longer act, calls nothing of what it has just asked for.
+                self._agent_may_go_on(workspace["id"], agent_scope)
             pending: list[dict[str, Any]] = []
             for call in result.tool_calls:
                 tool = tools.get(call.name)
@@ -575,12 +616,13 @@ class Agent:
                         continue
                 if tool is None:
                     engine.metrics.inc("desk_tool_refusals_total", reason="unknown_or_not_offered")
-                    engine.audit(ctx.ws_id, ctx.user_id, "tool.denied", call.name[:120], {"reason": "unknown_or_not_offered"},
+                    engine.audit(ctx.ws_id, ctx.user_id, "tool.denied", call.name[:120],
+                                 {"reason": "unknown_or_not_offered"} | ({"source": ctx.source} if trial is not None else {}),
                                  resource_type="tool", decision="denied", result="refused", request_id=ctx.run_id)
                     self._tool_message(ctx, call, ToolOutput(f"Unknown tool '{call.name}'."), "error")
                     continue
                 if tool.needs_approval():
-                    approval_id = self._request_approval(ctx, tool, call)
+                    approval_id = self._request_approval(ctx, tool, call, agent_scope, state.get("parent"))
                     pending.append({"call": {"id": call.id, "name": call.name, "arguments": call.arguments},
                                     "approval_id": approval_id})
                     continue
@@ -652,12 +694,27 @@ class Agent:
             return result, {"ttfb_ms": round(((first or end) - started) * 1000, 1),
                             "total_ms": round((end - started) * 1000, 1), "attempts": attempts}
 
+    def _agent_may_go_on(self, ws_id: str, scope: Any) -> None:
+        """A Studio agent that was paused, archived or deleted stops what it has under way, including a call a
+        person approved before that happened."""
+        why = self.engine.studio.stop_reason(ws_id, scope.agent_id, scope.mode, team_run=scope.team_run)
+        if why:
+            raise AppError(why, code="agent_stopped")
+
     def _prompt_context(self, run: dict[str, Any], thread: dict[str, Any], workspace: dict[str, Any],
-                        state: dict[str, Any]) -> tuple[str, str, Any, list[dict[str, Any]], list[dict[str, Any]]]:
+                        state: dict[str, Any], trial: Any = None
+                        ) -> tuple[str, str, Any, list[dict[str, Any]], list[dict[str, Any]]]:
         """The run's instructions and workspace context. Read-only apart from auditing refused pins; it runs in a
-        worker thread (with that thread's own SQLite connection), so it must not touch the event loop or publish."""
+        worker thread (with that thread's own SQLite connection), so it must not touch the event loop or publish.
+
+        A test of a Studio agent (``trial``) is told of the copy it reads and of nothing else: the datasets of the
+        copy, the company the copy is of, and the day the copy ends on as today. It is told of no document and of
+        no memory, and it marks none as used. A run of a Studio agent is told what its version lets it be told of
+        the workspace's memory, and no personal memory of anybody (``desk_engine.studio.memory``)."""
         engine = self.engine
-        skills = enabled_index(engine, workspace["id"])
+        # a Studio agent cannot load a skill (that tool is not an ability), so it is not told of the ones it does
+        # not pin; its pinned skills are loaded below like anybody's
+        skills = [] if "agent_scope" in state else enabled_index(engine, workspace["id"])
         pinned = []
         for name in loads(thread["skills"], []):
             # deny by default: only a skill that is enabled in this workspace right now reaches the instructions; a
@@ -673,19 +730,35 @@ class Agent:
 
         connections = engine.db.all("SELECT id, provider, label FROM connections WHERE workspace_id = ? AND "
                                     "status = 'connected'", (workspace["id"],))
+        language = engine.db.scalar("SELECT language FROM users WHERE id = ?", (run["user_id"],))
+        if trial is not None:
+            datasets = trial.datasets()
+            connections = connections if trial.own_data else []       # the sample company has none
+            system, dynamic = system_parts(trial.workspace, skills=skills, pinned=pinned, connections=connections,
+                                           datasets=datasets, extra=state.get("extra_instructions"), knowledge=None,
+                                           language=language, today=trial.today)
+            return system, dynamic, workspace_context(connections=connections, datasets=datasets, collections=[]), \
+                datasets, []
         datasets = list_datasets(engine, workspace["id"])
         system, dynamic = system_parts(workspace, skills=skills, pinned=pinned, connections=connections,
                                      datasets=datasets,
                                      extra=state.get("extra_instructions"), knowledge=self._knowledge_note(workspace["id"]),
-                                     language=engine.db.scalar("SELECT language FROM users WHERE id = ?", (run["user_id"],)))
+                                     language=language)
         context = workspace_context(connections=connections, datasets=datasets, collections=[
             r["name"] for r in engine.db.all("SELECT name FROM doc_collections WHERE workspace_id = ? ORDER BY name",
                                              (workspace["id"],))])
         recent = [r["content"] or "" for r in engine.db.all(
             "SELECT content FROM messages WHERE thread_id = ? AND role = 'user' ORDER BY created_at DESC LIMIT 3",
             (thread["id"],))]
-        memories = engine.memory.relevant(workspace["id"], run["user_id"], recent)
-        mem_block = engine.memory.prompt_block(memories)
+        if "agent_scope" in state:
+            # a run of a Studio agent is told what its version says it may be told of the workspace's memory, and
+            # never a personal one: what it writes is read by other people (desk_engine.studio.memory)
+            from ..studio import memory as agent_memory
+            memories = agent_memory.for_run(engine, workspace["id"], state["agent_scope"], recent)
+            mem_block = agent_memory.block(memories)
+        else:
+            memories = engine.memory.relevant(workspace["id"], run["user_id"], recent)
+            mem_block = engine.memory.prompt_block(memories)
         if mem_block:
             dynamic += "\n\n" + mem_block
         return system, dynamic, context, datasets, memories
@@ -727,7 +800,7 @@ class Agent:
             return
         for item in pending:
             call = ToolCall(item["call"]["id"], item["call"]["name"], item["call"]["arguments"])
-            appr = self.engine.db.one("SELECT status FROM approvals WHERE id = ?", (item["approval_id"],))
+            appr = self.engine.db.one("SELECT status, result FROM approvals WHERE id = ?", (item["approval_id"],))
             status = appr["status"] if appr else "rejected"
             if status == "approved":
                 tool = tools.get(call.name)
@@ -751,6 +824,13 @@ class Agent:
                 self._tool_message(ctx, call, ToolOutput("The approval for this action expired before anyone decided. "
                                                          "Ask the user again if it is still wanted."), "rejected",
                                    approval_id=item["approval_id"])
+            elif "agent_scope" in state and self.engine.studio.changes_asked(appr):
+                # a person who read what a Studio agent proposed wants it done differently: their words reach the
+                # agent as the answer to its call, and what it proposes next waits for approval again
+                self._tool_message(ctx, call, ToolOutput(
+                    "Not done. A person read this before it happened and asked for changes:\n\n"
+                    + self.engine.studio.changes_asked(appr) + "\n\nChange it as they ask and propose it again, or "
+                    "say in your result why you cannot."), "rejected", approval_id=item["approval_id"])
             else:
                 self._tool_message(ctx, call, ToolOutput("The user rejected this action. Do not retry it unless "
                                                          "they ask; offer an alternative."), "rejected",
@@ -758,12 +838,23 @@ class Agent:
         state["pending"] = []
         self.engine.db.execute("UPDATE agent_runs SET state = ? WHERE id = ?", (dumps(state), run["id"]))
 
-    def _request_approval(self, ctx: ToolContext, tool: Tool, call: ToolCall) -> str:
+    def _request_approval(self, ctx: ToolContext, tool: Tool, call: ToolCall, agent_scope: Any = None,
+                          parent: Any = None) -> str:
+        # A Studio agent's action holds what the agent read with its owner's rights. Its summary, which the
+        # workspace's overview shows to every member, therefore says only that something waits; the action itself
+        # is in the arguments, which are served to those who decide it.
+        summary = tool.describe_call(call.arguments) if agent_scope is None else \
+            self.engine.studio.approval_summary(ctx.ws_id, agent_scope.agent_id, call.name)
         approval_id = self.engine.approvals.request(workspace_id=ctx.ws_id, source="agent", source_id=ctx.run_id or "",
-                                                    tool=call.name, arguments=call.arguments,
-                                                    summary=tool.describe_call(call.arguments), requested_by=ctx.user_id,
-                                                    request_id=ctx.run_id)
+                                                    tool=call.name, arguments=call.arguments, summary=summary,
+                                                    requested_by=ctx.user_id, request_id=ctx.run_id)
         self.engine.events.publish(ctx.thread_id or "", {"type": "approval", "approval": self.approval_out(approval_id)})
+        if agent_scope is not None:
+            # what it was asked for is written beside it, and the people who decide it are told, and nobody else
+            void = self.engine.studio.asked(approval_id, parent, tool=call.name, arguments=call.arguments)
+            if void:
+                raise AppError(void[1], code=f"approval_{void[0]}")
+            return approval_id
         self.engine.notify_role(ctx.ws_id, "editor", "approval", f"Approval needed: {tool.describe_call(call.arguments)}",
                                 f"/inbox?approval={approval_id}", exclude=None)
         return approval_id
@@ -779,11 +870,22 @@ class Agent:
         label = tool_label(tool.name, tool.category)
         self.engine.metrics.inc("desk_tool_calls_total", status=status, tool=label)
         self.engine.metrics.observe("desk_tool_seconds", took, tool=label)
-        self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.run", call.name,
-                          {"source": ctx.source, "effect": "write" if tool.needs_approval() else "read",
-                           "min_role": tool.min_role, "error": output.text[:200] if status != "ok" else None},
-                          resource_type="tool", decision="denied" if refused else ("approved" if approval_id else "allowed"),
-                          approval_id=approval_id, result=status, request_id=ctx.run_id)
+        tried = getattr(tool, "ran", None)      # set on the tools of a Studio agent's test (studio.trial.TrialTool)
+        if tried:
+            # Not ``tool.run``: nothing of the workspace's was run. The entry says the ability was tried in a test,
+            # whether it read the copy or only stood in, and what it is in a real run.
+            self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.test", call.name,
+                              {"source": ctx.source, "ran": tried, "kind": getattr(tool, "real_kind", None),
+                               "error": output.text[:200] if status != "ok" else None},
+                              resource_type="tool", decision="denied" if refused else "allowed", result=status,
+                              request_id=ctx.run_id)
+        else:
+            self.engine.audit(ctx.ws_id, ctx.user_id, "tool.denied" if refused else "tool.run", call.name,
+                              {"source": ctx.source, "effect": "write" if tool.needs_approval() else "read",
+                               "min_role": tool.min_role, "error": output.text[:200] if status != "ok" else None},
+                              resource_type="tool",
+                              decision="denied" if refused else ("approved" if approval_id else "allowed"),
+                              approval_id=approval_id, result=status, request_id=ctx.run_id)
         self._tool_message(ctx, call, output, status, approval_id=approval_id, ms=round(took * 1000, 1))
         return output
 

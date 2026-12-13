@@ -4,12 +4,23 @@ A workflow is a trigger plus ordered steps. Runs are stored with their step inde
 pause at approvals and resume after a decision or an engine restart. New workflows and templates are saved as
 drafts (switched off); a draft can be saved incomplete, but it must be complete before it is switched on or run.
 
+What a restart does to a run depends on what the run was doing. A run between two plain steps carries on with the
+next one. A run that waits for a person's decision keeps waiting, and the decision finds it. A run whose assistant
+was in the middle of an `agent` step cannot get that answer any more: the conversation says "Interrupted by a
+restart.", the run ends as failed with the same words and its creator is notified (or it goes on, where the step
+says `on_error: continue`). Nothing the step had already done is done again; run the workflow again when you want
+the answer.
+
+The same holds when a person stops the conversation of an `agent` step, or deletes it, while the run waits for it:
+the run ends as failed with "Stopped by the user.", whether the assistant was working or waiting for an approval,
+and an approval it was waiting for can no longer be given.
+
 ## Triggers
 
 | Type | Fields | Notes |
 |---|---|---|
 | `manual` | — | **Run now**, or the assistant's `run_workflow` tool (with approval) |
-| `schedule` | `cron`, `timezone` | Five-field cron, evaluated in the time zone (default: the workspace's). The editor previews the next five runs. |
+| `schedule` | `cron`, `timezone` | Five-field cron, evaluated in the time zone (default: the workspace's). The editor previews the next five runs. A schedule with no time zone of its own follows the workspace: when an admin changes the workspace's time zone, its next run moves to the new clock at once. Where the zone's clock is changed for summer: a time the clock shows twice that night runs the first time only, and a time it never shows runs when the clock jumps over it, so a daily schedule runs once every day |
 | `email` | `query`, `connection_id` | Gmail search, polled about every 5 minutes; one run per new message (`{{trigger.message_id}}`, `{{trigger.subject}}`) |
 | `channel_command` | `keyword` | A linked Telegram/WhatsApp member sends `/keyword`; the result is sent back to the chat |
 | `webhook` | — | Another system (an ERP, a payment provider, a form) posts an event; see below |

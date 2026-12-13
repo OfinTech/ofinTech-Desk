@@ -94,6 +94,10 @@ jobs:
           pip install playwright==1.63.0
           python -m playwright install --with-deps chromium
           python e2e/ui_smoke.py e2e-output
+      - name: Agent Studio in a browser (create, run, change, pause; English and Arabic)
+        run: python e2e/agent_studio.py e2e-output
+      - name: Agent Studio as six people on a Team Server (unauthorised access, a role taken away, missing data, an order in the books)
+        run: python e2e/agent_studio_members.py e2e-output
       - name: A UI change reaches a browser that already loaded the app
         run: python e2e/bundle_cache.py
       - name: The app can be installed from the browser
@@ -182,6 +186,17 @@ jobs:
           found=$(find dist/desk-engine -path '*desk_engine/demo_company/HarborLine_General_Ledger.xlsx' | head -n 1)
           [ -n "$found" ] || { echo "::error::the engine bundle has no desk_engine/demo_company"; exit 1; }
           echo "$found"
+      - name: The bundle carries the synthetic books of Agent Studio
+        # Data again, named in build_engine.py and read from beside desk_engine/studio/sample.py: the ledger an
+        # agent is tried on and the answers its abilities are held against.
+        working-directory: engine
+        shell: bash
+        run: |
+          for f in expected.json alpha/general_ledger.csv; do
+            found=$(find dist/desk-engine -path "*desk_engine/studio/sample_data/$f" | head -n 1)
+            [ -n "$found" ] || { echo "::error::the engine bundle has no desk_engine/studio/sample_data/$f"; exit 1; }
+            echo "$found"
+          done
       - name: Build UI
         working-directory: ui
         run: |

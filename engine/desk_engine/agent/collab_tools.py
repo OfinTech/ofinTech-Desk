@@ -9,15 +9,15 @@ from .tools import ToolContext, ToolOutput, registry, schema
 
 
 def _has_workflows(ctx: ToolContext) -> bool:
-    return ctx.engine.db.one("SELECT 1 FROM workflows WHERE workspace_id = ? AND enabled = 1 LIMIT 1",
-                             (ctx.ws_id,)) is not None
+    return ctx.engine.db.one("SELECT 1 FROM workflows WHERE workspace_id = ? AND enabled = 1 AND agent_id IS NULL "
+                             "LIMIT 1", (ctx.ws_id,)) is not None
 
 
 @registry.tool("list_workflows", "List the workspace's workflows (id, name, trigger).", schema({}),
                category="workflows", available=_has_workflows, offload=True)
 async def _list(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     rows = ctx.engine.db.all("SELECT id, name, description, definition FROM workflows WHERE workspace_id = ? AND "
-                             "enabled = 1 ORDER BY name", (ctx.ws_id,))
+                             "enabled = 1 AND agent_id IS NULL ORDER BY name", (ctx.ws_id,))
     lines = [f"- {r['name']} (id {r['id']}, trigger {loads(r['definition'], {}).get('trigger', {}).get('type')}): "
              f"{r['description']}" for r in rows]
     return ToolOutput("\n".join(lines) or "No workflows.", [], rows)
@@ -38,9 +38,22 @@ async def _run(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                         "label": wf["name"]}], {"run_id": run_id})
 
 
+def members_of(engine: Any, ws_id: str) -> list[dict[str, Any]]:
+    return engine.db.all("SELECT u.id, u.email, u.name FROM users u JOIN members m ON m.user_id = u.id "
+                         "WHERE m.workspace_id = ?", (ws_id,))
+
+
+def the_member(engine: Any, ws_id: str, needle: str) -> dict[str, Any] | None:
+    """The one member a name or an e-mail address stands for, or nobody when none or several answer to it. Written
+    once: it is how ``message_colleague`` finds who to write to, and how an approval of that message says who it
+    would reach."""
+    needle = str(needle).strip().lower()
+    matches = [m for m in members_of(engine, ws_id) if needle in (m["email"].lower(), m["name"].lower())]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _members(ctx: ToolContext) -> list[dict[str, Any]]:
-    return ctx.engine.db.all("SELECT u.id, u.email, u.name FROM users u JOIN members m ON m.user_id = u.id "
-                             "WHERE m.workspace_id = ?", (ctx.ws_id,))
+    return members_of(ctx.engine, ctx.ws_id)
 
 
 @registry.tool("message_colleague", "Send a short message to a workspace member through the app's inbox and, if they "
@@ -52,16 +65,23 @@ def _members(ctx: ToolContext) -> list[dict[str, Any]]:
                effect="write", category="collaboration",
                summarize=lambda a: f"Message {a.get('member')} via {a.get('channel', 'in_app')}: {a.get('message', '')[:500]}")
 async def _message(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
-    needle = a["member"].strip().lower()
-    matches = [m for m in _members(ctx) if needle in (m["email"].lower(), m["name"].lower())]
-    if len(matches) != 1:
+    member = the_member(ctx.engine, ctx.ws_id, a["member"])
+    if member is None:
         return ToolOutput("Member not found (or ambiguous). Members: " + ", ".join(m["name"] for m in _members(ctx)))
-    member = matches[0]
     channel = a.get("channel") or "in_app"
     sender = ctx.engine.db.one("SELECT name FROM users WHERE id = ?", (ctx.user_id,))
-    text = f"From {sender['name'] if sender else 'a colleague'}: {a['message']}"
+    who = sender["name"] if sender else "a colleague"
+    # a message an agent wrote says so: it acts as its owner, and its reader should know which of the two wrote
+    agent = ctx.engine.studio.agent_of_conversation(ctx.ws_id, ctx.thread_id)
+    text = f"From {agent['name']}, an agent of {who}: {a['message']}" if agent else f"From {who}: {a['message']}"
     if channel == "in_app":
-        ctx.engine.notify(ctx.ws_id, member["id"], "message", text[:300], f"/chat/{ctx.thread_id}" if ctx.thread_id else None)
+        # the notice leads to the conversation the message came from only when its reader can open that one: a
+        # private conversation is its creator's alone, and a link there would lead to "not found"
+        thread = ctx.engine.db.one("SELECT visibility, created_by FROM threads WHERE id = ? AND workspace_id = ?",
+                                   (ctx.thread_id, ctx.ws_id)) if ctx.thread_id else None
+        opens = thread is not None and (thread["visibility"] == "workspace" or thread["created_by"] == member["id"])
+        ctx.engine.notify(ctx.ws_id, member["id"], "message", text[:300], f"/chat/{ctx.thread_id}" if opens
+                          else f"/agents/{agent['id']}" if agent else None)
         return ToolOutput(f"Sent to {member['name']} in the app.")
     n = await ctx.engine.channels.send_to_member(ctx.ws_id, member["id"], channel, text)
     if not n:

@@ -19,6 +19,11 @@ stops being valid. Its id is unpredictable (`ap_` + 160 random bits). Its life:
   decision still blocks the action.
 * ``finish`` records the outcome; the row never returns to a claimable state.
 
+An approval that an agent of the Studio asked for is held to more than this row says: who may decide it, and that
+the agent, the people it would reach and the workspace's data are still what they were when it was asked for. Those
+rules are ``desk_engine.studio.review``; ``decide`` and ``claim`` ask them and add nothing of their own. The digest
+of this row is not part of them and is computed as it always was.
+
 Validity depends on what the action does: anything that leaves the workspace (e-mail, chat, MCP servers,
 workflows, imports from outside) is valid for ``OUTBOUND_TTL``; a write that stays inside (editing the person's
 own file) for ``INTERNAL_TTL``. Approvals are bound to the user, not to a browser session; they are expired when
@@ -95,9 +100,10 @@ class Approvals:
         return n
 
     def decide(self, workspace: dict[str, Any], approval_id: str, user_id: str, role: str, approve: bool,
-               note: str | None = None) -> dict[str, Any]:
+               note: str | None = None, *, changes: bool = False) -> dict[str, Any]:
         """The person's decision. Refuses when the approval has expired, was already decided, or when the person
-        who asked for it can no longer act in the workspace."""
+        who asked for it can no longer act in the workspace. ``changes`` marks a rejection as a request to do it
+        again differently (the note says how); it is kept with the note and changes nothing else here."""
         from .web import role_at_least
 
         appr = self.engine.db.one("SELECT * FROM approvals WHERE id = ? AND workspace_id = ?",
@@ -116,7 +122,11 @@ class Approvals:
             self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'", (approval_id,))
             self.engine.audit(workspace["id"], user_id, "approval.expired", appr["tool"], {"expires_at": appr["expires_at"]},
                               resource_type="approval", decision="expired", approval_id=approval_id, result="refused")
+            self.engine.studio.lapsed(appr)      # an agent's run does not go on waiting for it; nothing else does anything
             raise Conflict("This approval has expired. Ask again.", code="approval_expired")
+        # an approval an agent of the Studio asked for is decided by those who oversee that agent, and approved only
+        # while everything it was asked for is still so; any other approval passes this untouched
+        self.engine.studio.before_decision(appr, user_id, role, approve)
         if approve and not self._requester_may(workspace["id"], appr):
             self.engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'", (approval_id,))
             self.engine.audit(workspace["id"], user_id, "approval.expired", appr["tool"], {"reason": "requester_lost_permission"},
@@ -126,7 +136,9 @@ class Approvals:
         with self.engine.db.tx() as c:
             changed = c.execute("UPDATE approvals SET status = ?, decided_by = ?, decided_at = ?, result = ? "
                                 "WHERE id = ? AND status = 'pending'",
-                                (status, user_id, now(), dumps({"note": note}) if note else None, approval_id)).rowcount
+                                (status, user_id, now(),
+                                 dumps({"note": note} | ({"changes": True} if changes and not approve else {}))
+                                 if note else None, approval_id)).rowcount
         if changed != 1:
             self.engine.audit(workspace["id"], user_id, "approval.replayed", appr["tool"], None, resource_type="approval",
                               decision="replayed", approval_id=approval_id, result="refused")
@@ -134,6 +146,9 @@ class Approvals:
         self.engine.audit(workspace["id"], user_id, f"approval.{status}", appr["tool"],
                           {"source": appr["source"], "requested_by": appr["requested_by"]},
                           resource_type="approval", decision=status, approval_id=approval_id, result=status)
+        # what the person wrote with the decision on an agent's approval is kept where its history is read from:
+        # ``result`` is written over when the approval is executed
+        self.engine.studio.decided(appr, user_id, status, note, changes)
         return self.engine.db.one("SELECT * FROM approvals WHERE id = ?", (approval_id,))
 
     def claim(self, *, approval_id: str, workspace_id: str, tool: str, requested_by: str | None, arguments: Any,
@@ -158,6 +173,12 @@ class Approvals:
                                    (approval_id,))
             self._refused(workspace_id, executor, approval_id, tool, "permission")
             return "permission"
+        # an agent's approval is used only while what it was asked for is still so, and while the person who gave it
+        # may still give it: asked again here, at the moment of use, and not only when it was decided
+        void = self.engine.studio.before_claim(appr)
+        if void:
+            self._refused(workspace_id, executor, approval_id, tool, void)
+            return void
         # exactly one caller gets from approved to executing; the digest and expiry are part of the condition so a
         # row that changed between the read above and this write still cannot be taken
         with self.engine.db.tx() as c:

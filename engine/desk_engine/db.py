@@ -895,6 +895,143 @@ MIGRATIONS: list[str] = [
     CREATE UNIQUE INDEX ix_customer_contacts_party ON customer_contacts(workspace_id, party);
     """,
     "ALTER TABLE workspaces ADD COLUMN cloud_vision INTEGER NOT NULL DEFAULT 0;",
+    # 27 — Agent Studio, the agent record (docs/agent-studio/07-agent-configuration-schema.md). An agent is a row
+    #      that says who owns it and what state it is in; what it is set up to do lives in agent_versions, one row
+    #      for every save, never changed afterwards. current_version is the newest save and active_version the one
+    #      its owner switched on (NULL until then), so saving never changes what was switched on. owner_id and
+    #      created_by are deliberately not foreign keys, like workflows.created_by: removing a person must not
+    #      remove an agent's history, and an agent whose owner has gone is refused at the checks, not deleted.
+    """
+    CREATE TABLE agents (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'draft',
+        current_version INTEGER NOT NULL DEFAULT 1,
+        active_version INTEGER,
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX ix_agents_ws ON agents(workspace_id, name);
+    CREATE TABLE agent_versions (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        config TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        restored_from INTEGER,
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        activated_at REAL,
+        activated_by TEXT,
+        UNIQUE (agent_id, version)
+    );
+    """,
+    # 28 — Agent Studio, an agent's runs (docs/agent-studio/08-workflow-engine.md). An agent that is switched on has
+    #      one row in workflows that belongs to it (agent_id), which is what the engine schedules and runs; that row
+    #      is never listed, read, changed or started as a workflow. A run of an agent carries the agent, the version
+    #      it started with, whether it is a real run or a test, and its own copy of the definition, so a version
+    #      switched on later never changes a run that is under way. agent_ability_settings is where a workspace's
+    #      admin switches an ability off for every agent of the workspace; no row means on.
+    """
+    ALTER TABLE agents ADD COLUMN workflow_id TEXT;
+    ALTER TABLE workflows ADD COLUMN agent_id TEXT;
+    CREATE INDEX ix_workflows_agent ON workflows(agent_id);
+    ALTER TABLE workflow_runs ADD COLUMN agent_id TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN agent_version INTEGER;
+    ALTER TABLE workflow_runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'real';
+    ALTER TABLE workflow_runs ADD COLUMN definition TEXT;
+    CREATE INDEX ix_runs_agent ON workflow_runs(agent_id, started_at DESC);
+    CREATE TABLE agent_ability_settings (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (workspace_id, name)
+    );
+    """,
+    # 29 — Agent Studio, an agent's timetable (docs/agent-studio/08-workflow-engine.md). A run that a timetable
+    #      starts carries its slot: the time the timetable's own clock showed, with the zone. The table refuses a
+    #      second row for the same agent, slot and attempt, so a slot runs once whatever asks twice. ``attempt`` and
+    #      ``retry_of`` say which try of the slot a row is; a try that waits for its time has the status
+    #      ``scheduled`` and ``start_after``. ``deadline_at`` is when a run that has not finished is ended.
+    #      ``reason`` is why the Studio ended a run or passed a slot over, as a code the interface has words for.
+    #      The second index holds only the rows that have not ended, which is all the scheduler ever asks about.
+    """
+    ALTER TABLE workflow_runs ADD COLUMN slot TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE workflow_runs ADD COLUMN retry_of TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN start_after REAL;
+    ALTER TABLE workflow_runs ADD COLUMN deadline_at REAL;
+    ALTER TABLE workflow_runs ADD COLUMN reason TEXT;
+    CREATE UNIQUE INDEX ux_runs_slot ON workflow_runs(agent_id, slot, attempt) WHERE slot IS NOT NULL;
+    CREATE INDEX ix_runs_open ON workflow_runs(status, agent_id) WHERE finished_at IS NULL;
+    """,
+    # 30 — Agent Studio, what an agent's approval was asked for (docs/agent-studio/05-permissions-and-governance.md).
+    #      The approval itself stays a row of ``approvals`` with its own digest, which this does not touch. Beside
+    #      it: the agent, the run and the version the run started with; a digest of what would be delivered or
+    #      done; who it would reach, as the card showed it, with a digest; and a mark of the workspace's datasets
+    #      as they were. A decision is refused when any of them is no longer true (``void`` says which).
+    #      ``approval_notes`` is what people wrote on an approval: a comment, or the changes one of them asked for.
+    #      The last index holds only the approvals that wait, which is what the scheduler asks about each round.
+    """
+    CREATE TABLE agent_approvals (
+        approval_id TEXT PRIMARY KEY REFERENCES approvals(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        content_digest TEXT NOT NULL,
+        recipients TEXT NOT NULL DEFAULT '[]',
+        recipients_digest TEXT NOT NULL,
+        data_mark TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 0,
+        void TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX ix_agent_approvals_ws ON agent_approvals(workspace_id, created_at DESC);
+    CREATE INDEX ix_agent_approvals_run ON agent_approvals(run_id);
+    CREATE TABLE approval_notes (
+        id TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX ix_approval_notes ON approval_notes(approval_id, created_at);
+    CREATE INDEX ix_approvals_pending ON approvals(created_at) WHERE status = 'pending';
+    """,
+    # 31 — Agent Studio, a team's run (docs/agent-studio/08-workflow-engine.md). A team is an agent whose
+    #      configuration is a plan; its run is one row, and each step of the plan is an ordinary run of the agent
+    #      that step names, which says here whose run it is a step of and which step. Nothing else is kept: the
+    #      limits of a plan are counted from these rows, and a run that ends takes its steps with it.
+    """
+    ALTER TABLE workflow_runs ADD COLUMN team_run_id TEXT;
+    ALTER TABLE workflow_runs ADD COLUMN team_step TEXT;
+    CREATE INDEX ix_runs_team ON workflow_runs(team_run_id) WHERE team_run_id IS NOT NULL;
+    """,
+    # 32 — Agent Studio, a working copy (desk_engine/studio/working.py): what a person had in the builder and has
+    #      not saved, kept for that person alone under the record it is of (or "new", "new-team"). It is never a
+    #      version, is never compiled and never runs; saving goes through the record's own route.
+    """
+    CREATE TABLE agent_working_copies (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        config TEXT NOT NULL,
+        base_version INTEGER,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (workspace_id, user_id, slot)
+    );
+    """,
 ]
 
 

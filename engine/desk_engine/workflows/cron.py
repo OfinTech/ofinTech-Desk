@@ -76,7 +76,19 @@ class Cron:
         return dom or dow
 
     def next_after(self, after: datetime, tz: str = "UTC") -> datetime:
+        """The first moment after ``after`` at which the clock of ``tz`` shows a time of this schedule.
+
+        The search walks the times a clock shows, and a clock that is changed for summer does two odd things in a
+        year. The night it is put back it shows an hour twice: a time in that hour is met the first time the clock
+        shows it and not the second, so a schedule runs once that night. The night it is put forward it never
+        shows an hour: a time in it is met at the moment the clock jumps over it, so the schedule still runs once.
+
+        Either way the answer is later than ``after``, and that is checked on the moment itself and not on the
+        clock's numbers. Asked during the second showing of the repeated hour, the walk used to come back with the
+        first showing, which had already passed: a schedule saved or switched on in that half hour was given a next
+        run in the past and was started at once, and again at every tick until the hour was over."""
         zone = ZoneInfo(tz)
+        asked = after.timestamp()
         t = after.astimezone(zone).replace(second=0, microsecond=0) + timedelta(minutes=1)
         for _ in range(366 * 24 * 60 // 15):  # bounded search
             if t.month not in self.months:
@@ -91,7 +103,11 @@ class Cron:
             if t.minute not in self.minutes:
                 t += timedelta(minutes=1)
                 continue
-            return t
+            if t.timestamp() <= asked:
+                t += timedelta(minutes=1)          # the clock showed this time once already, before ``after``
+                continue
+            # as the clock really shows that moment: 02:30 on the night the clock jumps from 02:00 to 03:00 is 03:30
+            return datetime.fromtimestamp(t.timestamp(), zone)
         raise Invalid("This schedule never runs.", code="bad_cron")
 
 

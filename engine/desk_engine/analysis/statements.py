@@ -28,6 +28,7 @@ BS_SECTIONS: list[tuple[str, list[str]]] = [
     ("non_current_liabilities", ["long_term_debt", "other_non_current_liabilities"]),
 ]
 AGE_BUCKETS = [(0, 30), (31, 60), (61, 90), (91, None)]
+DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
 def _r(v: float | None) -> float | None:
@@ -47,6 +48,22 @@ def month_end(m: str) -> date:
     y, mo = int(m[:4]), int(m[5:7])
     nxt = date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
     return nxt - timedelta(days=1)
+
+
+def _standing(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Of the lines of one account, party and amount, in the order they were posted, the ones that still stand.
+
+    A line on the other side takes away the nearest line before it: a posting and its reversal are the same amount
+    on opposite sides, and are not two of anything. What is left is all on one side."""
+    kept: list[dict[str, Any]] = []
+    for ln in lines:
+        side = ln["debit"] > ln["credit"]
+        other = next((k for k in reversed(kept) if (k["debit"] > k["credit"]) != side), None)
+        if other is None:
+            kept.append(ln)
+        else:
+            kept.remove(other)
+    return kept
 
 
 class Statements:
@@ -396,7 +413,16 @@ class Statements:
                         out.append({"kind": "unusual_amount", "measure": role, "key": key, "account": name, "value": _r(now),
                                     "average": _r(mu), "change": round(diff / abs(mu), 4) if abs(mu) > 0.005 else None,
                                     "level": "high" if abs(diff) >= 3 * materiality else "medium"})
-        # possible duplicates: same account, party and amount within seven days, in different entries
+        def posted(x: dict[str, Any]) -> tuple[str, int]:
+            return x["date"], x.get("row") or 0
+
+        def close_together(a: dict[str, Any], b: dict[str, Any]) -> bool:
+            return (a["entry"] != b["entry"]
+                    and (date.fromisoformat(b["date"]) - date.fromisoformat(a["date"])).days <= DUPLICATE_DAYS)
+
+        # possible duplicates: same account, party and amount within seven days, in different entries. A posting
+        # and its reversal are taken away first (``_standing``): until 11 Dec 2026 the amount was compared without
+        # its side, and a bill entered to the wrong account and reversed the next day was reported as posted twice.
         seen: dict[tuple[str, str, float], list[dict[str, Any]]] = defaultdict(list)
         for ln in led.lines:
             if ln["date"][:7] != m:
@@ -409,12 +435,33 @@ class Statements:
                 continue
             key = (account_key(ln["account_code"], ln["account"]), (ln.get("party") or "").strip().lower(), amt)
             seen[key].append(ln)
-        for (akey, party, amt), lines in seen.items():
-            lines.sort(key=lambda x: x["date"])
-            for a, b in pairwise(lines):
-                if a["entry"] != b["entry"] and (date.fromisoformat(b["date"]) - date.fromisoformat(a["date"])).days <= 7:
+        for (akey, _party, amt), lines in seen.items():
+            for a, b in pairwise(_standing(sorted(lines, key=posted))):
+                if close_together(a, b):
                     out.append({"kind": "possible_duplicate", "measure": led.role_of(a), "key": akey, "account": led.names.get(akey, akey),
-                                "value": _r(amt), "party": party or None, "entries": [a["entry"], b["entry"]],
+                                "value": _r(amt), "party": (a.get("party") or "").strip() or None, "entries": [a["entry"], b["entry"]],
+                                "dates": [a["date"], b["date"]], "level": "high"})
+        # paid twice: one supplier, one amount, two entries that each take money out of the bank against what is
+        # owed, within seven days. The second is in the month asked about; the first may be in the last days of
+        # the month before. Told by the payable line, so a payment that settles several bills is held line by
+        # line, and a reversal or a credit note (no money leaves) is never one of the two. A payment with no
+        # supplier on it cannot be said to be to the same one, and is left alone.
+        first_day = (date.fromisoformat(m + "-01") - timedelta(days=DUPLICATE_DAYS)).isoformat()
+        last_day = month_end(m).isoformat()
+        near = [ln for ln in led.lines if first_day <= ln["date"] <= last_day]
+        money_out = {ln["entry"] for ln in near if led.role_of(ln) == "cash" and ln["credit"] > ln["debit"]}
+        paid: dict[tuple[str, str, float], list[dict[str, Any]]] = defaultdict(list)
+        for ln in near:
+            party = (ln.get("party") or "").strip()
+            amt = round(ln["debit"] - ln["credit"], 2)
+            if ln["entry"] not in money_out or not party or amt < materiality / 2 or led.role_of(ln) != "payables":
+                continue
+            paid[(account_key(ln["account_code"], ln["account"]), party.lower(), amt)].append(ln)
+        for (akey, _party, amt), lines in paid.items():
+            for a, b in pairwise(sorted(lines, key=posted)):
+                if close_together(a, b) and b["date"][:7] == m:
+                    out.append({"kind": "duplicate_payment", "measure": "payables", "key": akey, "account": led.names.get(akey, akey),
+                                "value": _r(amt), "party": (a.get("party") or "").strip(), "entries": [a["entry"], b["entry"]],
                                 "dates": [a["date"], b["date"]], "level": "high"})
         order = {"high": 0, "medium": 1}
         out.sort(key=lambda a: (order[a["level"]], -abs(a.get("value") or a.get("average") or 0)))

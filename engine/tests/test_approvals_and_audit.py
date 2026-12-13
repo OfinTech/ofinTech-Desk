@@ -265,6 +265,31 @@ class ApprovalLifecycle(Base):
         self.assertEqual(self.workflow_runs(), 1)
 
 
+class AMessageToAColleague(Base):
+    def test_its_notice_leads_to_the_conversation_only_when_the_colleague_can_open_it(self) -> None:
+        """The message is sent from a conversation, and the notice the colleague gets used to link there whatever
+        the conversation was. A private one is its creator's alone: the link led to "not found"."""
+        def sent_from(visibility: str) -> tuple[str, str | None]:
+            t = self.editor.post(f"/api/w/{self.ws}/threads", json={"visibility": visibility}, headers=ORIGIN).json()
+            self.h.llm.script = [[("message_colleague", {"member": "viewer@a.test", "message": f"About {visibility}."})], "Sent."]
+            self.assertEqual(self.editor.post(f"/api/w/{self.ws}/threads/{t['id']}/messages", json={"text": "Tell Vi."},
+                                              headers=ORIGIN).status_code, 200)
+            self.wait(self.editor, t["id"], {"waiting_approval"})
+            self.assertEqual(self.decide(self.editor, self.pending()["id"], True)[0], 200)
+            self.wait(self.editor, t["id"], {"done"})
+            notice = self.h.engine.db.one("SELECT title, link FROM notifications WHERE user_id = ? AND kind = 'message' AND "
+                                          "title LIKE ? ORDER BY created_at DESC", (self.viewer_id, f"%About {visibility}.%"))
+            assert notice is not None
+            return t["id"], notice["link"]
+
+        shared, link = sent_from("workspace")
+        self.assertEqual(link, f"/chat/{shared}")
+        self.assertEqual(self.viewer.get(f"/api/w/{self.ws}/threads/{shared}").status_code, 200)
+        private, link = sent_from("private")
+        self.assertIsNone(link)                                                   # the message arrives; it points nowhere
+        self.assertEqual(self.viewer.get(f"/api/w/{self.ws}/threads/{private}").status_code, 404)
+
+
 class AuditLog(Base):
     def test_events_fields_and_secrets(self) -> None:
         """Successful, failed, denied, expired and replayed actions each leave the expected entry with the required

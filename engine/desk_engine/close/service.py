@@ -17,7 +17,7 @@ from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Invalid, NotFound
 from . import compute
 from .pack import ENTRY_KINDS
-from .statement import read_statement, reconcile, statement_proposals
+from .statement import read_statement, reconcile, statement_proposals, turned
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -129,14 +129,8 @@ class Close:
         bank = None
         stmt = loads(run.get("statement"), None) if run.get("statement") else None
         if stmt:
-            cash = {a["key"]: a for a in res["cash_accounts"]}
-            acc = cash.get(stmt.get("account_key") or "") or self._default_cash(lines, accts, month)
-            if acc:
-                acc_lines = [ln for ln in lines if account_key(ln["account_code"], ln["account"]) == acc["key"]]
-                book = sum(ln["debit"] - ln["credit"] for ln in acc_lines if ln["date"] <= res["month_end"])
-                bank = reconcile(stmt["parsed"], acc_lines, month=month, month_end=res["month_end"],
-                                 account={"key": acc["key"], "code": acc["code"], "name": acc["name"]},
-                                 book_balance=book, closing_balance=stmt.get("closing_balance"))
+            bank = self._reconcile(lines, accts, res, stmt, month, stmt["parsed"])
+            if bank:
                 entries, review = statement_proposals(bank, accts, res["month_end"])
                 m = self.engine.metrics
                 m.inc("desk_reconciliation_lines_total", bank["matched"], result="matched")
@@ -154,6 +148,61 @@ class Close:
         self.engine.db.update("close_runs", run["id"], {
             "settings": dumps(settings), "result": dumps(result), "prepared_by": user_id, "prepared_via": via,
             "prepared_at": now(), "updated_at": now()})
+
+    def _reconcile(self, lines: list[dict[str, Any]], accts: compute.Accounts, res: dict[str, Any],
+                   stmt: dict[str, Any], month: str, parsed: dict[str, Any]) -> dict[str, Any] | None:
+        """The month's statement lines (``parsed``) against the ledger lines of the bank account the statement is
+        for; None when the ledger has no account to hold it against."""
+        cash = {a["key"]: a for a in res["cash_accounts"]}
+        acc = cash.get(stmt.get("account_key") or "") or self._default_cash(lines, accts, month)
+        if not acc:
+            return None
+        acc_lines = [ln for ln in lines if account_key(ln["account_code"], ln["account"]) == acc["key"]]
+        book = sum(ln["debit"] - ln["credit"] for ln in acc_lines if ln["date"] <= res["month_end"])
+        return reconcile(parsed, acc_lines, month=month, month_end=res["month_end"],
+                         account={"key": acc["key"], "code": acc["code"], "name": acc["name"]},
+                         book_balance=book, closing_balance=stmt.get("closing_balance"))
+
+    def other_reading(self, ws_id: str, run_id: str) -> dict[str, Any] | None:
+        """How much of a close's bank reconciliation rests on an order of the statement's dates that nothing
+        showed: the reconciliation worked out twice from the ledger as it is now, once with the dates as they were
+        read and once with every date that reads both ways read the other way. Nothing is written.
+
+        None when the order rested on something (a date in the file, or the workspace's country) or no date reads
+        both ways: there is then nothing to hold against it. ``measured`` is False when the statement was read
+        before each line kept its other reading; the figures cannot be worked out from what is stored, and the
+        caller says so rather than estimate them."""
+        run = self._run(ws_id, run_id)
+        stmt = loads(run["statement"], None) if run["statement"] else None
+        order = ((stmt or {}).get("parsed") or {}).get("date_order") or {}
+        either = int((order.get("rows") or {}).get("either") or 0)
+        if not stmt or order.get("by") != "assumed" or not either:
+            return None
+        out: dict[str, Any] = {"month": run["month"], "read_as": order["order"],
+                               "other": "MDY" if order["order"] == "DMY" else "DMY", "dates_either_way": either,
+                               "measured": False, "as_read": None, "other_reading": None}
+        other = turned(stmt["parsed"])
+        if other is None:
+            return out
+        _, lines, chosen = self._lines(ws_id, run["dataset_id"])
+        if run["month"] not in {ln["date"][:7] for ln in lines}:
+            return out
+        settings = loads(run["settings"], {}) or {}
+        res = compute.prepare(lines, chosen, run["month"], materiality=settings.get("materiality"))
+        accts = compute.Accounts(lines, chosen)
+
+        def figures(parsed: dict[str, Any]) -> dict[str, Any] | None:
+            bank = self._reconcile(lines, accts, res, stmt, run["month"], parsed)
+            return None if bank is None else {
+                "statement_lines": bank["statement_lines"], "matched": bank["matched"],
+                "statement_only": len(bank["statement_only"]), "statement_only_total": bank["statement_only_total"],
+                "ledger_only": len(bank["ledger_only"]), "ledger_only_total": bank["ledger_only_total"],
+                "difference": bank["difference"]}
+
+        as_read, the_other = figures(stmt["parsed"]), figures(other)
+        if as_read is None or the_other is None:
+            return out
+        return out | {"measured": True, "as_read": as_read, "other_reading": the_other}
 
     @staticmethod
     def _default_cash(lines: list[dict[str, Any]], accts: compute.Accounts, month: str) -> dict[str, Any] | None:

@@ -339,9 +339,10 @@ async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
 
 @registry.tool("ledger_anomalies", "Postings in a month that break the pattern of the previous months, exactly as the "
                "Anomalies page shows them: an unusual amount on an account against its recent average, an account that "
-               "is posted every month but not this month (a missing depreciation or accrual), a new account, and "
-               "possible duplicate entries. Use it when the user asks what is unusual, missing or worth reviewing "
-               "before the close.",
+               "is posted every month but not this month (a missing depreciation or accrual), a new account, "
+               "possible duplicate entries (a posting and its reversal are not one), and a supplier paid the same "
+               "amount twice within a week. Use it when the user asks what is unusual, missing, entered or paid "
+               "twice, or worth reviewing before the close.",
                schema({"month": {"type": "string", "description": "YYYY-MM; the latest month when left out"}}),
                available=_has_ledger, offload=True)
 async def _anomalies(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
@@ -365,6 +366,9 @@ async def _anomalies(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                          f"{x['average']:,.2f} a month) but nothing this month.")
         elif x["kind"] == "new_account":
             lines.append(f"- New account, {x['account']} ({line}): {x['value']:,.2f} this month, nothing before.")
+        elif x["kind"] == "duplicate_payment":
+            lines.append(f"- Possibly paid twice, {x['party']}: {x['value']:,.2f} left the bank against {x['account']} in "
+                         f"entries {x['entries'][0]} and {x['entries'][1]} ({x['dates'][0]}, {x['dates'][1]}).")
         else:
             lines.append(f"- Possible duplicate, {x['account']} ({line}): {x['value']:,.2f}"
                          + (f" to {x['party']}" if x.get("party") else "")

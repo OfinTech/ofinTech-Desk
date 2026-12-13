@@ -26,6 +26,7 @@ const SECTION: Record<string, string> = {
 };
 const ANOMALY: Record<string, string> = {
   unusual_amount: N("Unusual amount"), missing_posting: N("Nothing posted"), new_account: N("New account"), possible_duplicate: N("Possible duplicate"),
+  duplicate_payment: N("Possibly paid twice"),
 };
 const PROV_WHY: Record<string, string> = {
   actual: N("Booked in the ledger, with account roles confirmed by finance."),
@@ -298,6 +299,7 @@ function Anomalies({ month }: { month: string | null }): ReactNode {
       case "missing_posting": return tr("Posted every month recently (about {0} a month) but nothing this month.", { 0: fmtMoney(x.average, cur) });
       case "new_account": return tr("First posting to this account: {0}.", { 0: fmtMoney(x.value, cur) });
       case "possible_duplicate": return tr("{0} posted twice within a week ({1} and {2}){3}.", { 0: fmtMoney(x.value, cur), 1: x.entries[0], 2: x.entries[1], 3: x.party ? ` · ${x.party}` : "" });
+      case "duplicate_payment": return tr("{0} paid twice within a week ({1} and {2}){3}.", { 0: fmtMoney(x.value, cur), 1: x.entries[0], 2: x.entries[1], 3: x.party ? ` · ${x.party}` : "" });
       default: return "";
     }
   };
@@ -308,8 +310,8 @@ function Anomalies({ month }: { month: string | null }): ReactNode {
       {a.items.length === 0 ? <Empty title={tr("Nothing unusual in {0}.", { 0: monthName(m) })}>{a.history_months < 4 && tr("Anomalies need at least four earlier months to compare with.")}</Empty> : (
         <ul className="exec-list">
           {a.items.map((x: any, i: number) => <li key={i} className={`exec-risk ${x.level}`}>
-            <a href={`#/${withMonth(x.kind === "possible_duplicate" ? `overview/entry/${encodeURIComponent(x.entries[0])}` : `overview/transactions/${x.measure}`, m,
-              x.kind === "possible_duplicate" ? { measure: x.measure, account: x.key } : { account: x.key })}`}>
+            <a href={`#/${withMonth(x.entries ? `overview/entry/${encodeURIComponent(x.entries[0])}` : `overview/transactions/${x.measure}`, m,
+              x.kind === "duplicate_payment" ? { from: "ledger" } : x.entries ? { measure: x.measure, account: x.key } : { account: x.key })}`}>
               <span className="tag amber">{tr(ANOMALY[x.kind])}</span> <b>{x.account}</b> <span className="xs muted">· {tr(MEASURE[x.measure] || x.measure)}</span>
               <div className="small muted">{text(x)}</div>
             </a>

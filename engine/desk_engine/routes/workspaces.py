@@ -100,7 +100,11 @@ async def patch_workspace(ctx: Ctx) -> dict[str, Any]:
     if values:
         ctx.engine.db.update("workspaces", ctx.ws_id, values)
         ctx.audit("workspace.update", ctx.ws_id, values)
-    return ctx.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (ctx.ws_id,)) | {"role": ctx.role}
+    after = ctx.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (ctx.ws_id,))
+    if "timezone" in values and values["timezone"] != ctx.workspace.get("timezone"):
+        # the schedules that follow the workspace's clock are moved to the new one before any of them runs
+        ctx.engine.workflows.rezone(after)
+    return after | {"role": ctx.role}
 
 
 @router.delete("/api/w/{ws}", role="owner", fresh=True)
@@ -161,6 +165,7 @@ async def set_role(ctx: Ctx) -> dict[str, Any]:
     ctx.audit("member.role", target, {"from": current["role"], "to": new_role})
     if new_role == "viewer":
         ctx.engine.approvals.expire_for_member(ctx.ws_id, target, "demoted")
+        ctx.engine.studio.owner_gone(ctx.ws_id, target)      # what this person's agents have under way stops
     return {"user_id": target, "role": new_role}
 
 
@@ -184,6 +189,7 @@ async def remove_member(ctx: Ctx) -> None:
         c.execute("DELETE FROM mcp_keys WHERE workspace_id = ? AND user_id = ?", (ctx.ws_id, target))
     ctx.audit("member.remove", target)
     ctx.engine.approvals.expire_for_member(ctx.ws_id, target, "removed")
+    ctx.engine.studio.owner_gone(ctx.ws_id, target)
 
 
 class InviteIn(BaseModel):

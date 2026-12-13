@@ -85,7 +85,10 @@ column: a single `04/19/2026` makes every date in the file month first. A date s
 day of the calendar read one way and not the other; `31/04/2026` is a day in neither and shows nothing. When no
 date in the file shows the order, a workspace whose country is the United States is read month first and every
 other workspace day first, and the screen says under the statement that the file did not show it, so that the
-first and last dates can be checked.
+first and last dates can be checked. Where the order was assumed in this way, each line also keeps the date it
+would have had read the other way, so that what the assumption changes can be worked out and not guessed: a test
+run of a Studio agent that reads such a close shows the reconciliation under both readings
+(`agent-studio/06-financial-integrity.md`). A statement added before this was kept has to be added again for that.
 Dates such as `2026-07-04` and `4 Jul 2026` need no order.
 
 **Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount

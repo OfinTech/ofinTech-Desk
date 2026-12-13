@@ -18,7 +18,7 @@ desk-engine = "desk_engine.__main__:main"
 include = ["desk_engine*"]
 
 [tool.setuptools.package-data]
-desk_engine = ["skills/builtin/*/*.md"]
+desk_engine = ["skills/builtin/*/*.md", "studio/sample_data/*.json", "studio/sample_data/*/*.csv", "studio/catalog/*.json"]
 
 [tool.ruff]
 line-length = 120

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -84,15 +84,18 @@ Rules:
 def system_parts(workspace: dict[str, Any], *, skills: list[dict[str, Any]], pinned: list[dict[str, Any]],
                  connections: list[dict[str, Any]], datasets: list[dict[str, Any]],
                  extra: str | None = None, knowledge: str | None = None,
-                 language: str | None = None) -> tuple[str, str]:
+                 language: str | None = None, today: str | None = None) -> tuple[str, str]:
     """The system prompt in two parts: a stable prefix that stays the same from call to call (so model providers can
-    serve it from their prompt cache) and a short part that changes (date, run instructions, language)."""
+    serve it from their prompt cache) and a short part that changes (date, run instructions, language).
+
+    ``today`` (YYYY-MM-DD) is the day a test of a Studio agent stands on, in place of the day it is."""
     tz_name = workspace.get("timezone") or "UTC"
     try:
-        today = datetime.now(ZoneInfo(tz_name))
+        now_there = datetime.now(ZoneInfo(tz_name))
     except Exception:
-        today = datetime.now(ZoneInfo("UTC"))
+        now_there = datetime.now(ZoneInfo("UTC"))
         tz_name = "UTC"
+    day = date.fromisoformat(today) if today else now_there.date()
     fy = int(workspace.get("fiscal_year_start_month") or 1)
     profile = (
         f"Workspace: {workspace['name']}. Base currency: {workspace.get('base_currency') or 'not set'}. "
@@ -121,7 +124,7 @@ def system_parts(workspace: dict[str, Any], *, skills: list[dict[str, Any]], pin
                                                                         for s in skills))
     for s in pinned:
         stable.append(f"Pinned skill '{s['name']}' (already loaded, follow it):\n{s['body']}")
-    dynamic = [f"Today is {today:%A %d %B %Y}."]
+    dynamic = [f"Today is {day:%A %d %B %Y}."]
     if extra:
         dynamic.append(extra)
     if language and language != "en":

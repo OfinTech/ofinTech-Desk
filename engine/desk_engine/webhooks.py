@@ -76,6 +76,14 @@ def _clean(detail: Any) -> Any:
     return detail
 
 
+def of_a_test(detail: Any) -> bool:
+    """Whether an audit entry was written by a test run of a Studio agent: by the run itself (its mode) or by a
+    call made inside it (where the call came from)."""
+    from .studio.scope import TEST, TEST_SOURCE
+
+    return isinstance(detail, dict) and (detail.get("mode") == TEST or detail.get("source") == TEST_SOURCE)
+
+
 def matches(events: list[str], action: str) -> bool:
     return any(e == "*" or action == e or action.startswith(e + ".") for e in events)
 
@@ -112,8 +120,8 @@ class Webhooks:
         return [self.public(r) for r in rows]
 
     def _check_workflow(self, ws_id: str, workflow_id: str | None) -> None:
-        if workflow_id and not self.engine.db.one("SELECT 1 FROM workflows WHERE id = ? AND workspace_id = ?",
-                                                  (workflow_id, ws_id)):
+        if workflow_id and not self.engine.db.one("SELECT 1 FROM workflows WHERE id = ? AND workspace_id = ? AND "
+                                                  "agent_id IS NULL", (workflow_id, ws_id)):
             raise NotFound("Workflow not found.")
 
     def _check_url(self, url: str) -> str:
@@ -240,7 +248,7 @@ class Webhooks:
         did, ts = new_id("wd_"), now()
         status, run_id, response = "received", None, None
         if row["workflow_id"]:
-            wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ?",
+            wf = self.engine.db.one("SELECT * FROM workflows WHERE id = ? AND workspace_id = ? AND agent_id IS NULL",
                                     (row["workflow_id"], row["workspace_id"]))
             if wf is None or not wf["enabled"]:
                 status, response = "received", "The linked workflow is missing or switched off."
@@ -276,6 +284,8 @@ class Webhooks:
         """Queues the event for every enabled outgoing hook of the workspace whose groups cover it."""
         if not ws_id or action.startswith("webhook."):
             return
+        if of_a_test(detail):
+            return      # a test of a Studio agent triggers nothing outside: what it did is written down here and stays here
         try:
             hooks = self.engine.db.all("SELECT * FROM webhooks WHERE workspace_id = ? AND direction = 'out' AND enabled = 1",
                                        (ws_id,))

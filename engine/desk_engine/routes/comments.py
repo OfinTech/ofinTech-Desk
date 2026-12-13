@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..conversations import may_open
 from ..db import dumps, loads, new_id, now
 from ..errors import Forbidden, NotFound
 from ..web import Ctx, Router
@@ -21,7 +22,7 @@ MENTION = re.compile(r"@\[([^\]]{1,80})\]\((u_[a-z0-9]+)\)")
 def _check_target(ctx: Ctx, target_type: str, target_id: str) -> None:
     table = TABLES[target_type]
     row = ctx.engine.db.one(f"SELECT * FROM {table} WHERE id = ? AND workspace_id = ?", (target_id, ctx.ws_id))
-    if row is None or (target_type == "thread" and row["visibility"] == "private" and row["created_by"] != ctx.user_id):
+    if row is None or (target_type == "thread" and not may_open(row, ctx.user_id)):
         raise NotFound("Not found.")
 
 

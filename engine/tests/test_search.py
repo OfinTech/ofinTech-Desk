@@ -74,6 +74,9 @@ class Search(unittest.TestCase):
                             (secret["id"],))
         h.api("POST", f"/api/w/{ws}/memories", json={"content": "Audit fee accruals are booked to 2300 Accrued expenses.",
                                                      "category": "mapping"})
+        # A workspace has the files it builds reviewed by the model, in the background. This test is not about that
+        # review, and left on it would sometimes take the answer that is scripted for the search further down.
+        h.api("PUT", f"/api/w/{ws}/files-settings", json={"auto_review": False})
         h.api("POST", f"/api/w/{ws}/files", json={"title": "Audit fee schedule", "sheets": [{"name": "Fees", "blocks": [
             {"type": "table", "id": "fees", "rows": [["Audit fee", 7250.5]],
              "columns": [{"label": "Item"}, {"label": "Amount", "format": "money"}]}]}]})

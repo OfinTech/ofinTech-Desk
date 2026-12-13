@@ -214,7 +214,7 @@ async def workflow_hook(request: Request) -> Response:
 
     engine = request.app.state.engine
     wid = request.path_params["wid"]
-    wf = engine.db.one("SELECT * FROM workflows WHERE id = ? AND webhook_hash IS NOT NULL", (wid,))
+    wf = engine.db.one("SELECT * FROM workflows WHERE id = ? AND webhook_hash IS NOT NULL AND agent_id IS NULL", (wid,))
     deny = JSONResponse({"error": "unauthorized", "message": "Unknown workflow or wrong secret."}, status_code=401)
     if wf is None:
         return deny

@@ -102,7 +102,7 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
 
     Dates written as numbers (04/07/2026) are read in one order for the whole statement, settled by ``date_order``
     from the date column; ``country`` is the workspace's, and decides only when the file shows nothing."""
-    from ..data.importer import parse_date, parse_number, read_workbook
+    from ..data.importer import date_readings, parse_date, parse_number, read_workbook
 
     words = {"date": [norm(w) for w in DATE_WORDS], "desc": [norm(w) for w in DESC_WORDS],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],
@@ -147,19 +147,44 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                 lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": r2(amount),
                               "description": str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else "",
                               "balance": r2(bal) if bal is not None else None})
+                if order and order["by"] == "assumed":
+                    # Nothing settled the order, so the reading that was not taken is kept beside the one that
+                    # was: what it would change can then be worked out rather than guessed (``turned``).
+                    day_first, month_first = date_readings(raw[c_date]) or (None, None)
+                    if day_first and month_first and day_first != month_first:
+                        lines[-1]["other_date"] = (month_first if order["order"] == "DMY" else day_first).isoformat()
             if not lines:
                 continue
-            closing = None
-            if c_bal is not None and any(x["balance"] is not None for x in lines):
-                ascending = lines[0]["date"] <= lines[-1]["date"]
-                ordered = lines if ascending else list(reversed(lines))
-                last = [x for x in ordered if x["balance"] is not None][-1]
-                closing = {"date": last["date"], "amount": last["balance"]}
-            return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing,
+            return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
                     "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
                     "date_order": order}
     raise Invalid("No bank statement table was found: the file needs a date column and either an amount column or "
                   "money-in and money-out columns, under a header row.", code="not_a_statement")
+
+
+def closing_of(lines: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The balance the statement ends on, when it has a balance column: the last one in the order of its dates."""
+    if not any(x["balance"] is not None for x in lines):
+        return None
+    ascending = lines[0]["date"] <= lines[-1]["date"]
+    ordered = lines if ascending else list(reversed(lines))
+    last = [x for x in ordered if x["balance"] is not None][-1]
+    return {"date": last["date"], "amount": last["balance"]}
+
+
+def turned(statement: dict[str, Any]) -> dict[str, Any] | None:
+    """The statement with its dates read in the other order, or None when that cannot be worked out.
+
+    It can when the order was assumed and each line kept its other reading (``other_date``). A statement read
+    before that was kept has the count of dates that read both ways and not the dates themselves."""
+    order = statement.get("date_order") or {}
+    lines = statement.get("lines") or []
+    if order.get("by") != "assumed" or not any("other_date" in ln for ln in lines):
+        return None
+    again = [{k: v for k, v in ln.items() if k != "other_date"} | {"date": ln.get("other_date") or ln["date"]}
+             for ln in lines]
+    return statement | {"lines": again, "closing": closing_of(again),
+                        "first_date": min(x["date"] for x in again), "last_date": max(x["date"] for x in again)}
 
 
 def _days(a: str, b: str) -> int:

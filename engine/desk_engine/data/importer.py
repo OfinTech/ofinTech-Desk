@@ -206,7 +206,12 @@ def _read_csv(data: bytes) -> list[list[Any]]:
     except csv.Error:
         dialect = csv.excel
     rows = []
-    for i, row in enumerate(csv.reader(io.StringIO(text), dialect)):
+    # The sniffer says a quote inside a quoted field is written twice ("") only when its sample happens to hold
+    # one. A file whose first such field came later was read the other way: the field cut at the quote, and every
+    # column after it moved one to the right on that row. Doubling is how spreadsheets and accounting systems write
+    # a quote (RFC 4180) and the sniffer never finds an escape character to read it any other way, so a doubled
+    # quote is read as one quote whatever the sample held.
+    for i, row in enumerate(csv.reader(io.StringIO(text), dialect, doublequote=True)):
         if i > MAX_ROWS:
             break
         rows.append(row[:MAX_COLS])
