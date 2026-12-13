@@ -7,8 +7,9 @@ found and changed, what teams, the flow, a draft from something saved, a policy 
 the counts of how an agent has done added, what the pass at the end of phase 2 found and changed, what an agent
 as a file, the catalog and governance added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step E3 (governance and the stops), on top of commit `7e700a0` (13 December
-2026). The rest of phase 3 (the developer SDK, the gateway) is not built; the line that waits for the gateway is
+State: step E4 (the developer SDK), on top of commit `7e700a0` with E3 (13 December
+2026). The SDK is data and adds no route, no ability and nothing the Desk runs; a file written with it is read
+by the Desk as any file is (`04-security-threat-model.md`, threat 17). The rest of phase 3 (the gateway) is not built; the line that waits for the gateway is
 marked *open* and names the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here

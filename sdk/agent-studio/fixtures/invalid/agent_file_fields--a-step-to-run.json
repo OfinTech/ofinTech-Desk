@@ -1,0 +1,21 @@
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "name": "Fixture agent",
+    "responsibilities": [
+      "Add up the figures given."
+    ],
+    "abilities": [
+      "calc_arithmetic"
+    ],
+    "steps": [
+      {
+        "id": "x",
+        "type": "tool",
+        "tool": "gmail_send"
+      }
+    ]
+  }
+}

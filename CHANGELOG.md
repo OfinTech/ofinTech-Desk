@@ -308,6 +308,13 @@ migrations are applied automatically on start-up and are never rewritten once re
     (`GET /api/w/{ws}/agents/{id}/permissions`) and, for its owner and admins, its **history** from the audit log
     (`GET /api/w/{ws}/agents/{id}/history`). The feed tells every member of a stop, of the rule and of a review.
     Migration 35. `docs/agent-studio/05-permissions-and-governance.md`, "Governance".
+  - *The developer SDK.* `sdk/agent-studio` (`@ofintech/agent-studio-sdk` 1.0.0) is the format of an agent's file
+    for those who write files and catalog entries by hand or by tool: the format as a JSON Schema generated from the
+    engine's own models, its constants, a checker with no dependency (`checkAgentFile`), TypeScript types, three
+    examples and fixtures, valid and invalid, each invalid one named by the reason the Desk gives. It is data only:
+    nothing in it is run by the Desk and it opens no connection. The engine's suite holds the schema, the constants,
+    the examples and the fixtures to what the Desk reads, and the `sdk` job runs the package's tests.
+    `docs/agent-studio/10-developer-sdk.md`.
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

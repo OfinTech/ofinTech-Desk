@@ -331,6 +331,9 @@ log. What is taken from a saved thing is in `07-agent-configuration-schema.md`.
 }
 ```
 
+The format of `file` is published as a JSON Schema, with its constants, a checker, examples and fixtures, in
+`sdk/agent-studio` (`10-developer-sdk.md`). The engine's suite holds each of them to what this route reads.
+
 ## Governance
 
 `GET agent-governance` is read by every member, and answers the same to each, but for `can`: whether this member

@@ -312,3 +312,43 @@ def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any
     return {"config": kept.stored(), "questions": questions, "ignored": [], "source": "file", "why_rules": None,
             # what the file says of itself, as its own word, and the language its words were taken in
             "about": about, "language": lang if lang in languages(document) else languages(document)[0]}
+
+
+# -- the format as a JSON Schema ------------------------------------------------------------------------------------------
+def json_schema() -> dict[str, Any]:
+    """The format of an agent's file as a JSON Schema (draft 2020-12), made from the same models ``checked`` reads a
+    file with. It is what the developer SDK ships (``sdk/agent-studio/schemas/v1/agent-file.schema.json``), and the
+    engine's suite compares the two. It says the shape of a file; the words themselves, a timetable's expression and
+    which abilities exist are checked when a Desk reads it."""
+    whole = AgentConfig.model_json_schema(mode="validation")
+    defs = whole.get("$defs", {})
+    timetable = json.loads(json.dumps(defs["Timetable"]))
+    timetable["properties"] = {key: value for key, value in timetable["properties"].items() if key in TIMETABLE}
+    timetable["additionalProperties"] = False
+    kept_defs = {"Manual": defs["Manual"] | {"additionalProperties": False}, "Timetable": timetable,
+                 "MemoryUse": defs["MemoryUse"] | {"additionalProperties": False}}
+    carried = {key: whole["properties"][key] for key in CARRIED}
+    configuration = {"type": "object", "title": "The part of an agent's configuration a file carries",
+                     "properties": carried, "required": ["schema_version", "name"], "additionalProperties": False}
+    translation = {"type": "object", "properties": {key: whole["properties"][key] for key in WORDS}, "required": ["name"],
+                   "additionalProperties": False}
+    about = About.model_json_schema(mode="validation")
+    about.pop("description", None)
+    about["additionalProperties"] = False
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "An OfinTech Desk agent's file",
+        "description": f"Format {FORMAT}, version {FORMAT_VERSION}. Data only: nothing in a file is run.",
+        "type": "object",
+        "properties": {
+            "format": {"const": FORMAT},
+            "format_version": {"type": "integer", "minimum": 1, "maximum": FORMAT_VERSION},
+            "config": configuration,
+            "about": about,
+            "translations": {"type": "object", "propertyNames": {"enum": list(LANGUAGES)},
+                             "additionalProperties": translation},
+        },
+        "required": ["format", "format_version", "config"],
+        "additionalProperties": False,
+        "$defs": kept_defs,
+    }

@@ -1,0 +1,10 @@
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "responsibilities": [
+      "Add up."
+    ]
+  }
+}
