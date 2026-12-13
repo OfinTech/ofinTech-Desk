@@ -6,7 +6,7 @@ which tests that existed before were changed and why, where the product itself n
 was not run on this machine. It says what was measured, with the run. It is written by the people who wrote the
 code and is not an independent review.
 
-State: step E4 (the developer SDK), on top of commit `7e700a0` with E3 (13 December 2026). It was first written at S9, the end of
+State: step E5 (Agent Studio over the embedded gateway), on top of commit `7e700a0` with E3 and E4 (13 December 2026). It was first written at S9, the end of
 phase 1, and every number in it was measured again for this step.
 
 ## What "as before" is measured against
@@ -30,12 +30,13 @@ belongs to:
 | Documents, search, memory and skills | `knowledge`, `knowledge_cache`, `search`, `memory` | 28 | 28 |
 | The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 14 | 14 |
 | Running a server: health, metrics, shutdown | `health`, `observability`, `shutdown_race` | 30 | 30 |
-| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_catalog`, `agent_studio_flow`, `agent_studio_governance`, `agent_studio_interface`, `agent_studio_isolation`, `agent_studio_memory`, `agent_studio_performance`, `agent_studio_policy`, `agent_studio_portable`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_sdk`, `agent_studio_saved`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 419 | 419 |
-| **All** | | **1,372** | **1,372** |
+| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_catalog`, `agent_studio_flow`, `agent_studio_governance`, `agent_studio_interface`, `agent_studio_isolation`, `agent_studio_memory`, `agent_studio_performance`, `agent_studio_policy`, `agent_studio_portable`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_sdk`, `embedded_studio`, `agent_studio_saved`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 427 | 427 |
+| **All** | | **1,380** | **1,380** |
 
-953 of these are outside the Studio's own twenty files and 419 are in them. At E3 the two numbers were 953 and
-414: the developer SDK added 5 tests, in a new file, `test_agent_studio_sdk.py`, and none outside the Studio's
-files. (At E2 they were 953 and 394; governance added 20, 19 in `test_agent_studio_governance.py` and one in
+953 of these are outside the Studio's own twenty-one files and 427 are in them. `test_embedded_studio.py` is
+counted with the Studio: it is the Studio's API on the gateway. At E4 the two numbers were 953 and 419: E5 added 8
+tests, in that new file, and none outside the Studio's files. At E3 they were 953 and 414: the developer SDK added
+5 tests, in a new file, `test_agent_studio_sdk.py`. (At E2 they were 953 and 394; governance added 20, 19 in `test_agent_studio_governance.py` and one in
 `test_agent_studio_interface.py`.) The 953 are the 922 of the starting commit
 and 31 added since to the areas above by the corrections and the changes listed below. None failed, none was
 skipped, and none is marked as expected to fail.
@@ -48,7 +49,7 @@ is added.
 
 | File | What changed | Why |
 |---|---|---|
-| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 35 | The Studio added migrations 27 to 32 and 35; 33 and 34 are the reranker's and Arabic search's |
+| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 36 | The Studio added migrations 27 to 32, 35 and 36; 33 and 34 are the reranker's and Arabic search's |
 | `engine/tests/test_tenant_isolation.py` | `version` and `slot` were added to the path parameters that are not a resource of their own, and three families of routes were registered (`agents/{aid}`, a run of an agent, `agent-approvals/{approval}`) | The sweep refuses a route it does not know; every Studio route had to be put in it. A working copy's `slot` is found by the workspace and the person of the session as well, and `test_agent_studio_flow.py` asks for it as somebody else |
 | `e2e/ui_smoke.py` | The number of entries in the navigation rail: 19 + 2 became 20 + 2. Added at T7: in a new conversation the assistant is asked what was said before, searches the workspace and repeats a table out of the earlier conversation, and the page lists its figures as found only in an earlier conversation | The rail has one more entry, Agent Studio. The added step is for the correction to the check of figures (below); it found that a snippet of several lines was only half taken as said |
 | `engine/tests/test_ui_cache.py` | Two names were added to the files that may be kept for a year: a part of the app that is loaded later and the code the parts share. Added: a file under `assets/` that the build does not have is answered as not found, in plain text, and is not kept | The interface is built in more than one file since the flow (below) |
@@ -125,6 +126,14 @@ The developer SDK (E4) changed no page and nothing the engine runs. It adds one 
 `json_schema()`, which only the suite calls, and a package of data under `sdk/agent-studio` that nothing of the
 engine opens (`test_agent_studio_sdk.py`: `test_nothing_in_the_package_is_run_by_the_desk_or_names_a_real_company`).
 
+Agent Studio over the gateway (E5) changed no route of the gateway that was there and no page. It adds routes under
+`/api/embedded/v1/studio`, two capabilities, migration 36 (a column that is empty for every integration that
+exists), a method of the gateway's authentication that returns what it already checked, and in the Studio's
+service a test started by an integration, with its report and its stop read by the one who started it. A person's
+own test, report and stop go through the same code as before: the authorisation that was in `test` was kept there
+unchanged and the rest of it moved into `_test`, and stopping a test and reading its report ask it unless the
+caller is the one who started the test. The six suites of the gateway and the Studio's test suite pass as they did.
+
 The catalog (E2) changed no page and no code that was there before the Studio. It adds two routes that read the
 Desk's own files, a page, and ten files of data to what a build carries (`engine/pyproject.toml` and
 `engine/packaging/build_engine.py` name the folder).
@@ -197,18 +206,18 @@ their result.
 
 Every number in this file is from these runs and from no other, all of 13 December 2026 on one machine (Python
 3.13.18 with library versions older than the pins; Node for the interface; headless Chromium through Playwright),
-on `main` at `7e700a0` with the changes of E3 and E4 on top. CI has not run on this branch.
+on `main` at `7e700a0` with the changes of E3, E4 and E5 on top. CI has not run on this branch.
 
-- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,372 tests passed and 482 subtests, in 394 s. The table
+- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,380 tests passed and 482 subtests, in 397 s. The table
   by area is counted from that file's test cases.
-- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,372 tests, none
-  failed, in 382 s. The two are both run since T1, because a test that asserted something the engine does a moment
+- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,380 tests, none
+  failed, in 437 s. The two are both run since T1, because a test that asserted something the engine does a moment
   later passed under the first and failed under the second.
 - `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine`, and `ruff check --select F` over `engine`,
   `e2e` and `fixtures`: clean.
 - In `sdk/agent-studio`: `npm test`, 6 passed. No file of `sdk/embedded-agent` was changed, and its tests were not
   run here.
-- In `ui/` (measured at E3; E4 changed no file of the interface, so it was not measured again): translations 3,153
+- In `ui/` (measured at E3; E4 and E5 changed no file of the interface, so it was not measured again): translations 3,153
   of 3,153 in each of three languages; `npm test`: 61 passed; the build: three files
   of script, `app-….js` 782,414 bytes (210,670 with `gzip -9`), the shared `chunk-….js` 1,341,897 (323,375) and
   `Flow-….js` 6,123 (2,449), and `app-….css` 61,213 (11,829). A browser fetches the first two and the stylesheet
@@ -216,8 +225,8 @@ on `main` at `7e700a0` with the changes of E3 and E4 on top. CI has not run on t
   flow view is first opened. What each step added is in `20-implementation-progress.md`.
 - The eleven checks of the table above, one after another, each with exit code 0: `multi_tenant` (41 of 41),
   `ui_smoke`, `agent_studio`, `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` (21 of 21),
-  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified). For E4 all eleven passed in the sequence, the first
-  time. For E3 ten
+  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified). For E5 and for E4 all eleven passed in the sequence,
+  the first time. For E3 ten
   passed in the sequence and `agent_studio` failed at its first journey, which read the agent's page's list of
   facts where the page now has two; the new list was given a class of its own, and `agent_studio` and
   `agent_studio_members` were run again and passed. (For E2 they

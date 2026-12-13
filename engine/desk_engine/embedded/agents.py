@@ -12,7 +12,15 @@ CAPABILITIES = {
     "ask_finance": "Ask Your Finance: questions answered from the workspace's accounting data, datasets and documents.",
     "reconciliation_read": "Read-only reconciliation: open and overdue items, unmatched rows in reconciliation datasets.",
     "financial_intelligence": "Financial Intelligence: KPIs, variance, forecast and month-end status (read-only).",
+    # Agent Studio, from a partner's server with the integration key (studio.py). Only the agents an admin named for
+    # the integration, and nothing a viewer of the workspace could not read. There is no capability to run an agent.
+    "studio_read": "Agent Studio, reading: the agents an admin named for this integration, their configuration and "
+                   "their runs as a viewer reads them, and a check of a configuration or a file, which saves nothing.",
+    "studio_test": "Agent Studio, test runs: try an agent an admin named for this integration on the sample company, "
+                   "and read that test's report. Never on the workspace's own data, and never a run.",
 }
+# The capabilities of Agent Studio. Neither is a way to run an agent: a run is started in the Desk, by a person.
+STUDIO_CAPABILITIES = frozenset({"studio_read", "studio_test"})
 
 READ_ONLY_INSTRUCTIONS = (
     "You are answering inside a partner application through OfinTech Desk's embedded gateway. This session is "

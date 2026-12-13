@@ -16,6 +16,7 @@
 | 12 | [Localisation: Arabic and English](12-LOCALISATION.md) | front-end developers |
 | 13 | [Testing your integration](13-TESTING.md) | partner QA |
 | 14 | [Operating the gateway](14-OPERATIONS.md) | Desk administrators |
+| 15 | [Agent Studio over the gateway](../STUDIO-API.md) | partner backend developers who read a workspace's agents and test them |
 
 Design documents: [`../ARCHITECTURE.md`](../ARCHITECTURE.md), [`../AG-UI-PROTOCOL-MAPPING.md`](../AG-UI-PROTOCOL-MAPPING.md),
 [`../SECURITY-THREAT-MODEL.md`](../SECURITY-THREAT-MODEL.md), [`../IMPLEMENTATION-PLAN.md`](../IMPLEMENTATION-PLAN.md).

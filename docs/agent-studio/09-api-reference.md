@@ -14,6 +14,9 @@ translates from.
 
 ## Routes
 
+These are the routes of the Desk, for its members. An outside application reads agents, and tests them on the
+sample company, through the embedded gateway with its integration key and nothing else: `docs/embedded/STUDIO-API.md`.
+
 | Method and path | Least role | Also needed | Body | Answer |
 |---|---|---|---|---|
 | `GET agents` | viewer | | | A list of summaries, by name |

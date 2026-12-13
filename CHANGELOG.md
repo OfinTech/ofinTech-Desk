@@ -315,6 +315,14 @@ migrations are applied automatically on start-up and are never rewritten once re
     nothing in it is run by the Desk and it opens no connection. The engine's suite holds the schema, the constants,
     the examples and the fixtures to what the Desk reads, and the `sdk` job runs the package's tests.
     `docs/agent-studio/10-developer-sdk.md`.
+  - *Agent Studio over the embedded gateway.* A partner's server, with its integration key, reads the agents an
+    admin named for the integration (`studio_agents`), their configuration and their runs, as a viewer of the
+    workspace reads them, and checks an agent's file or sees the draft it would make, saving nothing
+    (`studio_read`). With `studio_test` it tries a named agent on the sample company, reads that test's report and
+    stops it; never on the workspace's own data, and never another's test. It does not run an agent: there is no
+    capability for that, and the request is refused every time and written to the audit log. Routes under
+    `/api/embedded/v1/studio`; a page's session token is not accepted there, and the key is not accepted on the
+    Desk's own routes. Migration 36. `docs/embedded/STUDIO-API.md`.
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

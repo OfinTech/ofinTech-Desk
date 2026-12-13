@@ -22,6 +22,7 @@ Seven migrations, applied by themselves when the engine starts, like every other
 | 31 | On `workflow_runs`: `team_run_id` and `team_step`, which a run that is a step of a team's plan carries, and an index over the first. A team itself adds no table: it is a row of `agents` whose configuration holds a plan |
 | 32 | `agent_working_copies`: what a person typed in the builder and has not saved, one row for a workspace, a person and a slot. The steps of a plan that the Desk does by itself add no table and no column: each is a row of `workflow_runs`, like a step an agent does |
 | 35 | `agent_governance`: a workspace's stop (who made it, when, and its note) and whether it asks for a second person, one row for a workspace that has decided either. On `agent_versions`: `reviewed_by` and `reviewed_at` |
+| 36 | On `embedded_integrations`: `studio_agents`, the agents an admin named for an integration to read and test (`docs/embedded/STUDIO-API.md`). Empty for every integration that exists |
 
 The security pass at the end of phase 1 (S9) added none. The reading a run is given because of its figures is
 written into the run's own copy of its steps, a column that migration 28 added.
