@@ -183,6 +183,24 @@ migrations are applied automatically on start-up and are never rewritten once re
     not turned into an agent. Nothing about a person is read or recorded for it: the list is what was saved, the
     audit log, sessions and conversations are not read, and neither route writes a row or an audit entry.
     `docs/agent-studio/07-agent-configuration-schema.md`, "A draft from something saved".
+  - *Rules from a policy.* An agent can be given rules from a written policy of the company. In the builder's
+    second step, under **Rules from a policy**, its owner chooses a document of the workspace and has it read
+    (`POST /api/w/{ws}/agent-policy-rules`, for an editor). The Desk answers with the rules it found, as
+    proposals, and for each: the policy, the heading and the page it is under, the words of the policy it rests
+    on, the proposed rule, how it was read, what is unclear in it (words such as "where possible", a limit with
+    no figure, a pointer to another section, a figure the policy's words do not hold), what it may disagree with
+    among the proposals and the rules the agent already has, and what a person must confirm. **No rule works
+    until a person approves it:** a proposal becomes a rule when the agent's owner approves it, saves the agent
+    and switches that version on; reading a policy saves nothing. **The document is not trusted:** it is read as
+    text and nothing in it is followed, the answer has no place for an ability, an audience or a setting, and a
+    sentence that orders its reader about is shown as a sentence that is not followed. With the workspace's
+    model, every rule must rest on a passage the Desk finds in the section the model named, or it is dropped;
+    with no model, or in a workspace that keeps its data inside, the document is sent nowhere and plain rules
+    take each sentence that obliges, forbids, limits or asks for an approval, as it is written, in English,
+    Arabic, Spanish and French. A rule is a sentence the agent is told, with the policy and the place it is
+    from; it gives the agent no ability, and the Desk does not check a result against it. An agent's own rules
+    and its rules from policies share 3,000 characters. `docs/agent-studio/07-agent-configuration-schema.md`,
+    "Rules from a policy".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

@@ -278,12 +278,40 @@ timetable (`07-agent-configuration-schema.md`, "A draft from something saved"). 
   often somebody did something (`test_what_is_read_is_what_was_saved_and_nothing_about_what_anybody_did`).
   Neither route writes a row or an audit entry (`test_nothing_is_written_to_offer_or_to_draft`).
 
+### Rules from a policy
+
+A policy document is read for rules by an editor of the workspace it is in, and by nobody of another one
+(`POST agent-policy-rules`; `engine/tests/test_agent_studio_policy.py`:
+`test_it_is_of_one_workspace_and_for_those_who_may_make_an_agent`). Every member can already read every document of
+the workspace on the Documents page, so a reading shows nobody text they could not open.
+
+- **The document decides nothing.** It is read as text. The answer is a list of proposals and is no configuration:
+  it has no place for an ability, an audience, a timetable or a setting, and it is never saved. A sentence of the
+  policy that orders its reader about, or names an ability of the Desk, is shown as a sentence with the note that
+  nothing in it is followed (`test_a_document_cannot_grant_an_ability`).
+- **A model that reads it decides nothing either.** It is given no tools. Of its reply only the rules are read, and
+  of each rule only a section, a passage, a sentence and two notes; a rule whose passage the Desk does not find in
+  that section of the document is dropped (`test_with_a_model_every_rule_points_at_words_that_are_in_the_document`).
+- **A person approves each rule, and it is the agent's owner.** A proposal becomes a rule when the owner approves
+  it in the builder and saves the agent, which is a new version; an admin cannot put a rule into somebody else's
+  agent. It works from the version the owner then switches on, and not before
+  (`test_no_rule_works_until_a_person_approved_it_saved_it_and_switched_it_on`). Who approved a rule, and when, is
+  the author and the time of the version that first holds it.
+- **A rule is a sentence the agent is told.** It gives the agent nothing and takes nothing away: what the agent
+  may call is its list of abilities, whether a person reads its result first is its own setting, and both stand
+  whatever a rule, a document or a line of the books says (`test_an_invoice_description_cannot_override_a_policy`).
+- **Reading is written down, without the words.** The audit log keeps who had which document read, who read it
+  (the model or the plain rules) and how many rules were proposed and left out
+  (`test_reading_a_policy_saves_nothing_and_changes_no_agent`).
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
 | Which abilities an agent has | Its owner, by saving a version and switching it on |
 | Starting an agent from something saved in the workspace | An editor or above, of that workspace. What they save is their own agent |
+| Having a policy document of the workspace read for rules | An editor or above, of that workspace. The answer is proposals; nothing is saved |
+| Approving a rule from a policy into an agent | The agent's owner, by approving it in the builder and saving the agent. It works from the version the owner then switches on |
 | Trying an agent | Its owner, on the newest version saved, switched on or not. Not an admin: a test works as the owner |
 | Reading what a test did | The owner and the workspace's admins. Nobody else, and it is delivered to nobody |
 | Switching an ability off for every agent of the workspace, or back on | An admin (`PUT /api/w/{ws}/agent-abilities/{id}`). The default is on |

@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from ..errors import Invalid
 from ..workflows.engine import WorkflowDef, problems as workflow_problems
-from .config import AgentConfig, Timetable
+from .config import AgentConfig, Timetable, policy_rules_text
 
 WORK, REVIEW, DELIVER = "work", "review", "deliver"
 
@@ -43,6 +43,8 @@ def task_text(config: AgentConfig) -> str:
                                                                enumerate(config.responsibilities, start=1)))
     if config.instructions:
         parts.append("How to do it:\n" + config.instructions)
+    if config.policy_rules:
+        parts.append(policy_rules_text(config.policy_rules))
     parts.append(CLOSING)
     return "\n\n".join(parts)
 

@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, propose, review, saved, schedule, service, sources, teams, templates,
-                                trial, working)
+from desk_engine.studio import (abilities, activity, config, figures, policy, propose, review, saved, schedule, service, sources, teams,
+                                templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
 
@@ -47,7 +47,9 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(shown, {
             "name": config.NAME_CHARS, "description": config.DESCRIPTION_CHARS, "responsibility": config.RESPONSIBILITY_CHARS,
             "responsibilities": config.MAX_RESPONSIBILITIES, "instructions": config.INSTRUCTIONS_CHARS,
-            "abilities": config.MAX_ABILITIES, "knowledge": config.MAX_KNOWLEDGE, "note": routes.NOTE_CHARS})
+            "abilities": config.MAX_ABILITIES, "knowledge": config.MAX_KNOWLEDGE, "note": routes.NOTE_CHARS,
+            "policyRules": config.MAX_POLICY_RULES, "policyName": config.POLICY_NAME_CHARS, "policySection": config.SECTION_CHARS,
+            "policyQuote": config.QUOTE_CHARS})
 
     def test_the_list_of_problem_codes_is_what_the_check_gives(self) -> None:
         source = inspect.getsource(service.problems)
@@ -68,7 +70,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         engine = ROOT / "engine" / "desk_engine"
         raised: set[str] = set()
         for path in [*(engine / "studio").glob("*.py"), engine / "routes" / "studio.py"]:
-            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_|team_|saved_)[a-z_]*)"',
+            raised |= set(re.findall(r'code="((?:agent_|not_agent_|test_|tests_|no_sample|run_|slot_|team_|saved_|policy_)[a-z_]*)"',
                                      path.read_text(encoding="utf-8")))
         # an approval is refused by the approvals themselves (decided already, out of time) and by the Studio's own
         # rules for an agent's (not this person's to decide, changes asked for too often, changes asked of a team)
@@ -328,6 +330,57 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # the shapes a proposal's timetable may take are the builder's own
         self.assertEqual(set(propose.EVERY) | {"custom"}, set(re.findall(r'\["([a-z_]+)", N\(', self.block("export const EVERY: [Every, string][] = [", "];"))))
         self.assertEqual(list(propose.MINUTES), [int(n) for n in re.findall(r"\d+", self.block("export const MINUTES = [", "]"))])
+
+    def test_what_a_reading_of_a_policy_says_in_codes_has_words(self) -> None:
+        def listed(name: str) -> list[str]:
+            return re.findall(r'"([a-z_]+)"', self.block(f"export const {name} = [", "]"))
+
+        def worded(function: str) -> set[str]:
+            return set(re.findall(r'case "([a-z_]+)":', self.block(f"export function {function}(", "\n}\n")))
+
+        # the four lists of codes are the engine's, in its order, and each code has a sentence of its own
+        self.assertEqual(listed("POLICY_READ_AS"), list(policy.READ_AS))
+        self.assertEqual(listed("POLICY_UNCLEAR"), list(policy.UNCLEAR_CODES))
+        self.assertEqual(listed("POLICY_CHECK"), list(policy.CHECK_CODES))
+        self.assertEqual(listed("POLICY_LEFT_OUT"), list(policy.LEFT_OUT))
+        self.assertEqual(worded("policyUnclearWords"), set(policy.UNCLEAR_CODES))
+        self.assertEqual(worded("policyCheckWords"), set(policy.CHECK_CODES))
+        self.assertEqual(worded("policyLeftOutWords"), set(policy.LEFT_OUT))
+        self.assertEqual(set(re.findall(r'read === "([a-z_]+)"', self.block("export function policyReadWords(", "\n}\n"))),
+                         set(policy.READ_AS) - {"as_written"})                 # the other is what is said otherwise
+        # every code the module answers with is one of those it names
+        source = inspect.getsource(policy)
+        self.assertEqual(set(re.findall(r'"code": "([a-z_]+)"', source)), set(policy.UNCLEAR_CODES))
+        self.assertEqual(set(re.findall(r'check(?:\.append\(| = \[)"([a-z_]+)"', source)), set(policy.CHECK_CODES))
+        self.assertEqual(set(re.findall(r'left\["([a-z_]+)"\] \+= 1', source)), set(policy.LEFT_OUT))
+        self.assertEqual(set(re.findall(r'"read": "([a-z_]+)"', source)), set(policy.READ_AS))
+        # why the plain rules read a policy: the reasons a draft from a sentence has
+        self.assertLessEqual(set(re.findall(r'why === "([a-z_]+)"', self.block("export function policySourceWords(", "\n}\n"))),
+                             set(policy.RULES_REASONS))
+        # what a reading is asked with, and what a rule may hold
+        self.assertEqual({k: int(v) for k, v in re.findall(r"(\w+): (\d+)", self.block("export const POLICY_AGAINST = {", "}"))},
+                         {"rules": policy.AGAINST, "chars": policy.AGAINST_CHARS})
+        against = routes.PolicyIn.model_fields["against"]
+        self.assertEqual(next(m.max_length for m in against.metadata if getattr(m, "max_length", None)), policy.AGAINST)
+        self.assertEqual(set(config.PolicyRule.model_fields), {"text", "policy", "section", "page", "quote"})
+        self.assertEqual(set(re.findall(r"(\w+):", self.block("export type PolicyRule = {", "}"))), set(config.PolicyRule.model_fields))
+        # the room an agent's own rules and its rules from policies share is counted the same way on both sides:
+        # the sentence before the rules has one length, and three rules that ui/test/studio.test.mjs counts with the
+        # interface's own function come to the same number here
+        self.assertEqual(int(re.search(r"export const POLICY_RULES_HEADING_CHARS = (\d+);", self.ts).group(1)),
+                         len(config.POLICY_RULES_HEADING))
+        rule = {"text": "Flag every expense over SAR 5,000 with no approval recorded.", "policy": "Expense policy.md",
+                "section": "2. Approval limits", "page": 3, "quote": "Expenses over SAR 5,000 must be approved by the Finance Manager."}
+        three = config.AgentConfig.model_validate({"name": "x", "policy_rules": [
+            rule, rule | {"page": None}, {"text": "List travel booked late.", "policy": "Travel policy"}]}).policy_rules
+        self.assertEqual((config.rules_chars("", three), config.rules_chars("Use exact arithmetic.", three)), (428, 449))
+        unit_test = (ROOT / "ui" / "test" / "studio.test.mjs").read_text(encoding="utf-8")
+        self.assertIn('assert.equal(rulesChars("", three), 428);', unit_test)
+        self.assertIn("rulesChars(draft.instructions, draft.policy_rules)", (PAGES / "Builder.tsx").read_text(encoding="utf-8"))
+        # a rule is as long as a responsibility may be, in the engine and in the form
+        self.assertEqual(next(m.max_length for m in config.PolicyRule.model_fields["text"].metadata if getattr(m, "max_length", None)),
+                         config.RESPONSIBILITY_CHARS)
+        self.assertIn("maxLength={Math.min(LIMITS.responsibility, ", (PAGES / "Builder.tsx").read_text(encoding="utf-8"))
 
     def test_a_timetable_the_form_writes_is_one_the_engine_reads(self) -> None:
         # the five shapes of ui/src/lib/studio.ts `cronOf`, at the edges of what the form offers

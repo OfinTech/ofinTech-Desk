@@ -37,6 +37,10 @@ export type TeamStep = { id: string; kind: StepKind; agent_id: string | null; so
 export type TeamLimits = { calls: number; tokens: number; minutes: number };
 export type TeamPlan = { steps: TeamStep[]; limits: TeamLimits };
 
+/** A rule a person approved from a policy document of the workspace, with where it is from: the document's name,
+ *  the heading and the page it was under, and the words of the policy it rests on (config.PolicyRule). */
+export type PolicyRule = { text: string; policy: string; section: string; page: number | null; quote: string };
+
 export type AgentConfig = {
   schema_version: 1;
   name: string;
@@ -48,6 +52,7 @@ export type AgentConfig = {
   schedule: Schedule;
   output: { recipients: Recipients; channels: Channel[] };
   review: { before_delivery: boolean | null };   // null: the engine decides (a result for other people is reviewed)
+  policy_rules?: PolicyRule[];                   // rules approved from a policy document; left out when there are none
   team?: TeamPlan;                               // a team: a plan of steps, and no work of its own
 };
 
@@ -84,7 +89,7 @@ export type Ability = {
 // ---- the engine's limits (desk_engine/studio/config.py; engine/tests keeps the two the same) -------------------
 export const LIMITS = {
   name: 120, description: 600, responsibility: 300, responsibilities: 12, instructions: 3000, abilities: 40,
-  knowledge: 8, note: 300,
+  knowledge: 8, note: 300, policyRules: 12, policyName: 120, policySection: 120, policyQuote: 400,
 } as const;
 
 /** What a team's plan may hold (config.py, teams.py), and what one run of it may use: the least, the most and what
@@ -170,6 +175,14 @@ export function readPlan(stored: unknown): TeamPlan | null {
     minutes: within(s.limits?.minutes, TEAM_RUN_LIMITS.minutes) } };
 }
 
+/** The rules of a stored document that were approved from a policy: each a sentence and where it is from. */
+function readPolicyRules(v: unknown): PolicyRule[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is Record<string, any> => Boolean(x) && typeof x === "object" && typeof x.text === "string" && typeof x.policy === "string")
+    .map((x) => ({ text: x.text, policy: x.policy, section: text(x.section),
+      page: Number.isInteger(x.page) && x.page > 0 ? x.page : null, quote: text(x.quote) }));
+}
+
 /** A stored document as the pages can use it. A version this Desk cannot read still has to be shown, and opened
  *  for editing, so every field is taken only if it is what it should be; anything else becomes its empty value. */
 export function readConfig(stored: unknown): AgentConfig {
@@ -183,11 +196,13 @@ export function readConfig(stored: unknown): AgentConfig {
   const recipients: Recipients = RECIPIENTS.includes(s.output?.recipients) ? s.output.recipients : "me";
   const channels = CHANNELS.filter((c) => names(s.output?.channels).includes(c));
   const team = readPlan(s.team);
+  const rules = readPolicyRules(s.policy_rules);
   return {
     schema_version: 1, name: text(s.name), description: text(s.description), responsibilities: names(s.responsibilities),
     instructions: text(s.instructions), abilities: names(s.abilities), knowledge: names(s.knowledge), schedule,
     output: { recipients, channels: channels.length ? channels : ["in_app"] },
     review: { before_delivery: typeof s.review?.before_delivery === "boolean" ? s.review.before_delivery : null },
+    ...(rules.length && !team ? { policy_rules: rules } : {}),
     ...(team ? { team } : {}),
   };
 }
@@ -195,7 +210,9 @@ export function readConfig(stored: unknown): AgentConfig {
 /** What is sent when the person saves: their words with the edges trimmed and the empty rows of the form left out.
  *  The engine cleans and checks them again; this only keeps an untouched row from being sent as a responsibility. */
 export function toSave(draft: AgentConfig): AgentConfig {
-  const { team, ...rest } = draft;
+  const { team, policy_rules, ...rest } = draft;
+  // a rule whose words were emptied in the form is a rule taken out; an agent with none is sent without the field
+  const rules = (policy_rules || []).map((r) => ({ ...r, text: r.text.trim().split(/\s+/).join(" ") })).filter((r) => r.text);
   const out: AgentConfig = {
     ...rest, name: draft.name.trim(), description: draft.description.trim(),
     responsibilities: draft.responsibilities.map((r) => r.trim()).filter(Boolean),
@@ -206,7 +223,7 @@ export function toSave(draft: AgentConfig): AgentConfig {
         missed: draft.schedule.missed === "skip" ? "skip" : "run" }
       : { type: "manual" },
   };
-  if (!team) return out;
+  if (!team) return rules.length ? { ...out, policy_rules: rules } : out;
   // a team has a plan and nothing else to do: the engine refuses a team with work of its own
   const ids = new Set(team.steps.map((s) => s.id));
   return {
@@ -516,7 +533,7 @@ export function draftProblems(draft: AgentConfig, abilities: Ability[]): Problem
   const add = (field: string, code: string, name?: string) => out.push({ field, code, message: "", ...(name ? { name } : {}) });
   const c = toSave(draft);
   if (!c.name) add("name", "no_name");
-  if ([c.name, c.description, c.instructions, ...c.responsibilities].some((w) => w.includes("{{"))) add("words", "placeholder");
+  if ([c.name, c.description, c.instructions, ...c.responsibilities, ...(c.policy_rules || []).map((r) => r.text)].some((w) => w.includes("{{"))) add("words", "placeholder");
   if (!c.responsibilities.length && !c.instructions) add("responsibilities", "no_work");
   if (!c.abilities.length) add("abilities", "no_abilities");
   const known = new Map(abilities.map((a) => [a.id, a]));
@@ -586,6 +603,9 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "team_ability_not_direct": return tr("This ability cannot be a step by itself. Give it to an agent of the plan instead.");
     case "team_not_approved": return tr("Nobody had read or approved what this step needs a person for in this run, so it did not start.");
     case "test_team": return tr("A team has no test of its own. Test each of its agents.");
+    case "policy_not_ready": return tr("This document has not been read yet, or could not be read. Open it under Documents.");
+    case "policy_no_text": return tr("No text was found in this document.");
+    case "policy_name_refused": return tr("The document's name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder or something that looks like a secret. Remove it under Documents and add it again under another name.");
     case "saved_name_refused": return tr("Its name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder, something that looks like a secret or a character nobody can see. Rename it and try again.");
     default:
       // an approval that no longer stands is refused with the reason its run ended for
@@ -667,6 +687,114 @@ export function rulesWords(why: string | null, tr: Tr): string {
   return why === "no_model" || why === "no_api_key" ? tr("No model is set up, so your sentence was sorted into the form by plain rules.")
     : why === "sealed" ? tr("This workspace keeps its data inside the organization and its model is outside it, so your sentence was sent nowhere. It was sorted into the form by plain rules.")
       : tr("The model did not answer in a form the Desk could read, so your sentence was sorted into the form by plain rules.");
+}
+
+// ---- a policy read for rules (desk_engine/studio/policy.py) -----------------------------------------------------
+export type PolicyUnclear = { code: string; words?: string[] };
+export type PolicyProposal = { n: number; policy: string; section: string; page: number | null; quote: string; rule: string;
+  read: "as_written" | "restated"; note: { unclear?: string; check?: string }; unclear: PolicyUnclear[]; check: string[];
+  conflicts: { with: "proposed" | "existing"; n: number }[] };
+export type PolicyReading = { policy: { id: string; name: string; pages: number }; source: "model" | "rules"; why_rules: string | null;
+  rules: PolicyProposal[]; left_out: Record<string, number>; ignored: string[]; more: number; cut: boolean };
+/** Every code a reading can hold (policy.py); engine/tests keeps these the same and asks for a sentence for each. */
+export const POLICY_READ_AS = ["as_written", "restated"];
+export const POLICY_UNCLEAR = ["vague_words", "limit_without_figure", "refers_elsewhere", "figure_added"];
+export const POLICY_CHECK = ["meaning", "figure", "people_act", "restating", "not_followed"];
+export const POLICY_LEFT_OUT = ["long", "not_words", "not_in_text", "not_read"];
+/** What a reading is asked with: the rules the agent in the form already has, which the proposals are compared with. */
+export const POLICY_AGAINST = { rules: 40, chars: 600 } as const;
+
+/** Where a rule is from, as a sentence to translate and what goes into it: the policy, and the heading and the page
+ *  where the document has them. A page shows the names set apart from the words around them, since a policy's
+ *  name and its headings are often in another script than the reader's (`filled` in pages/studio/parts.tsx). */
+export function policyPlace(r: { policy: string; section: string; page: number | null }): [string, Record<string, string | number>] {
+  if (r.section && r.page) return [N("From “{policy}”, under “{section}”, page {page}"), { policy: r.policy, section: r.section, page: r.page }];
+  if (r.section) return [N("From “{policy}”, under “{section}”"), { policy: r.policy, section: r.section }];
+  if (r.page) return [N("From “{policy}”, page {page}"), { policy: r.policy, page: r.page }];
+  return [N("From “{policy}”"), { policy: r.policy }];
+}
+
+/** The same as one string, for where a sentence is all that can be given. */
+export function policyPlaceWords(r: { policy: string; section: string; page: number | null }, tr: Tr): string {
+  const [words, values] = policyPlace(r);
+  return tr(words, values);
+}
+
+/** How a proposed rule was read from the policy. */
+export function policyReadWords(read: string, tr: Tr): string {
+  return read === "restated"
+    ? tr("Restated by the workspace's model from the words of the policy shown under it. The Desk found those words in the document; it did not check the restating.")
+    : tr("Taken word for word from the policy. Nothing was interpreted.");
+}
+
+/** What the policy's words leave unclear about a rule, as the Desk found it by lists of words and by the figures. */
+export function policyUnclearWords(u: PolicyUnclear, tr: Tr, locale: string): string {
+  const named = listed((u.words || []).map((w) => `“${w}”`), locale);
+  switch (u.code) {
+    case "vague_words": return tr("These words leave the measure to whoever reads them: {words}.", { words: named });
+    case "limit_without_figure": return tr("It names a limit and gives no figure.");
+    case "refers_elsewhere": return tr("It points at another section or another document, which is not part of this rule.");
+    case "figure_added": return tr("The rule names a figure that the policy's words under it do not: {words}.", { words: named });
+    default: return u.code;
+  }
+}
+
+/** What a person must confirm before approving a rule. */
+export function policyCheckWords(code: string, tr: Tr): string {
+  switch (code) {
+    case "meaning": return tr("That it says what the policy means, and that it applies to this agent's job.");
+    case "figure": return tr("Every figure in it, with its currency or its unit.");
+    case "people_act": return tr("It is about what people do. An agent can check it and report on it; it does not approve, pay or post anything.");
+    case "restating": return tr("That the rule says no more and no less than the policy's words under it.");
+    case "not_followed": return tr("It tells its reader to do something, or speaks of abilities, permissions or settings. The Desk follows nothing a document says: approving this keeps a sentence, gives the agent no ability and changes no setting.");
+    default: return code;
+  }
+}
+
+/** A rule that may disagree with this one. `existing` is the words of the agent's own rule, when it is one of those. */
+export function policyConflictWords(c: { with: string; n: number }, existing: string | undefined, tr: Tr): string {
+  return c.with === "existing"
+    ? tr("A rule this agent already has speaks of the same thing with a different figure: “{text}”. Check that both can hold.", { text: existing || "" })
+    : tr("Rule {n} of this list speaks of the same thing with a different figure. Check that both can hold.", { n: c.n });
+}
+
+/** What of a policy was not turned into a proposal, and why. */
+export function policyLeftOutWords(code: string, n: number, tr: Tr): string {
+  switch (code) {
+    case "long": return tr("Sentences too long to be a rule, left out whole: {n}.", { n });
+    case "not_words": return tr("Sentences that hold a placeholder or something that looks like a secret, not shown: {n}.", { n });
+    case "not_in_text": return tr("Rules the model listed whose words were not found in the document, dropped: {n}.", { n });
+    case "not_read": return tr("Parts of the model's reply that were not rules, not read: {n}.", { n });
+    default: return code;
+  }
+}
+
+/** Who read the policy, and why it was the plain rules when it was. */
+export function policySourceWords(reading: { source: string; why_rules: string | null }, tr: Tr): string {
+  const plain = tr("It was read by plain rules: every sentence that obliges, forbids, limits or asks for an approval, as it is written.");
+  if (reading.source === "model") return tr("Read by the workspace's model. Under each rule are the words of the policy it rests on, which the Desk found in the document.");
+  const why = reading.why_rules;
+  return (why === "no_model" || why === "no_api_key" ? tr("No model is set up.")
+    : why === "sealed" ? tr("This workspace keeps its data inside the organization and its model is outside it, so the policy was sent nowhere.")
+      : tr("The model did not answer in a form the Desk could read.")) + " " + plain;
+}
+
+/** The length of the sentence the engine puts before an agent's rules from policies (config.POLICY_RULES_HEADING). */
+export const POLICY_RULES_HEADING_CHARS = 119;
+
+/** How much of the room for rules an agent's own rules and its rules from policies take together, as the engine
+ *  counts it (config.rules_chars): its own rules, and each rule from a policy as the agent is told it, with the
+ *  policy and the place it is from. They are told in one message, so they share `LIMITS.instructions`. */
+export function rulesChars(instructions: string, rules: PolicyRule[] = []): number {
+  if (!rules.length) return instructions.length;
+  const told = rules.map((r, i) => `${i + 1}. ${r.text} (${[`policy “${r.policy}”`, r.section ? `section “${r.section}”` : "",
+    r.page ? `page ${r.page}` : ""].filter(Boolean).join(", ")})`).join("\n");
+  return instructions.length + POLICY_RULES_HEADING_CHARS + 1 + told.length + 2;
+}
+
+/** A proposal as it is kept once its reader has approved it. */
+export function approvedRule(p: PolicyProposal): PolicyRule {
+  return { text: p.rule, policy: p.policy, section: p.section, page: p.page, quote: p.quote };
 }
 
 /** The steps of an agent's run, by the id the engine gives each. */

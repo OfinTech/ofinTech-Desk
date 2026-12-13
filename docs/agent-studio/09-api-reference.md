@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T3. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T4. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -43,6 +43,7 @@ translates from.
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
 | `GET agent-saved` | editor | | | What members saved in this workspace that a draft can be made from (below). Nothing is written |
 | `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
+| `POST agent-policy-rules` | editor | the document is one of the workspace and has been read | `{"document": "doc_…", "lang": "ar", "against": ["…"]}` | The rules the document states, as proposals (below). Nothing is saved and no agent is changed |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 | `GET agent-section` | viewer | | | `{"approvals", "activity", "waiting", "for_me"}`: whether any agent has asked for an approval or run, how many approvals wait, and how many of them this person may decide |
@@ -297,6 +298,38 @@ could not each be said whole in one sentence; `names` are the titles of the firs
 close is the month-end close template and carries `template`. Neither route saves anything or writes to the audit
 log. What is taken from a saved thing is in `07-agent-configuration-schema.md`.
 
+## A policy read for rules
+
+`POST agent-policy-rules` takes the id of a document of the workspace, the language to answer in, and up to 40 rules
+the agent in the form already has (each up to 600 characters), which the proposals are compared with. It takes
+nothing else: no agent, no configuration and no text of a policy. It answers:
+
+```json
+{"policy": {"id": "doc_…", "name": "Expense policy.pdf", "pages": 4},
+ "source": "model", "why_rules": null,
+ "rules": [{"n": 1, "policy": "Expense policy.pdf", "section": "2. Approval limits", "page": 2,
+            "quote": "Expenses over SAR 5,000 must be approved by the Finance Manager before payment.",
+            "rule": "Flag every expense over SAR 5,000 that has no approval recorded.",
+            "read": "restated", "note": {"unclear": "…", "check": "…"},
+            "unclear": [{"code": "vague_words", "words": ["where possible"]}],
+            "check": ["meaning", "figure", "restating"],
+            "conflicts": [{"with": "proposed", "n": 2}, {"with": "existing", "n": 1}]}],
+ "left_out": {"long": 0, "not_words": 0, "not_in_text": 1, "not_read": 0},
+ "ignored": ["abilities"], "more": 0, "cut": false}
+```
+
+`source` is `model` or `rules`, and `why_rules` says why the plain rules read it (`no_model`, `no_api_key`, `sealed`,
+`model_failed`, `unreadable_reply`). `read` is `as_written` or `restated`. `left_out` counts what was not turned
+into a proposal: a sentence too long to be a rule, one that holds a placeholder or something that looks like a
+secret, a rule of a model's reply whose passage is not in the document, and a part of a reply that is no rule.
+`ignored` names what else a model's reply held. `more` is how many rules were found beyond the 30 answered, and
+`cut` is whether the document was longer than what is read. In `conflicts`, `n` is the number of another proposal,
+or the place of a rule in `against`, counted from 1. What each code means, and what is and is not checked, is in
+`07-agent-configuration-schema.md`, "Rules from a policy".
+
+A proposal becomes a rule by being saved in an agent's configuration as
+`{"text", "policy", "section", "page", "quote"}` under `policy_rules`, through the routes that save an agent.
+
 ## A test's report
 
 `GET agents/{id}/tests/{run}` answers while the test is under way (`status` is `running` or `waiting`) and after it
@@ -414,6 +447,9 @@ first time the version was switched on and is empty for a version that never was
 | 422 | `test_period` | The days asked for are not the last 7, 30 or 90, or a first and a last day that is not after today |
 | 422 | `test_too_large` | The workspace's datasets hold more than 2,000,000 rows up to the last day |
 | 422 | `no_sample` | This build does not carry the sample company |
+| 409 | `policy_not_ready` | A document was to be read for rules that the Desk has not finished reading, or could not read |
+| 422 | `policy_no_text` | The document has no text |
+| 422 | `policy_name_refused` | The document's name cannot be an agent's words (too long, a placeholder, something that looks like a secret), and every rule would carry it |
 | 422 | `saved_name_refused` | A draft was asked from a saved thing whose own name cannot be an agent's words: too long, a placeholder, something that looks like a secret, a character nobody can see |
 | 422 | `agent_unreadable` | The stored version cannot be read by this version of the Desk |
 | 422 | `agent_not_compilable` | The workflow engine's validator refused what the version compiles to |

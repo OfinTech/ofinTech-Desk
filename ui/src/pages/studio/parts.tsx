@@ -9,7 +9,7 @@ import { lang, tr } from "../../lib/i18n";
 import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
   KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresWords, listed,
-  missedWords, problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
+  missedWords, policyPlace, problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
   type Ability, type AgentConfig, type AgentState, type AgentSummary, type CallSeen, type Figures, type Problem, type Section,
 } from "../../lib/studio";
 import { PlanFacts } from "./Plan";
@@ -128,6 +128,13 @@ export function Problems({ items, abilities, steps }: { items: Problem[]; abilit
   );
 }
 
+/** Where a rule from a policy is from. The policy's name and its heading are another person's words, often in
+ *  another script than the page: each is set apart, so that it keeps its own order inside the sentence. */
+export function PolicyPlace({ rule }: { rule: { policy: string; section: string; page: number | null } }): ReactNode {
+  const [words, values] = policyPlace(rule);
+  return <>{filled(tr(words), values)}</>;
+}
+
 /** An agent in plain words: what it is responsible for, how it works, what it may read and do, when it runs and
  *  who hears the result. A team: its plan, step by step, and the same last three. `mine` is whether the reader is its
  *  owner; `nextRun` is given only for one that is on; `agents` are the workspace's, for the names in a plan. */
@@ -150,6 +157,18 @@ export function Facts({ config, abilities, mine, nextRun, agents = [] }: { confi
         <div>
           <dt>{tr("How it works")}</dt>
           <dd dir="auto" style={{ whiteSpace: "pre-wrap" }}>{config.instructions}</dd>
+        </div>
+      )}
+      {!team && Boolean(config.policy_rules?.length) && (
+        <div>
+          <dt>{tr("Rules from policies")}</dt>
+          <dd>
+            <ol className="facts-policy">{(config.policy_rules || []).map((r, i) => (
+              <li key={i}><bdi>{r.text}</bdi>
+                <span className="xs muted"><PolicyPlace rule={r} /></span>
+                {r.quote && r.quote !== r.text && <span className="xs muted">{tr("The policy's words:")} <bdi>{r.quote}</bdi></span>}</li>))}
+            </ol>
+          </dd>
         </div>
       )}
       {!team && <div>

@@ -19,6 +19,9 @@ import {
   TELLING_KINDS, UNITS, comparisonWords, conditionsAgainst, emptyHistory, figureWords, historyChange, historyRedo, historyUndo, kindWords,
   planCatalog, planRows, planWaits, readWhen, sourceOf, stepFinished, tidySteps, unitWords,
   SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords,
+  POLICY_AGAINST, POLICY_CHECK, POLICY_LEFT_OUT, POLICY_READ_AS, POLICY_UNCLEAR, approvedRule, policyCheckWords, policyConflictWords,
+  policyLeftOutWords, policyPlace, policyPlaceWords, policyReadWords, policySourceWords, policyUnclearWords, rulesChars,
+  POLICY_RULES_HEADING_CHARS,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -801,4 +804,68 @@ test("something saved is offered by its kind and its name, and asked for in an a
   assert.equal(new Set(said).size, 3);
   for (const [i, words] of said.entries()) assert.ok(words && !words.startsWith("saved_") && !words.includes("{"), String(i));
   assert.ok(refusalWords("saved_name_refused", tr).includes("Rename it"));
+});
+
+test("a rule from a policy is kept with where it is from, and every code of a reading has its sentence", () => {
+  const proposal = { n: 2, policy: "Expense policy.md", section: "2. Approval limits", page: 3,
+    quote: "Expenses over SAR 5,000 must be approved by the Finance Manager.", rule: "Flag every expense over SAR 5,000 with no approval recorded.",
+    read: "restated", note: {}, unclear: [], check: ["meaning"], conflicts: [] };
+  // approving keeps the sentence and where it is from, and nothing else of the proposal
+  const rule = approvedRule(proposal);
+  assert.deepEqual(rule, { text: proposal.rule, policy: "Expense policy.md", section: "2. Approval limits", page: 3, quote: proposal.quote });
+  // a draft with rules is saved with them, their words trimmed; a rule emptied in the form is a rule taken out
+  const draft = { ...emptyConfig(), name: "Expense review", responsibilities: ["Review the month's expenses."],
+    policy_rules: [{ ...rule, text: "  Flag every expense   over SAR 5,000. " }, { ...rule, text: "   " }] };
+  assert.deepEqual(toSave(draft).policy_rules, [{ ...rule, text: "Flag every expense over SAR 5,000." }]);
+  // an agent with none is sent, and read, without the field: its document is what it was before there were such rules
+  assert.ok(!("policy_rules" in toSave({ ...draft, policy_rules: [] })) && !("policy_rules" in toSave(emptyConfig())));
+  assert.ok(!("policy_rules" in readConfig({ name: "x" })) && !("policy_rules" in readConfig({ name: "x", policy_rules: [] })));
+  assert.deepEqual(readConfig(toSave(draft)).policy_rules, toSave(draft).policy_rules);
+  // what is not a rule is not read as one; a page that is no page is no page
+  assert.deepEqual(readConfig({ name: "x", policy_rules: [{ text: "A rule.", policy: "P", page: 0, quote: 7 }, { text: "No policy." }, "words", null] })
+    .policy_rules, [{ text: "A rule.", policy: "P", section: "", page: null, quote: "" }]);
+  // changing a rule's words is a change to save; a placeholder in one is refused before the engine is asked
+  assert.ok(!sameConfig(draft, { ...draft, policy_rules: [{ ...rule, text: "Flag every expense over SAR 9,000." }] }));
+  assert.ok(draftProblems({ ...draft, abilities: ["a"], policy_rules: [{ ...rule, text: "Quote {{steps.work.output}}." }] }, [ability("a")])
+    .some((p) => p.code === "placeholder"));
+  // a team has no rules of its own
+  assert.ok(!("policy_rules" in toSave({ ...emptyTeam(), name: "Month end", policy_rules: [rule] })));
+  assert.equal(LIMITS.policyRules, 12);
+
+  // where a rule is from, with what the document has
+  assert.equal(policyPlaceWords(rule, tr), "From “Expense policy.md”, under “2. Approval limits”, page 3");
+  assert.equal(policyPlaceWords({ ...rule, page: null }, tr), "From “Expense policy.md”, under “2. Approval limits”");
+  assert.equal(policyPlaceWords({ ...rule, section: "" }, tr), "From “Expense policy.md”, page 3");
+  assert.equal(policyPlaceWords({ ...rule, section: "", page: null }, tr), "From “Expense policy.md”");
+  // the same as a sentence and what goes into it, for a page that sets each name apart from the words around it
+  assert.deepEqual(policyPlace(rule), ["From “{policy}”, under “{section}”, page {page}", { policy: "Expense policy.md", section: "2. Approval limits", page: 3 }]);
+  // a sentence for every code the engine can answer with, each its own
+  const sentences = [
+    ...POLICY_READ_AS.map((code) => policyReadWords(code, tr)),
+    ...POLICY_UNCLEAR.map((code) => policyUnclearWords({ code, words: ["promptly", "21"] }, tr, "en-GB")),
+    ...POLICY_CHECK.map((code) => policyCheckWords(code, tr)),
+    ...POLICY_LEFT_OUT.map((code) => policyLeftOutWords(code, 3, tr)),
+    policyConflictWords({ with: "proposed", n: 4 }, undefined, tr), policyConflictWords({ with: "existing", n: 1 }, "Flag expenses over SAR 3,000.", tr),
+    ...["model:", "rules:no_model", "rules:sealed", "rules:unreadable_reply"].map((s) => policySourceWords({ source: s.split(":")[0], why_rules: s.split(":")[1] || null }, tr)),
+    ...["policy_not_ready", "policy_no_text", "policy_name_refused"].map((code) => refusalWords(code, tr)),
+  ];
+  assert.equal(new Set(sentences).size, sentences.length);
+  for (const words of sentences) assert.ok(words && !words.includes("{") && !/^[a-z_]+$/.test(words), String(words));
+  assert.ok(policyUnclearWords({ code: "vague_words", words: ["promptly", "where possible"] }, tr, "en-GB").includes("“promptly” and “where possible”"));
+  assert.ok(policyConflictWords({ with: "proposed", n: 4 }, undefined, tr).startsWith("Rule 4 of this list"));
+  assert.ok(policyConflictWords({ with: "existing", n: 1 }, "Flag expenses over SAR 3,000.", tr).includes("“Flag expenses over SAR 3,000.”"));
+  assert.equal(policySourceWords({ source: "rules", why_rules: "no_api_key" }, tr), policySourceWords({ source: "rules", why_rules: "no_model" }, tr));
+  // the room an agent's own rules and its rules from policies share, counted as the engine counts it
+  // (engine/tests/test_agent_studio_interface.py holds the same three rules to the same number)
+  const three = [rule, { ...rule, page: null }, { text: "List travel booked late.", policy: "Travel policy", section: "", page: null, quote: "" }];
+  assert.equal(rulesChars("Use exact arithmetic.", []), 21);
+  assert.equal(rulesChars("", three), POLICY_RULES_HEADING_CHARS + 1 + 2 + [
+    "1. Flag every expense over SAR 5,000 with no approval recorded. (policy “Expense policy.md”, section “2. Approval limits”, page 3)",
+    "2. Flag every expense over SAR 5,000 with no approval recorded. (policy “Expense policy.md”, section “2. Approval limits”)",
+    "3. List travel booked late. (policy “Travel policy”)"].join("\n").length);
+  assert.equal(rulesChars("", three), 428);
+  assert.equal(rulesChars("Use exact arithmetic.", three), 21 + 428);
+  // an unknown code is shown as it is, never as an empty line
+  assert.equal(policyCheckWords("something_new", tr), "something_new");
+  assert.deepEqual(POLICY_AGAINST, { rules: 40, chars: 600 });
 });

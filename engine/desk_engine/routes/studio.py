@@ -10,11 +10,11 @@ owner, a state or a version number: those are the server's, and a body that name
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..studio import abilities, saved, sources, templates, working
+from ..studio import abilities, policy, saved, sources, templates, working
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
@@ -45,6 +45,15 @@ class SavedIn(_Strict):
     kind: Literal["dashboard", "workflow", "cost_centre", "forecast", "kpis", "close"]
     id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     lang: str | None = Field(default=None, max_length=8)
+
+
+class PolicyIn(_Strict):
+    """Which document of the workspace is read as a policy, and the rules the agent in the form already has, which
+    the proposals are compared with. What the document holds is read from the workspace's own copy of it, and a
+    request names no agent: reading a policy changes none."""
+    document: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    lang: str | None = Field(default=None, max_length=8)
+    against: list[Annotated[str, Field(max_length=policy.AGAINST_CHARS)]] = Field(default_factory=list, max_length=policy.AGAINST)
 
 
 class DuplicateIn(_Strict):
@@ -151,6 +160,15 @@ async def propose_draft(ctx: Ctx) -> dict[str, Any]:
     """A draft configuration proposed from one sentence, with the questions it leaves open. Nothing is saved and
     nothing is switched on: the caller reads the draft and creates an agent from it, or does not."""
     return await propose(ctx.engine, ctx.workspace, ctx.user_id, ctx.body.sentence, ctx.body.lang or _lang(ctx))
+
+
+@router.post("/api/w/{ws}/agent-policy-rules", role="editor", body=PolicyIn)
+async def read_policy(ctx: Ctx) -> dict[str, Any]:
+    """The rules a policy document of this workspace states, as proposals: each with the section and the words it
+    rests on, what is unclear in it and what a person must confirm. Nothing is saved and no agent is changed; a
+    rule exists once its reader has approved it in the builder and saved the agent."""
+    return await policy.read(ctx.engine, ctx.workspace, ctx.user_id, ctx.body.document, ctx.body.lang or _lang(ctx),
+                             ctx.body.against)
 
 
 # -- templates ------------------------------------------------------------------------------------------------

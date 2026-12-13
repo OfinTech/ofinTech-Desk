@@ -15,9 +15,11 @@ import {
   type Ability, type AbilityKind, type Agent, type AgentConfig, type AgentSummary, type Choice, type Every, type Missed, type Problem,
   type Proposal, type Recipients, type Schedule, type TeamPlan, type Template,
   SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords, type SavedKind, type SavedThing,
+  POLICY_AGAINST, POLICY_LEFT_OUT, approvedRule, policyCheckWords, policyConflictWords, policyLeftOutWords,
+  policyReadWords, policySourceWords, policyUnclearWords, rulesChars, type PolicyProposal, type PolicyReading,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
-import { Facts, Problems, said, translated, useAgents, useCatalog } from "./parts";
+import { Facts, PolicyPlace, Problems, said, translated, useAgents, useCatalog } from "./parts";
 
 // The flow is another way to look at the plan and change it. Nobody has to open it, and its code is fetched only
 // when somebody does: it is a file of its own that the app's first load does not carry.
@@ -229,7 +231,7 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   // which steps still have something to finish, so the list of steps can say so
   const unfinished: Record<StepKey, boolean> = {
     job: has("name") || has("responsibilities") || braces(draft.name, draft.description, ...draft.responsibilities),
-    how: braces(draft.instructions), abilities: has("abilities"), plan: has("team") || !limitsFit(draft.team?.limits || { calls: 1, tokens: 10000, minutes: 5 }),
+    how: braces(draft.instructions, ...(draft.policy_rules || []).map((r) => r.text)), abilities: has("abilities"), plan: has("team") || !limitsFit(draft.team?.limits || { calls: 1, tokens: 10000, minutes: 5 }),
     when: false, check: false };
   // what the engine would not keep even as a draft: a team with no step, a step that does not hold what its kind
   // must name (an agent, what to read, who is told), a limit out of its range
@@ -621,11 +623,13 @@ function TheJob({ draft, set }: StepProps): ReactNode {
 function HowItWorks({ draft, set, skills }: StepProps & { skills: Skill[] }): ReactNode {
   const picked = new Set(draft.knowledge);
   const full = picked.size >= LIMITS.knowledge;
+  // its own rules and its rules from policies are told to the agent together, and share one room
+  const fromPolicies = rulesChars("", draft.policy_rules);
   return (
     <>
       <Field label={tr("Rules it follows")} hint={<>{tr("What it must always check, what it must never do, how the result should read. Leave this empty if the responsibilities say it all.")}{" "}
-        <Room used={draft.instructions.length} max={LIMITS.instructions} /></>}>
-        <textarea className="textarea" rows={7} maxLength={LIMITS.instructions} value={draft.instructions} dir="auto"
+        <Room used={rulesChars(draft.instructions, draft.policy_rules)} max={LIMITS.instructions} /></>}>
+        <textarea className="textarea" rows={7} maxLength={Math.max(draft.instructions.length, LIMITS.instructions - fromPolicies)} value={draft.instructions} dir="auto"
           onChange={(e) => set({ instructions: e.target.value })}
           placeholder={tr("For example: Use the figures of the ledger as they are; never estimate. Say which month each figure is from. Keep the result under one page.")} />
       </Field>
@@ -646,7 +650,122 @@ function HowItWorks({ draft, set, skills }: StepProps & { skills: Skill[] }): Re
           </ul>
         )}
       </fieldset>
+      <PolicyRules draft={draft} set={set} />
     </>
+  );
+}
+
+type PolicyDoc = { id: string; name: string; status: string };
+
+/** Rules approved from a policy document of the workspace, and the place they are approved in. Reading a document
+ *  answers with proposals and saves nothing. A proposal is a rule of this agent once its reader has approved it
+ *  here and saved the agent, and it works from the version they then switch on. */
+function PolicyRules({ draft, set }: StepProps): ReactNode {
+  const { ws } = useApp();
+  const docs = useLoad<PolicyDoc[]>(() => get<PolicyDoc[]>(wsPath(ws, "/documents")), [ws.id]);
+  const [doc, setDoc] = useState("");
+  const [reading, setReading] = useState<PolicyReading | null>(null);
+  const [against, setAgainst] = useState<string[]>([]);     // the agent's own rules the reading was compared with
+  const [decided, setDecided] = useState<number[]>([]);     // the proposals its reader approved or left out
+  const { busy, run } = useAction();
+  const rules = draft.policy_rules || [];
+  const full = rules.length >= LIMITS.policyRules;
+  // what is left of the room an agent's rules share, and whether one more rule would still fit in it
+  const room = LIMITS.instructions - rulesChars(draft.instructions, rules);
+  const fits = (p: PolicyProposal) => rulesChars(draft.instructions, [...rules, approvedRule(p)]) <= LIMITS.instructions;
+  const readable = (docs.data || []).filter((d) => d.status === "indexed");
+  const waiting = (reading?.rules || []).filter((p) => !decided.includes(p.n));
+
+  async function read() {
+    // what the agent already has as rules, so that a proposal that speaks of the same thing with another figure says so
+    const having = [...rules.map((r) => r.text), ...draft.instructions.split("\n")].map((line) => line.trim()).filter(Boolean)
+      .map((line) => line.slice(0, POLICY_AGAINST.chars)).slice(0, POLICY_AGAINST.rules);
+    const out = await run(() => translated(post<PolicyReading>(wsPath(ws, "/agent-policy-rules"), { document: doc, lang: lang(), against: having })));
+    if (!out) return;
+    setReading(out);
+    setAgainst(having);
+    setDecided([]);
+  }
+  const approve = (p: PolicyProposal) => {
+    set({ policy_rules: [...rules, approvedRule(p)] });
+    setDecided([...decided, p.n]);
+  };
+
+  return (
+    <fieldset className="studio-rows studio-policy">
+      <legend>{tr("Rules from a policy")}</legend>
+      <p className="xs muted">{tr("Rules you approved from a policy document of this workspace. Each keeps the policy and the place it is from. At most {n}.", { n: LIMITS.policyRules })}</p>
+      {rules.length > 0 && (
+        <ol className="studio-policy-rules">
+          {rules.map((r, i) => (
+            <li key={i}>
+              <div className="row">
+                <input className="input" maxLength={Math.min(LIMITS.responsibility, r.text.length + Math.max(0, room))} value={r.text} dir="auto"
+                  onChange={(e) => set({ policy_rules: rules.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                  aria-label={tr("Rule {n} from a policy", { n: i + 1 })} />
+                <button type="button" className="btn ghost small" aria-label={tr("Remove rule {n} from a policy", { n: i + 1 })}
+                  onClick={() => set({ policy_rules: rules.filter((_, j) => j !== i) })}><Icon name="x" /></button>
+              </div>
+              <span className="xs muted"><PolicyPlace rule={r} /></span>
+              {r.quote && r.quote !== r.text && <span className="xs muted">{tr("The policy's words:")} <bdi>{r.quote}</bdi></span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="row studio-policy-read">
+        <select className="input" value={doc} onChange={(e) => setDoc(e.target.value)} aria-label={tr("Policy document")}>
+          <option value="">{tr("Choose a document")}</option>
+          {readable.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+        <button type="button" className="btn" disabled={busy || !doc} onClick={read}>{tr("Read it for rules")}</button>
+      </div>
+      <p className="xs muted">{tr("The Desk reads the document as text and follows nothing it says. What it finds are proposals: none is a rule of this agent until you approve it here and save the agent.")}</p>
+      {docs.data && readable.length === 0 && <p className="small muted">{tr("No document of this workspace can be read yet. Add the policy under Documents first.")}</p>}
+      {reading && (
+        <section className="notice studio-policy-reading" aria-label={tr("Rules proposed from the policy")}>
+          <strong>{tr("Proposed from “{name}”: {n}", { name: reading.policy.name, n: reading.rules.length })}</strong>
+          <p className="small">{policySourceWords(reading, tr)}</p>
+          {reading.cut && <p className="small">{tr("The document is long: only its first part was read.")}</p>}
+          {reading.more > 0 && <p className="small">{tr("More rules were found than are shown here: {n} more.", { n: reading.more })}</p>}
+          {POLICY_LEFT_OUT.filter((code) => reading.left_out[code] > 0).map((code) => (
+            <p className="small" key={code}>{policyLeftOutWords(code, reading.left_out[code], tr)}</p>))}
+          {reading.ignored.length > 0 && <p className="small">{tr("Parts of the model's reply were not taken, because a reading may only list rules: {n}.", { n: reading.ignored.length })}</p>}
+          {reading.rules.length === 0 && <p className="small">{tr("No rule was found in it.")}</p>}
+          <ol className="studio-policy-proposals">
+            {waiting.map((p) => (
+              <li key={p.n} value={p.n}>
+                <p><strong>{p.n}. <bdi>{p.rule}</bdi></strong></p>
+                <p className="xs muted"><PolicyPlace rule={p} />. {policyReadWords(p.read, tr)}</p>
+                {p.read === "restated" && <p className="small">{tr("The policy's words:")} <bdi>{p.quote}</bdi></p>}
+                {(p.unclear.length > 0 || p.note.unclear) && (
+                  <div><span className="xs muted">{tr("Unclear")}</span>
+                    <ul>
+                      {p.unclear.map((u) => <li key={u.code}>{policyUnclearWords(u, tr, formatLocale())}</li>)}
+                      {p.note.unclear && <li>{tr("The model's note:")} <bdi>{p.note.unclear}</bdi></li>}
+                    </ul></div>)}
+                {p.conflicts.length > 0 && (
+                  <div><span className="xs muted">{tr("May disagree")}</span>
+                    <ul>{p.conflicts.map((c, i) => <li key={i}>{policyConflictWords(c, against[c.n - 1], tr)}</li>)}</ul></div>)}
+                <div><span className="xs muted">{tr("To confirm before you approve")}</span>
+                  <ul>
+                    {p.check.map((code) => <li key={code}>{policyCheckWords(code, tr)}</li>)}
+                    {p.note.check && <li>{tr("The model's note:")} <bdi>{p.note.check}</bdi></li>}
+                  </ul></div>
+                <div className="row">
+                  <button type="button" className="btn small primary" disabled={full || !fits(p)} onClick={() => approve(p)}
+                    aria-label={tr("Approve rule {n}", { n: p.n })}>{tr("Approve as a rule")}</button>
+                  <button type="button" className="btn small" onClick={() => setDecided([...decided, p.n])}
+                    aria-label={tr("Leave out rule {n}", { n: p.n })}>{tr("Leave out")}</button>
+                </div>
+                {!full && !fits(p) && <p className="small">{tr("There is no room for this rule: an agent's own rules and its rules from policies share {max} characters. Shorten its rules or remove one.", { max: LIMITS.instructions })}</p>}
+              </li>
+            ))}
+          </ol>
+          {full && waiting.length > 0 && <p className="small">{tr("This agent has as many rules from policies as it may have. Remove one to approve another.")}</p>}
+          <div><button type="button" className="btn small ghost" onClick={() => setReading(null)}>{tr("Close this list")}</button></div>
+        </section>
+      )}
+    </fieldset>
   );
 }
 

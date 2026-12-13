@@ -1,8 +1,8 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T3: an agent made from a sentence, from a
+**What this file is.** How to use Agent Studio as it stands after step T4: an agent made from a sentence, from a
 template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
-after; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
+after; rules approved one by one from a policy document; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
 
@@ -145,7 +145,7 @@ and **Save draft** is available at every step once the agent has a name. Nothing
 | Step | What it asks | Needed before the agent can be switched on |
 |---|---|---|
 | 1. The job | A name, one sentence on what the agent is for, and its responsibilities, one on each line | A name, and either a responsibility here or a rule in step 2 |
-| 2. How it works | Rules it follows, in your own words, and the skills it reads each time it runs (at most 8) | Nothing |
+| 2. How it works | Rules it follows, in your own words; the skills it reads each time it runs (at most 8); and rules you approve from a policy document (at most 12, below) | Nothing |
 | 3. What it may read and do | The abilities it may use (at most 40), by group. A box finds one by the words of its title, and the list can be narrowed to what reads, calculates, reads from outside the Desk, creates, or changes or sends | At least one ability, and each one usable by you now |
 | 4. When it runs and who hears | **When I start it** or **On a timetable**; who hears the result; through which channels; whether a person reads the result before it is delivered | Nothing |
 | 5. Check and save | The whole agent in plain words, and what is still left to finish | |
@@ -174,6 +174,51 @@ Things worth knowing at each step:
 
 **Save draft** keeps the agent as a draft. **Save and switch on** saves it and puts it to work at once; it is
 offered only when nothing is left to finish.
+
+### Rules from a policy
+
+If the company has a written policy (expenses, procurement, collections, the month-end, who approves what), the
+agent can be given rules from it. Add the policy under **Documents** first, as any document is added. Then, in
+step 2 of the builder, under **Rules from a policy**, choose the document and press **Read it for rules**.
+
+The Desk answers with the rules it found, one under the other. Each shows:
+
+- **the rule**, as one sentence;
+- **where it is from**: the policy, and the heading and the page it is under;
+- **how it was read**: *taken word for word from the policy*, or *restated by the workspace's model*, and then the
+  policy's own words are shown under the rule so that you can compare the two;
+- **what is unclear**: words that leave the measure to the reader ("where possible", "promptly"), a limit with no
+  figure, a pointer to another section or document, a figure the model put in that the policy's words do not hold;
+- **what it may disagree with**: another rule of the list, or a rule the agent already has, that speaks of the same
+  thing with a different figure;
+- **what to confirm before you approve**: always its meaning; a figure with its currency or unit; and, where the
+  policy's sentence is about approving, paying or posting, that those are what people do: an agent can check and
+  report on them and does none of them.
+
+Press **Approve as a rule** or **Leave out** for each. An approved rule moves into the form with where it is from,
+and you can still change its words. **Nothing is a rule of the agent until you have approved it here and saved the
+agent, and it works from the version you then switch on.** Reading a policy saves nothing.
+
+Worth knowing:
+
+- **The Desk follows nothing a document says.** A policy is read as text. If a sentence in it tells its reader to
+  do something, or speaks of abilities, permissions or settings, the Desk shows it as a sentence and says so beside
+  it. Approving it keeps the sentence; it gives the agent no ability and changes no setting.
+- **Who reads the policy.** The workspace's model, if it has one: every rule it lists must rest on words the Desk
+  finds in the document, in the section the model named, or the rule is dropped and counted. With no model, or in
+  a workspace that keeps its data inside the organization, the policy is sent nowhere, and plain rules take every
+  sentence that obliges, forbids, limits or asks for an approval, as it is written.
+- **What is left out is counted.** A sentence too long to be a rule is left out whole, never cut. One that holds
+  something that looks like a password, a card number or a bank identifier is not shown. A long document is read
+  from its start (about 60,000 characters), and the page says when there was more.
+- **The flags are a reader's aid.** They are found by lists of words and by comparing figures. A rule with no flag
+  is not thereby clear, and the Desk does not know whether two rules can both hold: that is yours to decide.
+- **A rule is a sentence the agent is told**, with the policy and the place it is from, after its own rules. The
+  two share one size (3,000 characters as they are told to the agent), and the page says when a rule has no room.
+  The Desk does not check an agent's result against its rules: try the agent with **Test** before you switch it
+  on, and have its result read before it is delivered where it matters.
+- The agent's page lists its rules from policies with where each is from. When the document is changed or removed
+  later, the rules stay as you approved them.
 
 If you leave the builder without saving, what you typed is still there when you come back to it in the same tab,
 with a button to start again from what is saved. Nothing of an agent's words is written to the browser's storage.
@@ -553,6 +598,10 @@ people as if it had been checked. These are enforced by the engine on every step
 - A run cannot be stopped in the moment it is delivering its result or carrying out something a person approved.
   The page says so; a moment later it can.
 - A test's own messages (why it failed, for example) and the words of each action it lists are in English.
+- A policy is read from a document's text as the Desk extracted it when the document was added. It is not read
+  again from the file, and a table or a scan that was extracted badly is read badly. The plain rules know lists of
+  words in English, Arabic, Spanish and French; a rule written another way is not proposed, and you can type it
+  under **Rules it follows** yourself.
 - A template is part of the Desk. There is no catalog to add templates from and no file to import one from yet.
 - The engine's own messages (for example why a field was refused) are in English in every language of the
   interface. What the Studio's own pages say is in English, Arabic, Spanish and French.

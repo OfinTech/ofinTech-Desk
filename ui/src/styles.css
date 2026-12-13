@@ -917,6 +917,20 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 /* The way into Agent Studio from a dashboard's or a cost centre's own page. Those pages' headers do not wrap on a
    phone, so there the button is not added to them; the same things are offered where a new agent begins. */
 @media (max-width: 640px) { .page-head .to-agent { display: none; } }
+/* rules from a policy: the approved ones, each with where it is from, and the proposals a reading answered with */
+.studio-policy-rules, .studio-policy-proposals { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.facts-policy { margin: 0; padding-inline-start: 1.4em; display: grid; gap: var(--s3); }
+.studio-policy-rules > li, .facts-policy > li { display: grid; gap: 2px; min-width: 0; }
+.studio-policy-rules .row { display: flex; gap: var(--s2); align-items: center; }
+.studio-policy-rules .row .input { flex: 1; min-width: 0; }
+.studio-policy-read { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.studio-policy-read .input { flex: 1 1 220px; min-width: 0; }
+.studio-policy-reading { display: grid; gap: var(--s2); }
+.studio-policy-reading p { margin: 0; overflow-wrap: anywhere; }
+.studio-policy-proposals > li { display: grid; gap: 4px; min-width: 0; padding-block: var(--s2); border-top: 1px solid var(--rule); }
+.studio-policy-proposals ul { margin: 0; padding-inline-start: 1.2em; font-size: var(--t-sm); }
+.studio-policy-proposals .row { display: flex; gap: var(--s2); flex-wrap: wrap; }
+
 .studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */
 .studio-notice { flex-wrap: wrap; }
