@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from .textnorm import index_text
+
 MIGRATIONS: list[str] = [
     # 1 — identity, workspaces, secrets, audit
     """
@@ -1032,6 +1034,88 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, user_id, slot)
     );
     """,
+    # 33 — Arabic keyword search: the text is written one way before it is indexed and before it is asked
+    #      (desk_engine/textnorm.py, issue #105). FTS5's porter/unicode61 tokenizer knows English and not Arabic
+    #      orthography, so «الفاتورة» and «فاتورة» were two different words, and an Arabic question found less than
+    #      the same question in English. Each table keeps the text as it was written and gains a shadow column
+    #      holding it folded, with the forms each word may have been written with; the index is built from that
+    #      column and the triggers keep it current, so no write path can index an unfolded text. The stored text is
+    #      not touched, so a result still shows the spelling the document used, and the column can be re-indexed
+    #      without the original file. Passages, memories and messages already stored are folded here, once, and the
+    #      index is then filled from the column rather than from the old index, which is dropped.
+    """
+    ALTER TABLE doc_chunks ADD COLUMN text_norm TEXT;
+    ALTER TABLE doc_chunks ADD COLUMN heading_norm TEXT;
+    UPDATE doc_chunks SET text_norm = desk_index_text(text), heading_norm = desk_index_text(coalesce(heading, ''));
+    DROP TRIGGER IF EXISTS doc_chunks_ai;
+    DROP TRIGGER IF EXISTS doc_chunks_ad;
+    DROP TABLE IF EXISTS doc_chunks_fts;
+    CREATE VIRTUAL TABLE doc_chunks_fts USING fts5(text_norm, heading_norm, content='doc_chunks', content_rowid='id',
+                                                   tokenize='porter unicode61 remove_diacritics 2');
+    INSERT INTO doc_chunks_fts(rowid, text_norm, heading_norm)
+        SELECT id, text_norm, heading_norm FROM doc_chunks;
+    CREATE TRIGGER doc_chunks_ai AFTER INSERT ON doc_chunks BEGIN
+        UPDATE doc_chunks SET text_norm = desk_index_text(text),
+                              heading_norm = desk_index_text(coalesce(heading, '')) WHERE id = new.id;
+        INSERT INTO doc_chunks_fts(rowid, text_norm, heading_norm)
+            SELECT id, text_norm, heading_norm FROM doc_chunks WHERE id = new.id;
+    END;
+    CREATE TRIGGER doc_chunks_ad AFTER DELETE ON doc_chunks BEGIN
+        INSERT INTO doc_chunks_fts(doc_chunks_fts, rowid, text_norm, heading_norm)
+        VALUES ('delete', old.id, old.text_norm, old.heading_norm);
+    END;
+    CREATE TRIGGER doc_chunks_au AFTER UPDATE OF text, heading ON doc_chunks BEGIN
+        INSERT INTO doc_chunks_fts(doc_chunks_fts, rowid, text_norm, heading_norm)
+        VALUES ('delete', old.id, old.text_norm, old.heading_norm);
+        UPDATE doc_chunks SET text_norm = desk_index_text(text),
+                              heading_norm = desk_index_text(coalesce(heading, '')) WHERE id = new.id;
+        INSERT INTO doc_chunks_fts(rowid, text_norm, heading_norm)
+            SELECT id, text_norm, heading_norm FROM doc_chunks WHERE id = new.id;
+    END;
+    ALTER TABLE memories ADD COLUMN content_norm TEXT;
+    UPDATE memories SET content_norm = desk_index_text(content);
+    DROP TRIGGER IF EXISTS memories_ai;
+    DROP TRIGGER IF EXISTS memories_ad;
+    DROP TRIGGER IF EXISTS memories_au;
+    DROP TABLE IF EXISTS memories_fts;
+    CREATE VIRTUAL TABLE memories_fts USING fts5(content_norm, category, content='memories', content_rowid='rowid',
+                                                 tokenize='porter unicode61 remove_diacritics 2');
+    INSERT INTO memories_fts(rowid, content_norm, category) SELECT rowid, content_norm, category FROM memories;
+    CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+        UPDATE memories SET content_norm = desk_index_text(content) WHERE rowid = new.rowid;
+        INSERT INTO memories_fts(rowid, content_norm, category)
+            SELECT rowid, content_norm, category FROM memories WHERE rowid = new.rowid;
+    END;
+    CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content_norm, category)
+        VALUES ('delete', old.rowid, old.content_norm, old.category);
+    END;
+    CREATE TRIGGER memories_au AFTER UPDATE OF content, category ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content_norm, category)
+        VALUES ('delete', old.rowid, old.content_norm, old.category);
+        UPDATE memories SET content_norm = desk_index_text(content) WHERE rowid = new.rowid;
+        INSERT INTO memories_fts(rowid, content_norm, category)
+            SELECT rowid, content_norm, category FROM memories WHERE rowid = new.rowid;
+    END;
+    ALTER TABLE messages ADD COLUMN content_norm TEXT;
+    UPDATE messages SET content_norm = desk_index_text(content) WHERE role IN ('user', 'assistant');
+    DROP TRIGGER IF EXISTS messages_fts_ai;
+    DROP TRIGGER IF EXISTS messages_fts_ad;
+    DROP TABLE IF EXISTS messages_fts;
+    CREATE VIRTUAL TABLE messages_fts USING fts5(content_norm, content='messages', content_rowid='rowid',
+                                                 tokenize='porter unicode61 remove_diacritics 2');
+    INSERT INTO messages_fts(rowid, content_norm)
+        SELECT rowid, content_norm FROM messages WHERE role IN ('user', 'assistant');
+    CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages WHEN new.role IN ('user', 'assistant') BEGIN
+        UPDATE messages SET content_norm = desk_index_text(content) WHERE rowid = new.rowid;
+        INSERT INTO messages_fts(rowid, content_norm)
+            SELECT rowid, content_norm FROM messages WHERE rowid = new.rowid;
+    END;
+    CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages WHEN old.role IN ('user', 'assistant') BEGIN
+        INSERT INTO messages_fts(messages_fts, rowid, content_norm)
+        VALUES ('delete', old.rowid, old.content_norm);
+    END;
+    """,
 ]
 
 
@@ -1075,6 +1159,9 @@ class Database:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=30000")
+        # the folding the full-text index is built with, so that the triggers of migration 33 apply the one function
+        # of textnorm.py and no write path has to remember it (deterministic, so a trigger may call it)
+        conn.create_function("desk_index_text", 1, index_text, deterministic=True)
         return conn
 
     @property
