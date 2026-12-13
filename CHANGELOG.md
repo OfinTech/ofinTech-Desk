@@ -518,6 +518,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 - **Hooks an edition uses to change the Files page without patching it** (#65). `ui/src/lib/edition.ts`:
   `extendEdition` registers, once at start, the name of a rail entry in a given workspace and a component drawn
   above the folders. This repository registers nothing, so every page renders as before.
+- **Arabic is searched the way it is written** (#105). FTS5's tokenizer knows English and not Arabic orthography, so
+  «الفاتورة» and «فاتورة» were two different words, and a workspace with no embedding model found less in Arabic
+  than the same question found in English. Passages, memories and messages are now indexed with every word folded
+  to one form — the four alefs (أ إ آ ا), alef maqsura and yeh, teh marbuta and heh, tatweel, Arabic-Indic and
+  Persian digits — and with the forms a word may have been written with: the article and the one-letter particles
+  و ف ب ل ك taken off, but only where three letters remain, so بنك، وصل، فرع and كشف keep theirs. The query asks for
+  the same forms, so the two always agree. The text is stored as it was written, so a result shows «الفاتورة» and
+  not the folded form. `desk_engine/textnorm.py`; migration 33 folds and re-indexes what is already stored, and
+  the same function builds all three indexes. The cost is size: on 5,000 Arabic passages (184,000 words) the
+  database goes from 3.8 to 7.0 MiB, the index itself growing by a third. `docs/KNOWLEDGE.md`.
 
 ### Changed
 
@@ -530,12 +540,6 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
-- **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
-  in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
-  The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a
-  unit test (`ui/test/i18n.test.mjs`) fails on one, so CI notices the next time.
-- **The Customers entry of the rail had no icon.** It named an icon, `people`, that was never drawn, so the entry
-  showed an empty space where every other entry has a picture. The icon is drawn now.
 - **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
   was not UTF-8, or that was nested deeper than it can be read (a hundred thousand `[`), was not caught where a
   malformed one is: the request ended in a server error (500) with a traceback in the log, on any route that takes
