@@ -530,6 +530,10 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
+  in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
+  The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a
+  unit test (`ui/test/i18n.test.mjs`) fails on one, so CI notices the next time.
 - **The Customers entry of the rail had no icon.** It named an icon, `people`, that was never drawn, so the entry
   showed an empty space where every other entry has a picture. The icon is drawn now.
 - **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
