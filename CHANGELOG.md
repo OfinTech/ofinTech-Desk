@@ -7,6 +7,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Long tables in the document knowledge base keep their column names.** A Word, Excel or CSV table used to be cut
+  every 1,600 characters, so every passage after the first held figures with no headers, and a row found by search
+  did not say what its figures were. Each passage of a table now starts with the table's header row, keeps the sheet
+  name or the heading above it, and never splits a row. Documents without tables are chunked as before. Tables inside
+  PDFs are still read as text.
+
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
   next one, and nothing said so. The Anomalies page and the assistant's `ledger_anomalies` now list it as "Possibly
