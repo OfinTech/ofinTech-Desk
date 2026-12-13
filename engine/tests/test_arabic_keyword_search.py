@@ -14,7 +14,7 @@ from pathlib import Path
 
 from desk_engine.db import MIGRATIONS, Database
 from desk_engine.knowledge.base import fts_query
-from desk_engine.textnorm import fold, forms, index_text
+from desk_engine.textnorm import fold, forms, index_text, query_forms
 from tests.helpers import Harness
 
 # Invented invoices, invented committee minutes and an invented sentence about a family, written the way the same
@@ -27,6 +27,7 @@ INVOICES = (
 )
 MINUTES = "اجتمعت لجنة المراجعة وناقشت الكشف الشهري، ثم وصل المبلغ إلى الحساب.\n"
 FAMILY = "صلة القرابة ليست شرطاً في عضوية الجمعية.\n"
+GARDEN = "جنة المنزل واسعة وفيها شجر.\n"
 FRENCH = "Le café ferme à midi, et la facture arrive lundi.\n"
 PROSE = ("الفاتورة الضريبية رقم ١٢٣٤ صادرة عن شركة الخليج للنقل. المبلغ الإجمالي ١٨٤٠٠ ريال، "
          "والفاتورة مستحقة خلال ثلاثين يوماً من تاريخ الإصدار. وقد وصلت الفاتورة إلى قسم الحسابات، "
@@ -55,6 +56,12 @@ class Words(unittest.TestCase):
         self.assertEqual(forms("للفاتورة")[0], "للفاتوره")
         self.assertIn("فاتوره", forms("للفاتورة"))    # ل + ال, the alef assimilated
 
+    def test_a_stacked_prefix_is_read_too(self) -> None:
+        # و + ب + ال, and و + ل + ال with the alef assimilated: the maintainer's two examples
+        self.assertIn("فاتوره", forms("وبالفاتورة"))
+        self.assertIn("شركه", forms("وللشركة"))
+        self.assertIn("شركه", forms("والشركة"))
+
     def test_a_particle_is_taken_off_only_when_three_letters_are_left(self) -> None:
         # و ف ب ل ك are also the first letters of ordinary words: with two letters left the word keeps its own
         for word in ("بنك", "وصل", "فرع", "كشف", "صلة", "بيت", "و", "ال"):
@@ -66,8 +73,9 @@ class Words(unittest.TestCase):
         self.assertEqual(forms("لجنة"), ["لجنه", "جنه"])
 
     def test_the_index_holds_about_half_again_as_many_words_on_arabic_prose(self) -> None:
-        # the cost the issue asked to be stated: 1.53x on this paragraph, held here so that a change to the rule
-        # shows up as a number on the build rather than as a surprise on somebody's disk
+        # the cost the issue asked to be stated, and the figure docs/KNOWLEDGE.md and CHANGELOG.md quote: 1.53x on
+        # this paragraph, held here so that a change to the rule shows up as a number on the build rather than as a
+        # surprise on somebody's disk
         words, indexed = len(PROSE.split()), len(index_text(PROSE).split())
         self.assertLess(indexed / words, 2.0)
         self.assertGreater(indexed / words, 1.2)
@@ -83,7 +91,8 @@ class Search(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Harness()
         self.ws = self.h.setup_workspace()
-        self.upload({"invoices.md": INVOICES, "minutes.md": MINUTES, "family.md": FAMILY, "cafe.md": FRENCH})
+        self.upload({"invoices.md": INVOICES, "minutes.md": MINUTES, "family.md": FAMILY, "cafe.md": FRENCH,
+                     "garden.md": GARDEN})
 
     def tearDown(self) -> None:
         self.h.close()
@@ -98,9 +107,12 @@ class Search(unittest.TestCase):
         return [hit["name"] for hit in hits]
 
     def test_a_word_is_found_however_it_was_written(self) -> None:
-        # the bare word, the article, and each of the joined particles, all reach the same passage
-        for query in ("فاتورة", "الفاتورة", "بالفاتورة", "وفاتورة", "الفاتوره", "فاتوره"):
+        # the bare word and the article reach every form the passage holds, the particle included
+        for query in ("فاتورة", "الفاتورة", "الفاتوره", "فاتوره"):
             self.assertIn("invoices.md", self.found(query), query)
+        # and a query written with a particle finds the passage written with it
+        self.assertIn("invoices.md", self.found("بالفاتورة"))
+        self.assertIn("invoices.md", self.found("والفاتورة"))
 
     def test_a_teh_marbuta_and_a_heh_are_one_word(self) -> None:
         self.assertIn("invoices.md", self.found("الفاتورة الضريبية"))
@@ -120,6 +132,16 @@ class Search(unittest.TestCase):
         self.assertIn("minutes.md", self.found("وصل"))
         self.assertNotIn("family.md", self.found("وصل"))
         self.assertIn("family.md", self.found("صلة"))
+
+    def test_a_search_keeps_the_particle_the_word_was_written_with(self) -> None:
+        # the maintainer's case: «لجنة» must not reach a passage that only says «جنة», and the article is still
+        # taken off on the query side, so «اللجنة» reaches «لجنة»
+        self.assertNotIn("garden.md", self.found("لجنة"))
+        self.assertIn("garden.md", self.found("جنة"))
+        self.assertIn("minutes.md", self.found("لجنة"))
+        self.assertIn("minutes.md", self.found("اللجنة"))
+        self.assertEqual(query_forms("لجنة"), ["لجنه"])
+        self.assertEqual(query_forms("اللجنة"), ["اللجنه", "لجنه"])
 
     def test_the_article_is_found_and_the_word_under_it_is_found_too(self) -> None:
         self.assertIn("minutes.md", self.found("لجنة"))
@@ -155,9 +177,9 @@ class Search(unittest.TestCase):
                    json={"text": "هل وصلت الفاتورة الضريبية إلى قسم الحسابات؟"})
         self.h.wait_run(thread["id"])
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?",
-                                                 (fts_query("بالفاتورة"),)), 1)
+                                                 (fts_query("الفاتورة"),)), 1)
         found = self.h.api("POST", f"/api/w/{self.ws}/search",
-                           json={"query": "بالفاتورة", "sources": ["conversations"]})
+                           json={"query": "الفاتورة", "sources": ["conversations"]})
         self.assertEqual([c["id"] for c in found["results"]["conversations"]], [thread["id"]])
         # the passage is shown as it was written: a teh marbuta, not the ه the index holds
         self.assertIn("«الفاتورة»", found["results"]["conversations"][0]["snippet"])
