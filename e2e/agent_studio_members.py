@@ -200,6 +200,7 @@ def main() -> int:
                 a_role_is_taken_away_while_a_run_waits(people, server, out, ws)
                 the_data_is_gone_when_the_time_comes(people, server, out, ws)
                 the_books_hold_an_order(people, server, out, ws)
+                an_administrator_uses_the_stop(people, server, out, ws)
             except Exception:
                 for who, pg in people.pages.items():
                     try:
@@ -515,6 +516,69 @@ def the_books_hold_an_order(people: People, server: Server, out: Path, ws: str) 
     audit = ok(ada, "GET", f"/api/w/{ws}/audit")
     assert "audit-team@example.invalid" not in json.dumps(audit)                    # a refusal keeps none of what was asked
 
+
+
+def an_administrator_uses_the_stop(people: People, server: Server, out: Path, ws: str) -> None:
+    """E3: an admin stops every agent through the page, what waited is ended, nothing starts, and the stop is
+    lifted; with a second person asked for, a version waits for an admin who is not its owner."""
+    ed, ada, vi = people.page("ed"), people.page("ada"), people.page("vi")
+    aid = make(ed, ws, name="Stop notice", responsibilities=["Write to Ada that the accruals are due."],
+               abilities=["message_colleague"])
+    run = run_and_wait(ed, ws, aid, "waiting_approval")
+    # a viewer reads the rules and is offered nothing to change
+    open_studio(vi, server, ws, "agents/rules")
+    vi.wait_for_selector("h1:text-is('Rules for every agent')")
+    vi.wait_for_selector("text=An admin of the workspace can stop every agent.")
+    assert vi.get_by_role("button", name="Stop every agent", exact=True).count() == 0
+    # the admin stops every agent, with a note, from the list page's way in
+    open_studio(ada, server, ws, "agents")
+    ada.get_by_role("button", name="Rules", exact=True).click()
+    ada.wait_for_selector("h1:text-is('Rules for every agent')")
+    ada.get_by_role("button", name="Stop every agent", exact=True).click()
+    ada.fill("input[maxlength='200']", "Month-end freeze until the audit is over.")
+    shot(ada, out / "members-14-admin-stops.png")
+    started = time.perf_counter()
+    ada.get_by_role("button", name="Stop every agent now", exact=True).click()
+    ada.wait_for_selector("text=Lift the stop")
+    TIMINGS["from the admin's stop to the page saying so"] = (time.perf_counter() - started) * 1000
+    assert "Month-end freeze until the audit is over." in ada.locator(".main").inner_text()
+    # what waited is ended with the reason, its approval is closed, and nothing was sent
+    ended = until(lambda: (lambda r: r if r["status"] == "stopped" else None)(ok(ed, "GET", f"/api/w/{ws}/agents/{aid}/runs/{run['id']}")))
+    assert ended["reason"] == "workspace_stopped", ended
+    assert server.sql("SELECT a.status FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE b.run_id = ?",
+                      (run["id"],)) == [("expired",)]
+    # the owner reads, on the agent's own page, that every agent is stopped; running it is refused
+    open_studio(ed, server, ws, f"agents/{aid}")
+    ed.wait_for_selector("text=Every agent of this workspace is stopped.")
+    refused = ask(ed, "POST", f"/api/w/{ws}/agents/{aid}/run")
+    assert (refused["status"], refused["body"]["error"]) == (409, "agents_stopped"), refused
+    shot(ed, out / "members-15-owner-reads-the-stop.png")
+    # lifted: the agent runs again
+    open_studio(ada, server, ws, "agents/rules")
+    ada.get_by_role("button", name="Lift the stop", exact=True).click()
+    ada.wait_for_selector("text=Stop every agent")
+    assert ok(ed, "POST", f"/api/w/{ws}/agents/{aid}/run")["run_id"]
+    # a second person: a new version of the owner's waits until the admin, who is not its owner, has reviewed it
+    open_studio(ada, server, ws, "agents/rules")
+    ada.get_by_role("button", name="Ask for a second person", exact=True).click()
+    ada.wait_for_selector("text=Stop asking for a second person")
+    fresh = ok(ed, "POST", f"/api/w/{ws}/agents", {"config": {"name": "Reviewed first", "description": "", "responsibilities": ["Add up what is owed."],
+                                                               "abilities": ["calc_arithmetic"],
+                                                               "output": {"recipients": "me", "channels": ["in_app"]}}})["id"]
+    held = ask(ed, "POST", f"/api/w/{ws}/agents/{fresh}/activate")
+    assert (held["status"], held["body"]["error"]) == (409, "agent_version_not_reviewed"), held
+    open_studio(ada, server, ws, f"agents/{fresh}")
+    ada.get_by_role("button", name="I have reviewed version 1", exact=True).click()
+    ada.wait_for_selector("text=Reviewed by Ada Admin")
+    shot(ada, out / "members-16-admin-reviewed.png")
+    assert ok(ed, "POST", f"/api/w/{ws}/agents/{fresh}/activate")["state"] == "active"
+    # the owner's page says what the agent may do now, and its history names who did what
+    open_studio(ed, server, ws, f"agents/{fresh}")
+    ed.wait_for_selector("h2:text-is('What it may do now')")
+    ed.wait_for_selector("text=An admin who is not its owner. Its owner can still reject.")
+    ed.wait_for_selector("text=Ada Admin reviewed version 1.")
+    shot(ed, out / "members-17-what-it-may-do-now.png")
+    ok(ada, "PUT", f"/api/w/{ws}/agent-governance", {"second_person": False})
 
 if __name__ == "__main__":
     sys.exit(main())

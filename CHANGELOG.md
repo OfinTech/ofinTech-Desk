@@ -294,6 +294,20 @@ migrations are applied automatically on start-up and are never rewritten once re
     publisher) and hold its words in other languages (`translations`); both are words and names, held to the
     rules in every language of the file. New entries are contributed as files by pull request
     (`docs/agent-studio/11-template-contribution-guide.md`).
+  - *Governance and the stops.* **Rules**, on the Agent Studio page, is what a workspace decides for all of its
+    agents at once. **An admin can stop every agent of the workspace**, with a note for the members
+    (`POST` and `DELETE /api/w/{ws}/agent-stop`): what waits for a person or for its time is ended, a turn of the
+    assistant under way is cut, and nothing starts by hand, as a test, by a team or on a timetable until the stop is
+    lifted. What is in the middle of one step finishes that step and goes no further. The stop is checked again
+    before each decision and before anything is delivered. Lifted, nothing that was ended starts again and the
+    times that came are not made up for. **The server's operator can stop every agent of every workspace** with
+    `DESK_AGENTS_STOPPED=1`; no page lifts it. **A second person** (`PUT /api/w/{ws}/agent-governance`, two admins
+    needed): a version is switched on only after an admin who is not its owner has reviewed it
+    (`POST /api/w/{ws}/agents/{id}/versions/{n}/review`), and what an agent asks approval for is approved by such an
+    admin; its owner can still reject. An agent's page says **what it may do now**
+    (`GET /api/w/{ws}/agents/{id}/permissions`) and, for its owner and admins, its **history** from the audit log
+    (`GET /api/w/{ws}/agents/{id}/history`). The feed tells every member of a stop, of the rule and of a review.
+    Migration 35. `docs/agent-studio/05-permissions-and-governance.md`, "Governance".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

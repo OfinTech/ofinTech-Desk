@@ -818,7 +818,8 @@ class TheReport(unittest.TestCase):
                                                       "from_something_saved", "a_policy_into_rules", "what_it_remembers",
                                                       "how_it_has_done", "from_a_file", "from_the_catalog")),
                                  ("agent_studio_members.py", ("somebody_tries_what_is_not_theirs", "a_role_is_taken_away_while_a_run_waits",
-                                                              "the_data_is_gone_when_the_time_comes", "the_books_hold_an_order"))):
+                                                              "the_data_is_gone_when_the_time_comes", "the_books_hold_an_order",
+                                                              "an_administrator_uses_the_stop"))):
             text = (self.ROOT / "e2e" / script).read_text(encoding="utf-8")
             for journey in journeys:
                 self.assertIn(f"`{journey}`", report)

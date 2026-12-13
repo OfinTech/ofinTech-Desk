@@ -37,7 +37,7 @@ from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Forbidden, NotFound
 from ..web import role_at_least
 from ..workflows.engine import audience
-from . import abilities, figures, schedule
+from . import abilities, figures, governance, schedule
 from .compile import DELIVER, WORK
 from .config import RESULT_KINDS
 from .scope import REAL
@@ -330,6 +330,17 @@ def before_decision(engine: Engine, appr: dict[str, Any], user_id: str, role: st
                         code=NOT_YOURS)
     if not approve:
         return                      # saying no is always possible
+    if governance.owner_may_not_approve(engine, ws_id, _agent(engine, ws_id, run["agent_id"]), user_id):
+        # where the workspace asks for a second person, what an agent asks for is not approved by its own owner
+        engine.audit(ws_id, user_id, "approval.denied", appr["tool"], {"reason": "needs_another_person", "role": role},
+                     resource_type="approval", decision="denied", approval_id=appr["id"], result="refused")
+        raise Forbidden("This workspace asks for a second person: what an agent asks for is approved by an admin who is "
+                        "not the agent's owner.", code=governance.NEEDS_ANOTHER)
+    stop = governance.stopped(engine, ws_id)
+    if stop:
+        # nothing is approved into a stop: the approval is closed with its run, which the stop has ended or will
+        void(engine, appr, stop, by=user_id)
+        raise Conflict(schedule.WORDS[stop], code=governance.STOPPED)
     why = broken(engine, appr, binding(engine, appr["id"]))
     if why:
         void(engine, appr, why, by=user_id)
@@ -350,7 +361,14 @@ def before_claim(engine: Engine, appr: dict[str, Any]) -> str | None:
         return "changed"
     decider = engine.db.one("SELECT m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND "
                             "m.user_id = ? AND u.disabled = 0", (ws_id, appr.get("decided_by")))
-    if decider is None or not oversees(_agent(engine, ws_id, run["agent_id"]), appr.get("decided_by"), decider["role"]):
+    agent = _agent(engine, ws_id, run["agent_id"])
+    # asked again at the moment something would leave: a stop made after the approval was given holds, and so does
+    # the workspace's rule that the person who approved is not the agent's own owner
+    if governance.stopped(engine, ws_id) or governance.owner_may_not_approve(engine, ws_id, agent, appr.get("decided_by")):
+        engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status IN ('pending', 'approved')",
+                          (appr["id"],))
+        return "permission"
+    if decider is None or not oversees(agent, appr.get("decided_by"), decider["role"]):
         engine.db.execute("UPDATE approvals SET status = 'expired' WHERE id = ? AND status IN ('pending', 'approved')",
                           (appr["id"],))
         return "permission"

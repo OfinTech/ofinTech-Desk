@@ -12,9 +12,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from ..studio import abilities, catalog, policy, saved, sources, templates, working
+from ..studio import abilities, catalog, governance, policy, saved, sources, templates, working
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
@@ -61,6 +61,28 @@ class PolicyIn(_Strict):
     document: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     lang: str | None = Field(default=None, max_length=8)
     against: list[Annotated[str, Field(max_length=policy.AGAINST_CHARS)]] = Field(default_factory=list, max_length=policy.AGAINST)
+
+
+class StopIn(_Strict):
+    """Why every agent of the workspace is stopped, in the admin's own words, for the people who meet the stop."""
+    note: str = Field(default="", max_length=governance.NOTE_CHARS * 4)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _as_any_words(cls, value: Any) -> Any:
+        return words(value)
+
+    @field_validator("note")
+    @classmethod
+    def _short(cls, value: str) -> str:
+        if len(value) > governance.NOTE_CHARS:
+            raise ValueError(f"keep it to {governance.NOTE_CHARS} characters")
+        return value
+
+
+class GovernanceIn(_Strict):
+    """Whether the workspace asks for a second person. A yes or a no, and nothing that only reads like one."""
+    second_person: StrictBool
 
 
 class DuplicateIn(_Strict):
@@ -255,6 +277,34 @@ async def forget_working_copy(ctx: Ctx) -> None:
     working.forget(ctx.engine, ctx.ws_id, ctx.user_id, ctx.request.path_params["slot"])
 
 
+# -- what a workspace decides for all of its agents ----------------------------------------------------------
+@router.get("/api/w/{ws}/agent-governance", role="viewer")
+async def read_governance(ctx: Ctx) -> dict[str, Any]:
+    """Whether the workspace's agents are stopped, by whom and why; whether the server's operator has stopped every
+    agent; and whether the workspace asks for a second person. Every member reads it."""
+    return await ctx.engine.read(governance.view, ctx.engine, ctx.ws_id, ctx.role)
+
+
+@router.put("/api/w/{ws}/agent-governance", role="admin", body=GovernanceIn)
+async def decide_governance(ctx: Ctx) -> dict[str, Any]:
+    """An admin decides whether a second person is needed: a version is then switched on only after an admin who is
+    not its agent's owner has reviewed it, and an agent's owner does not approve what their own agent asks for."""
+    return governance.decide(ctx.engine, ctx.ws_id, ctx.user_id, ctx.role, ctx.body.second_person)
+
+
+@router.post("/api/w/{ws}/agent-stop", role="admin", body=StopIn)
+async def stop_everything(ctx: Ctx) -> dict[str, Any]:
+    """An admin stops every agent of the workspace. Nothing starts, what was waiting is ended, what is in the
+    middle of a step goes no further than that step, and nothing that was approved before is carried out."""
+    return governance.stop(ctx.engine, ctx.ws_id, ctx.user_id, ctx.role, ctx.body.note)
+
+
+@router.delete("/api/w/{ws}/agent-stop", role="admin")
+async def lift_stop(ctx: Ctx) -> dict[str, Any]:
+    """An admin lifts the workspace's stop. Each agent is as it was; nothing that was ended starts again."""
+    return governance.lift(ctx.engine, ctx.ws_id, ctx.user_id, ctx.role)
+
+
 # -- abilities ------------------------------------------------------------------------------------------------
 @router.get("/api/w/{ws}/agent-abilities", role="viewer")
 async def list_abilities(ctx: Ctx) -> list[dict[str, Any]]:
@@ -334,6 +384,22 @@ async def performance(ctx: Ctx) -> dict[str, Any]:
     return await ctx.engine.read(ctx.engine.studio.performance, ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, days)
 
 
+@router.get("/api/w/{ws}/agents/{aid}/permissions", role="viewer")
+async def permissions(ctx: Ctx) -> dict[str, Any]:
+    """What this agent may do as things stand now: who it works as, each ability with whether it can be used at
+    this moment, what it is told, who hears, who decides what it asks for, its limits and what stops it. Worked
+    out when asked; nothing of it is kept."""
+    return await ctx.engine.read(ctx.engine.studio.permissions, ctx.workspace, _aid(ctx), ctx.user_id, ctx.role, _lang(ctx))
+
+
+@router.get("/api/w/{ws}/agents/{aid}/history", role="viewer")
+async def history(ctx: Ctx) -> dict[str, Any]:
+    """What the audit log holds about this agent, newest first, for its owner and the workspace's admins."""
+    limit = _whole(ctx, "limit")
+    return await ctx.engine.read(lambda: ctx.engine.studio.history(
+        ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, before=_before(ctx), **({"limit": limit} if limit is not None else {})))
+
+
 @router.get("/api/w/{ws}/agents/{aid}/versions", role="viewer")
 async def versions(ctx: Ctx) -> dict[str, Any]:
     limit = _whole(ctx, "limit")
@@ -350,6 +416,14 @@ async def version(ctx: Ctx) -> dict[str, Any]:
 async def restore(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.restore(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx),
                                      ctx.request.path_params["version"])
+
+
+@router.post("/api/w/{ws}/agents/{aid}/versions/{version}/review", role="admin")
+async def review_version(ctx: Ctx) -> dict[str, Any]:
+    """An admin who is not the agent's owner says they have read this version. Where the workspace asks for a
+    second person, a version is switched on only after this."""
+    return ctx.engine.studio.review_version(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx),
+                                            ctx.request.path_params["version"])
 
 
 @router.post("/api/w/{ws}/agents/{aid}/duplicate", role="editor", body=DuplicateIn)

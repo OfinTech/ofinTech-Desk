@@ -744,7 +744,13 @@ comments on its approval, with the approval and the run and none of the words; s
 when a person has a policy document read for rules, with the document's id, who read it and the counts, and none
 of the policy's words; since E1 `agent.export` when an agent is taken out as a file, with the version and the file's
 fingerprint (the SHA-256 of what it says), and `agent.file_read` when a file is read as a draft, with its fingerprint
-and the codes of the questions the draft asks, and in neither any of the file's words. The decisions themselves are the
+and the codes of the questions the draft asks, and in neither any of the file's words; since E3
+`agent.stop.workspace` when an admin stops every agent (with how many runs it ended, how many tries it did not make
+and how many it left to their next step), `agent.stop.lifted` when one lifts it, `agent.stop.server` when the
+operator's stop ended something of the workspace (written by nobody), `agent.governance.second_person` when the
+rule is switched on or off, and `agent.version.review` with the version reviewed; and an `approval.denied` with the
+reason `needs_another_person` when an agent's owner tries to approve what their agent asked for under the rule. No
+entry holds the note left with a stop. The decisions themselves are the
 approvals' own entries (`approval.requested`, `.approved`, `.rejected`, `.expired`, `.denied`); an approval that
 was closed because it no longer stood is an `approval.expired` with the reason. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a
@@ -757,6 +763,7 @@ role or ownership is an `access.denied` entry, written by the router as for ever
 - No screen. Messages are in English; each carries a code for the interface to translate from. The names and the
   messages of the steps a version compiles to are English too.
 - No scope of data narrower than the abilities, and no limits on an agent that runs alone, as said above.
+- A stop and the second-person rule are the workspace's, for all of its agents at once (`05-permissions-and-governance.md`, "Governance"). There is no stop for one agent but pausing it.
 - A team's plan is a list of steps of seven kinds. A step the Desk does by itself calls one ability with no
   arguments, or one of seven data sources with the arguments written beside it: a plan cannot pass an argument, write
   a query or name a month, so every source reads the latest month of the ledger. A team is not a step of a team.

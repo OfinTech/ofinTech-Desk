@@ -716,6 +716,27 @@ an admin included. It is not a version, nothing runs from it, and it is thrown a
 choose **Go back to what is saved**. If a newer version was saved in the meantime, the form says which version
 you had started from. A text that looks like a password or a key is not kept, and the form says why.
 
+## Stopping every agent, and a second person
+
+**Rules** on the Agent Studio page opens what the workspace decides for all of its agents. Every member can read
+it; an admin can change it.
+
+- **Stop every agent.** An admin can stop every agent of the workspace at once, for example during an audit or
+  while something is checked. A note can be left for the members. What waits for a person or for its time is ended,
+  what the assistant is doing is cut, and nothing starts until the stop is lifted. The agents themselves stay as
+  they are. When the stop is lifted, each agent runs again from its next time; nothing that was ended starts again.
+  The owner of an agent whose runs were ended is told.
+- **The server's stop.** The person who runs the server can stop every agent of every workspace. The page says
+  so, and it is lifted on the server, not on the page.
+- **A second person.** An admin can decide that the workspace asks for one. Then a version of an agent is switched
+  on only after an admin who is not its owner has reviewed it (**I have reviewed version 1** on the agent's page),
+  and what an agent asks approval for is approved by an admin who is not its owner. Its owner can still reject. It
+  needs two admins in the workspace.
+
+An agent's page also says **What it may do now**: whose role it works with, each of its abilities and whether it
+can be used at this moment, who hears it and who decides what it asks. Its owner and admins see its **History**:
+who created, changed, switched on, paused or reviewed it, and when.
+
 ## Changing an agent that is switched on
 
 Saving a change never switches anything on by itself. While a newer version is saved and not switched on, the page
