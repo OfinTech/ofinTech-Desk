@@ -530,6 +530,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **The Customers entry of the rail had no icon.** It named an icon, `people`, that was never drawn, so the entry
+  showed an empty space where every other entry has a picture. The icon is drawn now.
 - **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
   was not UTF-8, or that was nested deeper than it can be read (a hundred thousand `[`), was not caught where a
   malformed one is: the request ended in a server error (500) with a traceback in the log, on any route that takes
