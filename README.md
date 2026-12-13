@@ -238,6 +238,58 @@ real data, and is the most useful thing this project can receive. [CONTRIBUTING.
 it and what a pull request is checked against; an issue or a pull request written in Arabic is as welcome as one in
 English.
 
+## Agent Studio
+
+Agent Studio, beside Workflows in the rail, gives the assistant a job of its own: what it is responsible for, what it
+may read and do, when it runs and who hears the result. Nothing runs until its owner switches it on, and what would
+create, change or send waits for a person.
+
+![The list of agents](docs/agent-studio/images/list-en.png)
+
+**Quick start.** Open *Agent Studio*, choose *New agent* (or *Catalog*, or write one sentence), go through the five
+steps, choose *Test* to try it on the sample company, and switch it on. The user guide is
+[in English](docs/agent-studio/12-user-guide.md) and [in Arabic](docs/agent-studio/13-user-guide.ar.md).
+
+**An agent from the API.** With a member's token (`Authorization: Bearer …`) and a workspace's id:
+
+```bash
+curl -s -X POST "http://localhost:8700/api/w/$WS/agents" -H "authorization: Bearer $TOKEN" \
+  -H "content-type: application/json" -d '{"config": {"name": "Overdue invoices",
+  "responsibilities": ["Add up what customers owe that is more than 30 days overdue."],
+  "abilities": ["ageing_report", "calc_arithmetic"], "schedule": {"type": "schedule", "cron": "0 8 * * 1"}}}'
+```
+
+It is saved as version 1 and switched on by its owner (`POST …/agents/{id}/activate`). Every route is in the
+[API reference](docs/agent-studio/09-api-reference.md).
+
+**How it is built.** An agent is a record that compiles to a workflow the Desk already runs; the Studio decides what
+it may do before and during each run ([architecture](docs/agent-studio/03-system-architecture.md)).
+
+**The security model.** Every limit is checked in the backend, by tests that fail without it: an agent cannot reach
+another workspace, change its own permissions, post, pay, get round an approval or pass off a figure a model made
+up; a test changes nothing; an admin can stop every agent of a workspace and the operator every agent of a server
+([threat model](docs/agent-studio/04-security-threat-model.md),
+[permissions and governance](docs/agent-studio/05-permissions-and-governance.md),
+[security test report](docs/agent-studio/15-security-test-report.md)). It is a review by the authors, not an audit.
+
+**Self-hosting, upgrading and rolling back.** The Studio is part of the Desk and of the Team Server image; there is
+nothing more to install. Its tables come with migrations 27 to 32, 35 and 36, applied on start-up. Take a backup before
+upgrading; to roll back, restore it with the earlier version
+([deployment](docs/agent-studio/14-deployment.md)). `DESK_AGENTS_STOPPED=1` stops every agent of the server.
+
+**Templates and contributing.** The catalog's entries are files of data in
+`engine/desk_engine/studio/catalog/`; the format, with a schema, a checker and examples, is
+[sdk/agent-studio](sdk/agent-studio), and how to send one is the
+[template contribution guide](docs/agent-studio/11-template-contribution-guide.md).
+
+**Troubleshooting.** *Finish the agent before you switch it on* names what is missing: often an ability with nothing
+to work with yet, which a connection or a dataset gives it. A run that says an admin, or the operator of the server,
+stopped every agent is held by a stop; the *Rules* page says which, and an admin lifts the workspace's there. A run that waits is waiting for a person: its card says who may decide.
+
+**Known limits.** Every model in its tests is a script; nobody outside the project has used it yet; its Arabic,
+Spanish and French have not been read by native speakers; most of its bounds are constants, not settings; no load
+test was run. [Release readiness](docs/agent-studio/19-release-readiness.md) says what is open.
+
 ## Licence
 
 Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components and their licences are

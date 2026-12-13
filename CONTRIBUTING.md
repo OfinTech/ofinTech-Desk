@@ -45,6 +45,15 @@ The same goes for a statement the desk reads **wrongly**: that is the valuable c
 [*A bank statement is not read correctly*](../../issues/new?template=statement-not-read.yml) asks for exactly
 what is needed to fix it.
 
+## Contribute an agent template (no code needed)
+
+An agent of the Agent Studio can be started from the catalog, and an entry of the catalog is a file of data: its
+words in four languages, the abilities it names and its timetable, nothing that runs. How to write one, what is
+checked and how it is reviewed is in
+[docs/agent-studio/11-template-contribution-guide.md](docs/agent-studio/11-template-contribution-guide.md). The
+format, with its schema, a checker, examples and fixtures, is the package in [sdk/agent-studio](sdk/agent-studio)
+([docs/agent-studio/10-developer-sdk.md](docs/agent-studio/10-developer-sdk.md)).
+
 ## Development setup
 
 ```bash

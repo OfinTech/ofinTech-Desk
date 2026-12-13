@@ -28,9 +28,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from ..db import loads
-from ..errors import Forbidden, Invalid, NotFound
+from ..errors import AppError, Forbidden, Invalid, NotFound
 from ..studio import portable
 from ..web import parse_body
+from .model import DEFAULT_LIMITS
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -175,9 +176,27 @@ async def start_test(request: Request, engine: Engine) -> Response:
     if raw.strip() not in (b"", b"{}"):
         # a test from outside is on the sample company and nothing else, so there is nothing to choose
         raise Invalid("A test from an integration is on the sample company, and takes no body.", code="studio_test_body")
+    _within_limits(request, engine, caller)
     started = await engine.studio.test_for_integration(caller.workspace, caller.user_id, aid)
     _audit(engine, caller, "test", aid, {"run_id": started["run_id"], "data": "sample"})
     return _ok(started, status=202)
+
+
+def _within_limits(request: Request, engine: Engine, caller: Caller) -> None:
+    """A test asks a model, so it counts against the integration's limits as a run of an embedded agent does: the
+    runs a minute, and the runs a day (a test from outside is one of them)."""
+    limits = {**DEFAULT_LIMITS, **loads(caller.integration["limits"], {})}
+    iid = caller.integration["id"]
+    if engine.embedded.auth.limiter.limited(f"runs:int:{iid}", int(limits["runs_per_minute"])):
+        raise AppError("Too many runs for this integration; slow down.", code="rate_limited", status=429)
+    since = engine.embedded.metering.day_start()
+    used = engine.embedded.metering.today(iid)["runs"] + int(engine.db.scalar(
+        "SELECT COUNT(*) FROM workflow_runs WHERE workspace_id = ? AND started_by = ? AND started_at >= ?",
+        (caller.workspace["id"], caller.user_id, since)) or 0)
+    if used >= int(limits["runs_per_day"]):
+        engine.embedded.auth.denied(request, "entitlement_exceeded", integration=caller.integration,
+                                    extra={"limit": limits["runs_per_day"], "used": used})
+        raise Forbidden("The integration reached its daily run limit.", code="entitlement_exceeded")
 
 
 async def get_test(request: Request, engine: Engine) -> Response:

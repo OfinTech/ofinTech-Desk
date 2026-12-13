@@ -214,6 +214,18 @@ class ATestFromOutside(Case):
         self.ended(self.named, started["run_id"])
 
 
+    def test_a_test_from_outside_counts_against_the_integrations_limits(self) -> None:
+        iid = self.org.integration["id"]
+        self.org.admin_api("PATCH", f"/api/w/{self.org.ws}/embedded/integrations/{iid}", json={"limits": {"runs_per_day": 1}})
+        self.ended(self.named, self.call("POST", f"/agents/{self.named}/tests", 202)["run_id"])
+        self.assertEqual(self.call("POST", f"/agents/{self.named}/tests", 403)["error"], "entitlement_exceeded")
+        self.org.admin_api("PATCH", f"/api/w/{self.org.ws}/embedded/integrations/{iid}",
+                           json={"limits": {"runs_per_day": 100, "runs_per_minute": 0}})
+        self.assertEqual(self.call("POST", f"/agents/{self.named}/tests", 429)["error"], "rate_limited")
+        reasons = [loads(a["detail"], {}).get("reason") for a in audit_actions(self.h, "embedded.denied")]
+        self.assertIn("entitlement_exceeded", reasons)
+
+
 class AFile(Case):
     def test_a_file_is_checked_and_drafted_and_nothing_is_saved(self) -> None:
         example = json.loads((SDK / "examples" / "sum-of-a-list.agent.json").read_text(encoding="utf-8"))

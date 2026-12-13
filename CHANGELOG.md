@@ -322,7 +322,13 @@ migrations are applied automatically on start-up and are never rewritten once re
     stops it; never on the workspace's own data, and never another's test. It does not run an agent: there is no
     capability for that, and the request is refused every time and written to the audit log. Routes under
     `/api/embedded/v1/studio`; a page's session token is not accepted there, and the key is not accepted on the
-    Desk's own routes. Migration 36. `docs/embedded/STUDIO-API.md`.
+    Desk's own routes. A test from outside counts against the integration's runs a minute and a day. Migration 36.
+    `docs/embedded/STUDIO-API.md`.
+  - *The final review.* The work was read again as ten readers, by its authors; one medium finding (a test from
+    outside counted against no limit) was fixed with a test, one low (the contributors' guide said nothing of
+    templates) was fixed, and two informational ones are written as open. New documents: product requirements,
+    system architecture, a performance report, a report of what was checked of the experience, and release
+    readiness (`docs/agent-studio/02`, `03`, `16`, `17`, `19`); the README has a section on the Studio.
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

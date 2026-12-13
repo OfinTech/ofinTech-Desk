@@ -434,6 +434,34 @@ in `test_agent_studio_governance.py`.
 age, and approval thresholds by amount do not exist, and nothing here tests them. The operator's stop was tested
 by setting it on a running engine, as it is read when the engine starts.
 
+## What the developer SDK and the gateway added (E4, E5)
+
+E4 adds no route and nothing the Desk runs: the SDK is a package of data, and the engine's suite holds its schema,
+constants, examples and fixtures to what the Desk reads (`test_agent_studio_sdk.py`). E5 puts the Studio on the
+embedded gateway for a partner's server: it reads the agents an admin named for its integration, as a viewer, and
+tests them on the sample company where it holds `studio_test`. It never runs one: no capability to run exists or
+can be granted, and the request is refused and written down (`test_embedded_studio.py`;
+`docs/embedded/STUDIO-API.md`). This carries the last of the 28 lines.
+
+## What the final review found, and what was changed (E6)
+
+The finished work was read again as ten readers: an accountant with no technical experience, a CFO, a firm with many
+clients, a malicious member, an unauthorised API consumer, a compromised model, a malicious template publisher, an
+enterprise security reviewer, an open-source contributor and a reliability engineer. It is a review by the
+authors, not an independent audit.
+
+| # | Severity | Reader | Found | Changed | Test |
+|---|---|---|---|---|---|
+| 1 | Medium | An unauthorised API consumer; a reliability engineer | **A test started from outside counted against no limit of the integration.** One test of an agent at a time and four on the Desk held, but an integration with many named agents could start tests one after another all day, each asking a model at the workspace's cost | A test from outside counts against the integration's runs a minute and runs a day, as a run of an embedded agent does, and a refusal is written down | `embedded_studio`: `test_a_test_from_outside_counts_against_the_integrations_limits` |
+| 2 | Low | An open-source contributor | The guide for contributors did not say how to contribute an agent template, or where the file format is | A section that points to the template guide and the SDK | none: a document |
+| 3 | Informational | A reliability engineer | Most of the Studio's bounds (tests at once, tests kept, steps of a team at once, a run's time, tries) are constants, where the plan asks for settings | Not changed; written as open in `16-performance-report.md` and `19-release-readiness.md` | none |
+| 4 | Informational | An enterprise security reviewer | An integration that only calls the Studio's routes, with its key, must still name an allowed origin, which those routes do not use | Not changed: the gateway asks it of every integration; said in `docs/embedded/STUDIO-API.md` | none |
+
+Nothing critical or high was found. The other readers' questions were answered by what the earlier passes had
+already put under test: what a malicious member can reach (`isolation`, `governance`), what a compromised model can
+do (`security`, `isolation`), what a template can carry (`portable`, `catalog`), and what an accountant and a CFO
+are shown (`17-ux-validation-report.md`).
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
