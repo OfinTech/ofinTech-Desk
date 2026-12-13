@@ -43,6 +43,9 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
   provider with an OpenAI-compatible `/embeddings` endpoint works: OpenAI (`text-embedding-3-small`), Gemini
   (`gemini-embedding-001`), Mistral, Together, Azure OpenAI, or Ollama locally (`nomic-embed-text`, so nothing
   leaves the computer). Changing the model re-embeds every document in the background.
+- **Tables.** A table in a Word, Excel or CSV file is split between whole rows. Every passage that holds rows
+  starts with the table's header row and carries the sheet name or the heading above the table, so a row found on
+  its own still names its columns. Prose without a table is split as before. Tables inside PDFs are read as text.
 - **Collections** group documents, for example Contracts, Policies or Board. The assistant can search one collection,
   and the system prompt lists the collections.
 - **A collection can follow a Google Drive folder** (Documents → collection → *Follow a Drive folder*, paste the

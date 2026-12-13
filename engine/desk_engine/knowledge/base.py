@@ -50,7 +50,10 @@ def chunk_sections(sections: list[Section]) -> list[tuple[int | None, str | None
     """Paragraph-aware chunks of about CHUNK_CHARS with a small overlap; pages and headings kept."""
     out: list[tuple[int | None, str | None, str]] = []
     for sec in sections:
-        paras = [p.strip() for p in re.split(r"\n\s*\n|\n(?=[-•*]\s)", sec.text) if p.strip()]
+        if sec.table:
+            out.extend(_table_chunks(sec))
+            continue
+        paras =[p.strip() for p in re.split(r"\n\s*\n|\n(?=[-•*]\s)", sec.text) if p.strip()]
         buf = ""
         for p in paras:
             while len(p) > CHUNK_CHARS:  # very long paragraph: hard split on sentence or space
@@ -71,6 +74,27 @@ def chunk_sections(sections: list[Section]) -> list[tuple[int | None, str | None
                 buf = f"{buf}\n\n{p}" if buf else p
         if buf.strip():
             out.append((sec.page, sec.heading, buf.strip()))
+    return out
+
+
+def _table_chunks(sec: Section) -> list[tuple[int | None, str | None, str]]:
+    """Whole rows, packed up to CHUNK_CHARS, each chunk opening with the table's header so that a row found
+    on its own still names its columns. A row is never split; one longer than the limit gets a chunk to itself."""
+    lines = [line for line in sec.text.split("\n") if line.strip()]
+    head, rows = lines[: sec.header_lines], lines[sec.header_lines:]
+    if not rows:
+        return [(sec.page, sec.heading, "\n".join(head))] if head else []
+    head_size = sum(len(line) + 1 for line in head)
+    out: list[tuple[int | None, str | None, str]] = []
+    body: list[str] = []
+    size = head_size
+    for row in rows:
+        if body and size + len(row) + 1 > CHUNK_CHARS:
+            out.append((sec.page, sec.heading, "\n".join(head + body)))
+            body, size = [], head_size
+        body.append(row)
+        size += len(row) + 1
+    out.append((sec.page, sec.heading, "\n".join(head + body)))
     return out
 
 

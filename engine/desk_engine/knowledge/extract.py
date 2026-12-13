@@ -9,7 +9,7 @@ import email.policy
 import io
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..errors import Invalid
 from ..files.limits import check_office_zip
@@ -44,6 +44,9 @@ class Section:
     text: str
     page: int | None = None
     heading: str | None = None
+    # A table is one row per line; its first header_lines lines are the column names, repeated in every chunk.
+    table: bool = False
+    header_lines: int = 0
 
 
 def extension(filename: str) -> str:
@@ -112,7 +115,7 @@ def extract(data: bytes, filename: str) -> list[Section]:
             raise Invalid("The JSON file is not valid.", code="unreadable_document") from exc
     else:
         sections = _markdown(_decode(data))
-    out = [Section(_clean(s.text), s.page, s.heading) for s in sections]
+    out = [replace(s, text=_clean(s.text)) for s in sections]
     out = [s for s in out if s.text or s.heading == "Image"]
     total = sum(len(s.text) for s in out)
     if total > MAX_CHARS:
@@ -204,14 +207,19 @@ def _docx(data: bytes) -> list[Section]:
             else:
                 buf.append(text)
         elif tag == "tbl":
-            table = Table(child, doc)
-            for row in table.rows:
+            # A table is its own section, so its rows are never cut into the prose around them.
+            flush()
+            rows = []
+            for row in Table(child, doc).rows:
                 cells = []
                 for cell in row.cells:
                     t = cell.text.strip().replace("\n", " ")
                     if not cells or cells[-1] != t:  # merged cells repeat their text
                         cells.append(t)
-                buf.append(" | ".join(cells))
+                if any(cells):
+                    rows.append(" | ".join(cells))
+            if rows:
+                sections.append(Section("\n".join(rows), heading=heading, table=True, header_lines=1))
     flush()
     return sections
 
@@ -230,13 +238,14 @@ def _xlsx(data: bytes) -> list[Section]:
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             if i >= 20000:
                 break
-            cells = ["" if v is None else str(v) for v in row]
+            # a line break inside a cell would split the row across two lines, so it becomes a space
+            cells = ["" if v is None else str(v).replace("\n", " ") for v in row]
             while cells and cells[-1] == "":
                 cells.pop()
             if any(cells):
                 lines.append(" | ".join(cells))
         if lines:
-            sections.append(Section("\n".join(lines), heading=f"Sheet: {ws.title}"))
+            sections.append(Section("\n".join(lines), heading=f"Sheet: {ws.title}", table=True, header_lines=1))
     wb.close()
     return sections
 
@@ -248,9 +257,9 @@ def _csv(data: bytes) -> list[Section]:
     except csv.Error:
         dialect = csv.excel
     # doublequote: a quote written twice inside a field is one quote, whatever the sample held (data/importer.py)
-    lines = [" | ".join(r) for i, r in enumerate(csv.reader(io.StringIO(text), dialect, doublequote=True))
-             if i < 50000 and any(r)]
-    return [Section("\n".join(lines))]
+    lines = [" | ".join(cell.replace("\n", " ") for cell in r)
+             for i, r in enumerate(csv.reader(io.StringIO(text), dialect, doublequote=True)) if i < 50000 and any(r)]
+    return [Section("\n".join(lines), table=True, header_lines=1)]
 
 
 def _eml(data: bytes) -> list[Section]:

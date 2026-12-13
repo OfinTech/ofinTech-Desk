@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import io
 import json
@@ -7,7 +8,7 @@ import unittest
 import httpx2 as httpx
 import numpy as np
 
-from desk_engine.knowledge.base import chunk_sections, fts_query
+from desk_engine.knowledge.base import CHUNK_CHARS, chunk_sections, fts_query
 from desk_engine.knowledge.extract import Section, extract
 from tests.helpers import FakeLLM, Harness
 
@@ -68,6 +69,25 @@ def fake_embedding(text: str) -> list[float]:
     return vec.tolist()
 
 
+def aged_receivables(rows: int = 200) -> list[list[str]]:
+    """An invented aged-receivables table: a header row, then one invented customer per row."""
+    header = ["Customer", "Current", "31-60 days", "61-90 days", "Over 90 days", "Total"]
+    body = []
+    for i in range(1, rows + 1):
+        amounts = [((i * (k + 3) * 7919) % 90000) / 100 for k in range(4)]
+        name = f"Customer {i:03d} Trading Co"
+        if i == 5:  # a cell with a line break must not split its row
+            name += "\nBranch North"
+        body.append([name, *(f"{a:.2f}" for a in amounts), f"{sum(amounts):.2f}"])
+    return [header, *body]
+
+
+def as_csv(rows: list[list[str]]) -> bytes:
+    out = io.StringIO()
+    csv.writer(out).writerows(rows)
+    return out.getvalue().encode("utf-8")
+
+
 POLICY = make_docx([
     ("h", "Travel and expenses"),
     ("p", "Hotels may cost at most 180 per night in the base currency. Economy class is required for flights under six hours."),
@@ -113,6 +133,29 @@ class Units(unittest.TestCase):
         self.assertEqual(fts_query("What are the payment terms?"), '"payment" OR "terms"')
         self.assertIsNone(fts_query("the of and"))
         self.assertEqual(fts_query('x" OR 1=1; DROP'), '"1" OR "drop"')
+
+    def test_long_table_chunks_repeat_the_header_and_keep_every_row_whole(self) -> None:
+        rows = aged_receivables()
+        chunks = chunk_sections(extract(as_csv(rows), "aged-receivables.csv"))
+        header = " | ".join(rows[0])
+        self.assertGreater(len(chunks), 5)
+        self.assertTrue(all(text.split("\n")[0] == header for _, _, text in chunks))
+        self.assertTrue(all(len(text) <= CHUNK_CHARS for _, _, text in chunks))
+        body = [line for _, _, text in chunks for line in text.split("\n")[1:]]
+        # every row exactly once, in order; the line break inside customer 5 is a space
+        self.assertEqual(body, [" | ".join(r).replace("\n", " ") for r in rows[1:]])
+
+    def test_word_table_is_chunked_on_its_own_under_its_heading(self) -> None:
+        rows = aged_receivables()
+        doc = make_docx([("h", "Receivables"), ("p", "Figures are as at 30 June.")], table=rows)
+        chunks = chunk_sections(extract(doc, "aged-receivables.docx"))
+        self.assertEqual(chunks[0], (None, "Receivables", "Figures are as at 30 June."))
+        table = chunks[1:]
+        self.assertTrue(len(table) > 5)
+        self.assertTrue(all(heading == "Receivables" for _, heading, _ in table))
+        self.assertTrue(all(text.split("\n")[0] == " | ".join(rows[0]) for _, _, text in table))
+        body = [line for _, _, text in table for line in text.split("\n")[1:]]
+        self.assertEqual(body, [" | ".join(r).replace("\n", " ") for r in rows[1:]])
 
 
 class KnowledgeApi(unittest.TestCase):
@@ -197,6 +240,14 @@ class KnowledgeApi(unittest.TestCase):
         hits = h.api("POST", f"/api/w/{ws}/documents/search", json={"query": "rental"})
         self.assertEqual(hits[0]["name"], "note.md")
         self.assertEqual(hits[0]["match"], "semantic")
+
+    def test_a_customer_in_the_middle_of_a_long_table_comes_back_with_the_column_names(self) -> None:
+        rows = aged_receivables()
+        self.upload({"aged-receivables.csv": as_csv(rows)})
+        hits = self.h.api("POST", f"/api/w/{self.ws}/documents/search", json={"query": "Customer 117 Trading Co"})
+        self.assertEqual(hits[0]["name"], "aged-receivables.csv")
+        self.assertEqual(hits[0]["text"].split("\n")[0], " | ".join(rows[0]))
+        self.assertIn(" | ".join(rows[117]), hits[0]["text"].split("\n"))
 
     def test_agent_answers_with_citations(self) -> None:
         h, ws = self.h, self.ws
