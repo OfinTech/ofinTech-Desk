@@ -1,0 +1,93 @@
+"""One way of writing a word, so that a keyword search finds it however the text was typed.
+
+Arabic writes the same word in more than one way: the forms of alef (أ إ آ ا), alef maqsura and yeh (ى ي), teh
+marbuta and heh (ة ه), a tatweel that may or may not be drawn, and digits written Arabic-Indic (٠١٢٣) or ASCII. A
+word may also carry the article (ال) or one of the one-letter particles joined to its front (و ف ب ل ك). FTS5's
+``unicode61`` tokenizer knows none of that, so to it each of those is a different word, and in Arabic the keyword half
+of the search then finds a passage only when it was typed exactly as it was asked for (issue #105).
+
+``fold`` writes a text in one form. ``index_text`` is what the full-text index holds: every word folded, followed by
+the forms it may have been written with, so a passage written «بالفاتورة» is found by a search for «فاتورة». The query
+asks for the same forms (``forms``), so the two always agree, and ``fold`` is used on both sides.
+
+A particle is taken off only when at least three letters are left, because و ف ب ل ك are also the first letters of
+ordinary words (بنك، وصل، فرع، كشف): «بنك» keeps its ب, and a search for «وصل» cannot reach a passage that says «صلة».
+A word is never replaced by its shortened form: both go into the index, so «لجنة» is still found as it was written.
+
+The cost is index size: on Arabic prose the index holds about a third more words than the text does, and
+tests/test_arabic_keyword_search.py holds that figure on every build.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+PARTICLES = "وفبلك"     # the one-letter particles that join the front of a word: و، ف، ب، ل، ك
+ARTICLE = "ال"
+LEAST_LEFT = 3          # letters that must remain before a particle or the article is taken off
+
+# What survives NFKD and the removal of every combining mark. The hamza of أ إ آ and the wasla of ٱ are combining
+# marks, so all four forms of alef are already one; these three are not, and tatweel is drawn in the middle of a word.
+_FOLD = str.maketrans({"ى": "ي", "ة": "ه", "ـ": None})
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_WORD = re.compile(r"\w+")
+
+
+def fold(text: Any) -> str:
+    """Lower case, no diacritics or tatweel, one form of alef, yeh and teh marbuta, ASCII digits, single spaces."""
+    s = unicodedata.normalize("NFKD", str(text or "").lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return " ".join(s.translate(_FOLD).translate(_DIGITS).split())
+
+
+def forms(word: Any) -> list[str]:
+    """The word folded, then with one joined particle and with the article taken off, where three letters remain."""
+    w = fold(word)
+    if not w:
+        return []
+    out = [w]
+    if w[0] in PARTICLES and len(w) - 1 >= LEAST_LEFT:
+        out.append(w[1:])
+    if w.startswith(ARTICLE):
+        bare = w[len(ARTICLE):]
+    elif w.startswith("لل"):     # ل + ال, the alef assimilated: للفاتورة
+        bare = w[2:]
+    elif w[0] in PARTICLES and w[1:].startswith(ARTICLE):
+        bare = w[1 + len(ARTICLE):]
+    else:
+        bare = ""
+    if len(bare) >= LEAST_LEFT:
+        out.append(bare)
+    return list(dict.fromkeys(out))   # the same form twice in one text would only be indexed twice
+
+
+def index_text(text: Any) -> str:
+    """What the full-text index holds: every word of the text with the forms it may have been written with."""
+    return " ".join(" ".join(forms(w)) for w in _WORD.findall(fold(text)))
+
+
+def snippet(text: Any, terms: list[str], words: int = 24) -> str:
+    """The words around the first match, the match in « », and « … » where the passage was cut.
+
+    The words are taken from the text as it was written: the index holds the folded form, and somebody reading a
+    result should see the spelling their own message used («الفاتورة», not «الفاتوره»)."""
+    body = str(text or "")
+    spans = [(m.start(), m.end()) for m in _WORD.finditer(body)]
+    if not spans:
+        return body[:200]
+    wanted = set(terms)
+    at = next((i for i, (a, b) in enumerate(spans) if wanted & set(forms(body[a:b]))), 0)
+    first = max(0, at - 8)
+    last = min(len(spans), first + words)
+    out: list[str] = []
+    cut = spans[first][0]
+    for a, b in spans[first:last]:
+        out.append(body[cut:a])
+        word = body[a:b]
+        out.append(f"«{word}»" if wanted & set(forms(word)) else word)
+        cut = b
+    out.append(body[cut:spans[last - 1][1]])
+    piece = "".join(out)
+    return (" … " if first else "") + piece + (" … " if last < len(spans) else "")
