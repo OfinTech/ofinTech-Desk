@@ -10,6 +10,7 @@ from starlette.responses import Response
 from ..db import dumps, new_id, now
 from ..errors import AppError, Conflict, Invalid, NotFound
 from ..knowledge.embed import Embedder
+from ..knowledge.rerank import Reranker
 from ..web import Ctx, Router
 
 router = Router()
@@ -179,7 +180,9 @@ async def settings(ctx: Ctx) -> dict[str, Any]:
                               "status = 'indexed'", (ctx.ws_id,))
     return {"embedding_provider_id": ctx.workspace.get("embedding_provider_id"),
             "embedding_model": ctx.workspace.get("embedding_model"), "stats": stats,
-            "mode": "hybrid" if ctx.workspace.get("embedding_model") else "keyword"}
+            "mode": "hybrid" if ctx.workspace.get("embedding_model") else "keyword",
+            "rerank_provider_id": ctx.workspace.get("rerank_provider_id"),
+            "rerank_model": ctx.workspace.get("rerank_model")}
 
 
 class EmbeddingIn(BaseModel):
@@ -203,6 +206,24 @@ async def set_embeddings(ctx: Ctx) -> dict[str, Any]:
         ctx.workspace.update(ws)
         queued = ctx.engine.knowledge.reembed_all(ctx.ws_id)
     return {"model": b.model, "dimensions": dims, "documents_queued": queued}
+
+
+class RerankerIn(BaseModel):
+    provider_id: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.put("/api/w/{ws}/knowledge/reranker", role="admin", body=RerankerIn)
+async def set_reranker(ctx: Ctx) -> dict[str, Any]:
+    b: RerankerIn = ctx.body
+    if b.provider_id and b.model:
+        # one short call checks the key, the model and that the endpoint is allowed for this workspace
+        await Reranker(ctx.engine, ctx.ws_id, b.provider_id, b.model).rerank("test", ["test"])
+    else:
+        b.provider_id, b.model = None, None
+    ctx.engine.db.update("workspaces", ctx.ws_id, {"rerank_provider_id": b.provider_id, "rerank_model": b.model})
+    ctx.audit("knowledge.reranker", ctx.ws_id, {"model": b.model})
+    return {"model": b.model}
 
 
 # --- collections that follow a Google Drive folder --------------------------------------------------------
