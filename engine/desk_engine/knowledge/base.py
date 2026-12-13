@@ -17,6 +17,7 @@ import numpy as np
 
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Conflict, Invalid, NotFound
+from ..textnorm import forms
 from .embed import workspace_embedder
 from .extract import Section, extract, mime_for
 
@@ -74,15 +75,21 @@ def chunk_sections(sections: list[Section]) -> list[tuple[int | None, str | None
     return out
 
 
-def fts_query(text: str) -> str | None:
+def fts_terms(text: str) -> list[str]:
+    """The words a query asks for: folded the way the index is (textnorm.py), each with the forms the index may hold
+    it in, so that asking for «فاتورة» reaches a passage that says «بالفاتورة»."""
     tokens = [t for t in re.findall(r"\w+", text.lower()) if t not in STOP and (len(t) > 1 or t.isdigit())]
-    seen: list[str] = []
-    for t in tokens:
-        if t not in seen:
-            seen.append(t)
-    if not seen:
-        return None
-    return " OR ".join(f'"{t}"' for t in seen[:16])
+    out: list[str] = []
+    for t in tokens[:16]:
+        for form in forms(t):
+            if form not in out:
+                out.append(form)
+    return out
+
+
+def fts_query(text: str) -> str | None:
+    terms = fts_terms(text)
+    return " OR ".join(f'"{t}"' for t in terms) if terms else None
 
 
 class Knowledge:
