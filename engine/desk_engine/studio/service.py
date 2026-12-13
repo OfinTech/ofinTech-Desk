@@ -44,7 +44,7 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import activity, figures, memory as agent_memory, performance, review, sandbox as sandboxes, schedule, trial
+from . import activity, figures, memory as agent_memory, performance, portable, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
 from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, MemoryUse, Timetable
@@ -247,6 +247,8 @@ class Studio:
                 "unarchive": mine and state == ARCHIVED,
                 "delete": may_stop,
                 "duplicate": editor,
+                # taken out as a file by those who can make a copy of it here; a team is not (``get``)
+                "export": editor,
                 "run": mine and state == ACTIVE,
                 # a run or a test that is under way is stopped by those who may pause the agent
                 "stop": may_stop,
@@ -296,6 +298,7 @@ class Studio:
         can = self._can(row, user_id, role)
         if isinstance(stored, dict) and stored.get("team"):
             can["test"] = False             # a team has no test of its own: each of its agents has
+            can["export"] = False           # nor a file: its plan names agents of this workspace
         return self._summary(row, stored, issues, last) | {"config": stored, "problems": issues, "can": can,
                                                            "in_teams": self.teams.naming(workspace["id"], agent_id)}
 
@@ -470,6 +473,29 @@ class Studio:
                 for err in exc.errors(include_url=False)]) from exc
         return self.get(workspace, self._insert(workspace, user_id, config, "", {"copied_from": agent_id}),
                         user_id, role)
+
+    # -- an agent as a file ---------------------------------------------------------------------------------
+    def export(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
+        """The newest version of an agent as a file (``portable.py``), what the file is called, and what of the
+        agent it does not carry. For those who can make a copy of the agent here. Written to the audit record
+        with the file's fingerprint and none of its words."""
+        self._editor(role)
+        row = self._row(workspace["id"], agent_id)
+        config = self._config(workspace["id"], agent_id, row["current_version"])
+        document, left = portable.as_file(config)
+        self._audit(workspace["id"], user_id, "agent.export", agent_id,
+                    {"version": row["current_version"], "sha256": portable.digest(document)})
+        return {"file": document, "name": portable.file_name(config.name), "left_out": left}
+
+    def from_file(self, workspace: dict[str, Any], user_id: str, role: str, document: Any) -> dict[str, Any]:
+        """A file as a draft for this person (``portable.draft``). Nothing is saved and no agent exists yet; that a
+        file was read is written to the audit record, with its fingerprint and none of its words."""
+        self._editor(role)
+        out = portable.draft(self.engine, workspace, user_id, document)
+        self.engine.audit(workspace["id"], user_id, "agent.file_read", None,
+                          {"sha256": portable.digest(document), "questions": [q["code"] for q in out["questions"]]},
+                          resource_type="agent")
+        return out
 
     def _switch_on_checks(self, workspace: dict[str, Any], row: dict[str, Any],
                           version: int | None) -> tuple[AgentConfig, WorkflowDef]:

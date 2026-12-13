@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T7. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step E1. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -25,6 +25,7 @@ translates from.
 | `GET agents/{id}/versions/{n}` | viewer | | | One version with its configuration |
 | `POST agents/{id}/versions/{n}/restore` | editor | owner | | The agent. A new version equal to version `n` |
 | `POST agents/{id}/duplicate` | editor | | `{"name": "…"}` or `{}` | A new agent owned by the caller, a draft at version 1 |
+| `GET agents/{id}/export` | editor | | | The newest version as a file to take to another Desk, what to call it, and what of the agent the file does not carry (below, "An agent as a file"). Not for a team. Written to the audit log with the file's fingerprint |
 | `POST agents/{id}/activate` | editor | owner | | The agent, switched on with its newest version |
 | `POST agents/{id}/pause` | editor | owner or admin | | The agent |
 | `POST agents/{id}/resume` | editor | owner | | The agent |
@@ -47,6 +48,7 @@ translates from.
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
 | `GET agent-saved` | editor | | | What members saved in this workspace that a draft can be made from (below). Nothing is written |
 | `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
+| `POST agent-files` | editor | | `{"file": {...}}` | An agent's file as a draft for the caller, with the questions it leaves open. No agent is made and nothing is switched on; that a file was read is written to the audit log with its fingerprint |
 | `POST agent-policy-rules` | editor | the document is one of the workspace and has been read | `{"document": "doc_…", "lang": "ar", "against": ["…"]}` | The rules the document states, as proposals (below). Nothing is saved and no agent is changed |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
@@ -94,7 +96,8 @@ person's own language.
   "config": {"schema_version": 1, "name": "Overdue invoices", "…": "…"},
   "problems": [],
   "can": {"edit": true, "activate": true, "pause": true, "resume": false, "archive": true, "unarchive": false,
-          "delete": true, "duplicate": true, "run": true, "stop": true, "test": true, "tests": true}
+          "delete": true, "duplicate": true, "export": true, "run": true, "stop": true, "test": true,
+          "tests": true}
 }
 ```
 
@@ -302,6 +305,42 @@ could not each be said whole in one sentence; `names` are the titles of the firs
 close is the month-end close template and carries `template`. Neither route saves anything or writes to the audit
 log. What is taken from a saved thing is in `07-agent-configuration-schema.md`.
 
+## An agent as a file
+
+```json
+{
+  "file": {
+    "format": "ofintech-desk-agent",
+    "format_version": 1,
+    "config": {"schema_version": 1, "name": "Overdue invoices", "description": "Reviews what customers owe.",
+               "responsibilities": ["Add up what is overdue."], "instructions": "Use exact arithmetic.",
+               "abilities": ["ageing_report", "calc_arithmetic"], "knowledge": ["ar-collections"],
+               "schedule": {"type": "schedule", "cron": "0 8 * * 1", "missed": "run"}}
+  },
+  "name": "Overdue-invoices.agent.json",
+  "left_out": [{"code": "policy_rules", "count": 1}, {"code": "timezone"}, {"code": "delivery"}]
+}
+```
+
+`GET agents/{id}/export` answers with the newest version as a file. `file` is the whole of what is saved to disk:
+the format's name, the version of the format, and the part of the configuration that means the same thing in any
+Desk. `name` is what to call it, made from the letters and digits of the agent's name. `left_out` says, to the
+person who took it out and not in the file, what of the agent the file does not carry: `own_skills` (`count` skills
+the workspace wrote or imported itself), `policy_rules` (`count` rules approved from its policies), `timezone` (the
+clock its timetable named) and `delivery` (who is told the result, where, and whether a person reads it first).
+What a file holds and never holds is in `07-agent-configuration-schema.md`, "An agent as a file". A team has no
+file (`422`, `agent_file_team`).
+
+`POST agent-files` takes `{"file": …}`, the one JSON document of a file, and nothing else. It answers with a draft
+in the shape of a proposed draft, with `"source": "file"`, an empty `ignored` and no `why_rules`. The draft's
+abilities are those of the file that only read the workspace's own data or calculate and that the caller can use
+here; the result goes to the caller alone. Three questions are its own: `file_abilities_unknown` (`count` names
+this Desk has no ability for, the first twenty of them in `names`), `file_knowledge_not_here` (skills that are not
+switched on in this workspace) and `file_hidden_removed` (`count` characters nobody can see were taken out of the
+file's words). A file is refused as a whole, with nothing read from it and nothing written down, when it is not a
+file of this format, was written in a newer form, is too large, holds a field a file never holds, holds a team's
+plan, or holds words or names a configuration would refuse (below, "Errors").
+
 ## A policy read for rules
 
 `POST agent-policy-rules` takes the id of a document of the workspace, the language to answer in, and up to 40 rules
@@ -495,6 +534,12 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `approval_agent_changed`, `approval_recipients_changed`, `approval_data_changed`, `approval_content_changed`, `approval_unverifiable` | Approving an agent's approval that no longer stands. It is closed and its run ended with that reason |
 | 422 | `invalid` | The body does not fit: an unknown field, a value out of its limits, a placeholder, something that looks like a secret. `details` names each field |
 | 422 | `agent_unknown_names` | An ability or a skill that does not exist here. `details` names each one |
+| 422 | `agent_file_not_one` | `agent-files`: what was sent is not an agent's file: not an object, another format's name, no whole number for its version, no configuration, or nested deeper than it can be read |
+| 422 | `agent_file_newer` | `agent-files`: the file's format, or the schema of the configuration in it, is newer than this Desk reads |
+| 422 | `agent_file_large` | `agent-files`: the file is more than 200,000 characters as it is written |
+| 422 | `agent_file_fields` | `agent-files`: the file holds a field a file never holds, at its top, in its configuration or in its timetable. `details` names each, in plain letters. Nothing of the file was read |
+| 422 | `agent_file_team` | `export` of a team, or `agent-files` with a team's plan in it |
+| 422 | `agent_file_invalid` | `agent-files`: words or names a configuration would refuse: too long, a placeholder, something that looks like a secret, a name that is not one, no schema version. `details` names each field |
 | 422 | `agent_incomplete` | `activate` or `resume` while something is missing. `details` is the list of problems. Also a test of an agent with nothing to do or nothing to do it with |
 | 409 | `test_running` | A test of this agent is still under way |
 | 409 | `tests_busy` | Four tests are under way on this Desk |

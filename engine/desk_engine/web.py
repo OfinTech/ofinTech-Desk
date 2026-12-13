@@ -267,7 +267,8 @@ async def parse_body(request: Request, model: type[BaseModel]) -> BaseModel:
         raise Invalid("Request body is too large.") from None
     try:
         data = json.loads(raw or b"{}")
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
+        # not JSON, in whatever way: malformed, not UTF-8, or nested deeper than it can be read
         raise Invalid("Request body is not valid JSON.") from exc
     try:
         return model.model_validate(data)

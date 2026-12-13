@@ -16,8 +16,8 @@ from types import SimpleNamespace
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, memory, performance, policy, propose, review, saved, schedule,
-                                service, sources, teams, templates, trial, working)
+from desk_engine.studio import (abilities, activity, config, figures, memory, performance, policy, portable, propose, review, saved,
+                                schedule, service, sources, teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
 
@@ -329,7 +329,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         of_something_saved = set(re.findall(r'"code": "([a-z_]+)"', inspect.getsource(saved)))
         self.assertEqual(of_something_saved, set(saved.QUESTION_CODES))
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function questionWords(", "\n}\n")))
-        self.assertEqual(worded, set(propose.QUESTION_CODES) | set(saved.QUESTION_CODES))
+        self.assertEqual(worded, set(propose.QUESTION_CODES) | set(saved.QUESTION_CODES) | set(portable.QUESTION_CODES))
         # the kinds of saved thing, in the order they are offered, each with a heading and a way to say one of them
         kinds = re.findall(r'"([a-z_]+)"', self.block("export const SAVED_KINDS = [", "]"))
         self.assertEqual(kinds, list(saved.KINDS))
@@ -347,6 +347,40 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # the shapes a proposal's timetable may take are the builder's own
         self.assertEqual(set(propose.EVERY) | {"custom"}, set(re.findall(r'\["([a-z_]+)", N\(', self.block("export const EVERY: [Every, string][] = [", "];"))))
         self.assertEqual(list(propose.MINUTES), [int(n) for n in re.findall(r"\d+", self.block("export const MINUTES = [", "]"))])
+
+    def test_what_is_said_of_an_agents_file_is_the_engines(self) -> None:
+        # the format's name and version, the ending of a file's name and its size are said once more in the interface
+        said = self.block("export const AGENT_FILE = {", "}")
+        self.assertEqual((re.search(r'format: "([^"]+)"', said).group(1), int(re.search(r"version: (\d+)", said).group(1)),
+                          re.search(r'suffix: "([^"]+)"', said).group(1), int(re.search(r"chars: (\d+)", said).group(1))),
+                         (portable.FORMAT, portable.FORMAT_VERSION, portable.SUFFIX, portable.FILE_CHARS))
+        # what a file leaves behind: every code the engine gives, each with a sentence
+        source = inspect.getsource(portable)
+        self.assertEqual(set(re.findall(r'left\.append\(\{"code": "([a-z_]+)"', source)), set(portable.LEFT_OUT))
+        listed = re.findall(r'"([a-z_]+)"', self.block("export const FILE_LEFT_OUT = [", "]"))
+        self.assertEqual(tuple(listed), portable.LEFT_OUT)
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function fileLeftOutWords(", "\n}\n"))), set(listed))
+        # what a draft from a file asks: the questions any draft asks, and three of its own
+        asked = set(re.findall(r'"code": "([a-z_]+)"', inspect.getsource(portable.draft)))
+        self.assertEqual({code for code in asked if code.startswith("file_")}, set(portable.QUESTION_CODES))
+        self.assertLessEqual(asked - set(portable.QUESTION_CODES) - {"check_timetable"}, set(propose.QUESTION_CODES))
+        self.assertIn('"check_timetable" if', inspect.getsource(portable.draft))
+        # every reason a file is refused for is one the module lists, and has words (the test of refusals above)
+        self.assertEqual(set(re.findall(r'code="(agent_file_[a-z_]+)"', source)), set(portable.REFUSALS))
+        worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
+        self.assertLessEqual(set(portable.REFUSALS), worded)
+        # the builder hands the Desk the whole document and reads nothing out of it itself; the agent's page saves
+        # what the Desk answered, under the name the Desk gave
+        builder = (PAGES / "Builder.tsx").read_text(encoding="utf-8")
+        self.assertIn('post<Proposal>(wsPath(ws, "/agent-files"), { file: parsed.document })', builder)
+        self.assertNotIn("parsed.document.", builder)
+        self.assertIn('proposal.source === "file" ? tr("From the file “{name}”. Nothing is saved yet."', builder)
+        page = (PAGES / "Agent.tsx").read_text(encoding="utf-8")
+        self.assertIn("JSON.stringify(out.file, null, 2)", page)
+        self.assertIn("link.download = out.name;", page)
+        self.assertIn("a.can.export &&", page)
+        self.assertIn('"export"', self.block("export type Action = ", ";"))
+        self.assertIn('"file"', self.block("export type Proposal = {", "\n"))
 
     def test_what_a_reading_of_a_policy_says_in_codes_has_words(self) -> None:
         def listed(name: str) -> list[str]:

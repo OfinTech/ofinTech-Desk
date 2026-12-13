@@ -26,6 +26,7 @@ import {
   memoryUseWords, memoryWhyWords,
   PERFORMANCE_ABOUT, PERFORMANCE_DAYS, PERFORMANCE_SUGGESTIONS, costWords, decisionsWords, noAccuracyWords, repeatedErrorWords, spanWords,
   suggestionWords, tookWords,
+  AGENT_FILE, FILE_LEFT_OUT, fileLeftOutWords, parseAgentFile,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -1029,4 +1030,30 @@ test("how an agent has done: each suggestion has its sentence, says what was cou
   assert.equal(suggestionWords({ code: "something_new", about: "runs", facts: {} }, tr), "something_new");
   // the names it asked for are shown as a list, and a dash stands where none was kept
   assert.ok(suggestionWords({ code: "refused_calls", about: "instructions", facts: { n: 2, names: [] } }, tr).includes("(—)"));
+});
+
+test("an agent's file: what it leaves behind, what a draft from one asks and why one is refused each have a sentence", () => {
+  // every part a file does not carry is said, with how many where there is a number
+  const left = FILE_LEFT_OUT.map((code) => fileLeftOutWords({ code, count: 3 }, tr));
+  assert.equal(new Set(left).size, FILE_LEFT_OUT.length);
+  assert.ok(left.every((words, i) => words !== FILE_LEFT_OUT[i] && !words.includes("{n}")));
+  assert.ok(fileLeftOutWords({ code: "policy_rules", count: 3 }, tr).includes(": 3."));
+  assert.ok(fileLeftOutWords({ code: "own_skills", count: 1 }, tr).includes(": 1."));         // the count stands after its noun
+  assert.equal(fileLeftOutWords({ code: "something_new" }, tr), "something_new");
+  // what a draft from a file asks beyond what any draft asks
+  const titles = new Map([["ageing_report", "Read what customers owe"]]);
+  const unknown = questionWords({ code: "file_abilities_unknown", step: 2, names: ["delete_everything", "shell"], count: 2 }, titles, tr, "en-GB");
+  assert.equal(unknown, "Left out, because this Desk has no ability by that name (2): delete_everything and shell.");
+  assert.ok(questionWords({ code: "file_knowledge_not_here", step: 1, names: ["ar-collections"] }, titles, tr, "en-GB").endsWith("switched on in this workspace: ar-collections."));
+  assert.ok(questionWords({ code: "file_hidden_removed", step: 0, count: 5 }, titles, tr, "en-GB").includes("taken out: 5."));
+  // every reason a file is refused for is said in the reader's words, each differently
+  const refusals = ["agent_file_not_one", "agent_file_newer", "agent_file_large", "agent_file_fields", "agent_file_team", "agent_file_invalid"];
+  assert.equal(new Set(refusals.map((code) => refusalWords(code, tr))).size, refusals.length);
+  assert.ok(refusals.every((code) => refusalWords(code, tr)));
+  // what a person chose is read as one JSON document or not at all; what it holds is the Desk's to judge
+  assert.deepEqual(parseAgentFile('{"format": "ofintech-desk-agent", "config": {"name": "A"}}'),
+    { document: { format: "ofintech-desk-agent", config: { name: "A" } } });
+  assert.deepEqual(parseAgentFile("null"), { document: null });
+  for (const not of ["", "{", "name: A", "[".repeat(200000)]) assert.equal(parseAgentFile(not), null);
+  assert.deepEqual([AGENT_FILE.format, AGENT_FILE.version, AGENT_FILE.suffix], ["ofintech-desk-agent", 1, ".agent.json"]);
 });

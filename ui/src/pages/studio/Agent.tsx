@@ -9,9 +9,9 @@ import { lang, tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
   MEMORY_LEFT_OUT, PERFORMANCE_DAYS, PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, costWords, decisionsWords,
-  memoryLeftOutWords, memoryNothingWords, memoryWhyWords, noAccuracyWords, onSlotClock, readConfig, repeatedErrorWords, runEventWords,
+  fileLeftOutWords, memoryLeftOutWords, memoryNothingWords, memoryWhyWords, noAccuracyWords, onSlotClock, readConfig, repeatedErrorWords, runEventWords,
   runReasonWords, scheduleWords, slotWords, suggestionWords, tookWords,
-  type Ability, type Agent, type AgentConfig, type AgentSummary, type MemoryView, type PartOf, type Performance, type RunActivity,
+  type Ability, type Agent, type AgentConfig, type AgentFile, type AgentSummary, type MemoryView, type PartOf, type Performance, type RunActivity,
   type RunRow, type TeamProgress,
 } from "../../lib/studio";
 import { PlanProgress, planNames } from "./Plan";
@@ -45,6 +45,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   const [ask, setAsk] = useState<Ask>(null);
+  const [taken, setTaken] = useState<AgentFile | null>(null);        // the file it was last taken out as, on this visit
   const [seen, setSeen] = useState<number | null>(null);          // an earlier version being read
   const [restore, setRestore] = useState<number | null>(null);    // an earlier version about to be restored
   const { busy, run } = useAction();
@@ -126,6 +127,18 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   async function copy() {
     const made = await run(() => translated(post<Agent>(`${base}/duplicate`, {})), tr("Copied. The copy is yours, as a draft."));
     if (made) go(`agents/${made.id}`);
+  }
+  /** The agent as a file, saved by the browser. What the file does not carry is then said on the page. */
+  async function takeOut() {
+    const out = await run(() => translated(get<AgentFile>(`${base}/export`)));
+    if (!out) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(out.file, null, 2) + "\n"], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = out.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTaken(out);
   }
 
   const stateLine = a.state === "active" ? tr("Switched on. It runs version {n}.", { n: a.active_version ?? a.current_version })
@@ -228,9 +241,23 @@ export function AgentPage({ id }: { id: string }): ReactNode {
       {a.can.tests && <HowItHasDone agent={a} stamp={runList.rows[0]?.id ?? ""} />}
       {a.can.tests && <Tests agent={a} open={testId} onOpen={setTestId} stamp={tested} />}
 
-      {(a.can.duplicate || a.can.archive || a.can.unarchive || a.can.delete) && (
+      {taken && (
+        <div className="notice studio-notice section" role="status">
+          <div className="spread">
+            <strong>{tr("Saved as the file “{name}”.", { name: taken.name })}</strong>
+            <button className="btn small" onClick={() => setTaken(null)}>{tr("Close")}</button>
+          </div>
+          <p className="small" style={{ margin: "6px 0 2px" }}>{tr("The file holds the agent's name, what it is for, its responsibilities, its rules, the names of its abilities and of the built-in skills it follows, and its timetable. It holds nothing of this workspace, of its people or of the agent's history. Whoever brings it into a Desk gets a draft, and decides there what it may read and do.")}</p>
+          {taken.left_out.length > 0 && <>
+            <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Not in the file:")}</p>
+            <ul className="to-finish">{taken.left_out.map((item) => <li key={item.code}>{fileLeftOutWords(item, tr)}</li>)}</ul>
+          </>}
+        </div>
+      )}
+      {(a.can.duplicate || a.can.export || a.can.archive || a.can.unarchive || a.can.delete) && (
         <div className="section row wrap">
           {a.can.duplicate && <button className="btn small" disabled={busy} onClick={copy}>{tr("Make a copy")}</button>}
+          {a.can.export && <button className="btn small" disabled={busy} onClick={takeOut}><Icon name="download" />{tr("Take out as a file")}</button>}
           {a.can.unarchive && <button className="btn small" disabled={busy} onClick={() => act("unarchive", tr("Out of the archive, as a draft"))}>{tr("Take out of the archive")}</button>}
           {a.can.archive && <button className="btn small" disabled={busy} onClick={() => setAsk("archive")}>{tr("Put in the archive")}</button>}
           {a.can.delete && <button className="btn small danger" disabled={busy} onClick={() => setAsk("delete")}><Icon name="trash" />{tr("Delete")}</button>}

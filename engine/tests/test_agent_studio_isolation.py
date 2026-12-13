@@ -113,6 +113,8 @@ class EveryRoute(Policies):
             ("POST", "/agent-drafts"): {"sentence": "Every Monday list what is overdue."},
             ("POST", "/agent-policy-rules"): {"document": at["document"]},
             ("POST", "/agent-saved"): {"kind": "workflow", "id": at["flow"]},
+            ("POST", "/agent-files"): {"file": {"format": "ofintech-desk-agent", "format_version": 1, "config": {
+                "schema_version": 1, "name": f"Brought in by {who}", "abilities": ["calc_arithmetic"]}}},
             ("PUT", "/agent-working-copies/{slot}"): {"config": cfg(), "base_version": 1},
             ("PUT", "/agent-abilities/{name}"): {"enabled": True},
             ("POST", "/agents"): {"config": cfg(name=f"Made by {who}")},
@@ -134,7 +136,7 @@ class EveryRoute(Policies):
         written = reference()
         # the reference lists every route of the Studio and no other: a route nobody wrote down is not served unseen
         self.assertEqual(sorted((m, shape(p)) for m, p in routes), sorted(written))
-        self.assertGreaterEqual(len(routes), 43)
+        self.assertGreaterEqual(len(routes), 45)
         rule = {(m, p): answered(*written[(m, shape(p))]) for m, p in routes}
         # the rule itself says something: there are routes for anybody, for editors, for an agent's owner alone,
         # for those who oversee it, and for admins

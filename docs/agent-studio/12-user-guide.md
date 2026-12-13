@@ -1,7 +1,7 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T7: an agent made from a sentence, from a
-template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
+**What this file is.** How to use Agent Studio as it stands after step E1: an agent made from a sentence, from a
+template, from something already saved in the workspace, from a file somebody took out of a Desk, or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
 after; rules approved one by one from a policy document; what an agent is told from the workspace's memory; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
@@ -136,6 +136,49 @@ conversations. Opening the list and opening a draft write nothing down.
 
 What the sentences of a draft from a dashboard ask for is yours to check, as with any agent: try it with **Test**
 before you switch it on. The Desk does not compare what the agent reports with what the dashboard shows.
+
+## Starting from a file
+
+An agent can be taken out of a Desk as a file and brought into another one: your own second workspace, a
+colleague's Desk, or a Desk in another firm. The file is small and can be read in any text editor. Its name ends
+in `.agent.json`.
+
+**Taking an agent out.** On the agent's page, **Take out as a file** saves the file to your computer. Any editor of
+the workspace can do this for any agent they can read; a viewer cannot. The page then says what the file holds
+and what it does not:
+
+- It holds the agent's name, what it is for, its responsibilities, its rules, the names of the abilities it was
+  given and of the built-in skills it follows, its timetable, and what it says about memory.
+- It holds nothing of the workspace, of its people or of the agent's history: no version, no note, no run, no
+  result, no approval.
+- It leaves behind, and the page lists which of these your agent had: rules approved from one of your policies
+  (each rests on a document that stays here); skills your workspace wrote or imported itself; the clock its
+  timetable named; and who is told the result, where, and whether a person reads it first.
+
+What you wrote into the agent's words goes with it. If its rules name a customer, the file names that customer:
+read the words before you give the file to somebody outside. A team cannot be taken out; take out its agents.
+
+**Bringing a file in.** **New agent** has **Start from a file**. Choose a file and the five steps are filled in,
+like a template. Then it is your agent, and these hold whatever the file says:
+
+- Nothing is saved and nothing is switched on. Read each step, change any word, and save. **Discard the draft**
+  gives the empty form back. What you save is an agent that is not switched on, and it is yours.
+- **What it may read and do is decided here, not by the file.** Only an ability that reads this workspace's own
+  data or calculates arrives ticked. An ability that creates, changes, sends or reaches an outside account is
+  never ticked for you: the page names it, and you tick it yourself in step 3 if you want it. An ability you
+  cannot use here is named and left out, and so is a name this Desk has no ability for.
+- **The result goes to you alone**, in the app, until you say otherwise in step 4. A file cannot say who is told.
+- Its timetable, if it has one, is read on your workspace's clock. Check it in step 4.
+- A skill the file names is kept only if it is switched on in your workspace.
+- If the file's words held characters nobody can see, they are taken out and the page says how many there were.
+  Treat that as a reason to read its rules slowly.
+
+**A file's rules are somebody else's words.** The Desk checks what a file is, and does not judge what its rules
+mean. Read them as you would a stranger's instructions to a new member of your team, try the agent with **Test**
+before you switch it on, and tick nothing you do not understand.
+
+A file that holds anything other than an agent's words and names is refused as a whole, and the page says so:
+nothing of it is read. A file made by a newer Desk than yours is refused too, and says that.
 
 ## Creating an agent
 
@@ -660,8 +703,9 @@ ask the assistant yourself, is what it was.
 
 ## Limits today
 
-- An agent is made from a sentence, from one of five templates, from something saved in the workspace, or by
-  hand. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
+- An agent is made from a sentence, from one of five templates, from something saved in the workspace, from a
+  file, or by hand. A file carries one agent: a team has none, and a file does not carry who is told, a rule from
+  a policy, a skill your workspace wrote or a clock. A file is not signed, and the Desk does not say who wrote it. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
   close and a workflow that asks one question on a timetable; a saved file, a saved search or a conversation
   cannot. On a phone the **Turn into an agent** button is not on a dashboard's or a cost centre's page; the list
   under **New agent** is.

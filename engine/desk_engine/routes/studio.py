@@ -47,6 +47,12 @@ class SavedIn(_Strict):
     lang: str | None = Field(default=None, max_length=8)
 
 
+class FileIn(_Strict):
+    """An agent's file, as the one JSON document it is. It is not read as anything here: what a file may hold, and
+    what is made of it, is ``desk_engine.studio.portable``'s, which refuses the whole of a file it does not know."""
+    file: Any
+
+
 class PolicyIn(_Strict):
     """Which document of the workspace is read as a policy, and the rules the agent in the form already has, which
     the proposals are compared with. What the document holds is read from the workspace's own copy of it, and a
@@ -203,6 +209,15 @@ async def saved_draft(ctx: Ctx) -> dict[str, Any]:
                                  ctx.body.lang or _lang(ctx))
 
 
+# -- an agent from a file -------------------------------------------------------------------------------------
+@router.post("/api/w/{ws}/agent-files", role="editor", body=FileIn)
+async def file_draft(ctx: Ctx) -> dict[str, Any]:
+    """An agent's file as a draft for this person, in the shape of a draft proposed from a sentence. Nothing is
+    saved and nothing is switched on. What the draft may read is decided for this person in this workspace and
+    not by the file: what only reads or calculates arrives ticked, everything else is named for them to choose."""
+    return ctx.engine.studio.from_file(ctx.workspace, ctx.user_id, ctx.role, ctx.body.file)
+
+
 # -- a working copy: what a person had in the builder and has not saved ----------------------------------------
 @router.get("/api/w/{ws}/agent-working-copies/{slot}", role="editor")
 async def working_copy(ctx: Ctx) -> dict[str, Any]:
@@ -321,6 +336,14 @@ async def restore(ctx: Ctx) -> dict[str, Any]:
 @router.post("/api/w/{ws}/agents/{aid}/duplicate", role="editor", body=DuplicateIn)
 async def duplicate(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.duplicate(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.body.name)
+
+
+@router.get("/api/w/{ws}/agents/{aid}/export", role="editor")
+async def export(ctx: Ctx) -> dict[str, Any]:
+    """The newest version of an agent as a file to take to another Desk: data only, with nothing of this
+    workspace, its people or the agent's history in it. The answer also says what of the agent the file does not
+    carry."""
+    return ctx.engine.studio.export(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx))
 
 
 @router.post("/api/w/{ws}/agents/{aid}/activate", role="editor")

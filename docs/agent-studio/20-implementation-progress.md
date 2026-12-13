@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, and T1 to T7, which is phase 2. S0 read the
+Steps S0 to S9 are done, which is phase 1, T1 to T7, which is phase 2, and E1, the first step of phase 3. S0 read the
 repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
@@ -50,7 +50,10 @@ change nothing. T7 went through phase 2 again for what one agent can reach that 
 alone, and for what a plan can be made to do: an agent that may search the workspace no longer searches its owner's
 conversations or personal memories, a figure one agent made up is no longer found by the next that searches for
 it, every route is held to the API reference for each kind of member, and what a team's run holds was looked for
-everywhere a member who does not oversee it could be given it. Phase 3 is not started.
+everywhere a member who does not oversee it could be given it. E1 began phase 3: an agent can be taken out of a
+Desk as a file and a file can be brought in as a draft. The file is data and grants nothing: it holds the agent's
+words and names and nothing of the workspace it left, and what a draft from one may do is decided where it
+arrives, for the person who brings it in. E2 to E6 are not started.
 
 ## The steps
 
@@ -87,7 +90,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 
 | Step | Delivers | Status | Files | Tests | Threats it closes | Result, risks and limits |
 |---|---|---|---|---|---|---|
-| E1 | Export and import of a definition as one data-only file | Not started | | An imported template cannot run code; an import carries nothing from where it came | 3, 17, 28, 29, 30, 31 | An import is always a draft |
+| E1 | An agent as a file: taken out of a Desk (`GET agents/{id}/export`) and brought into another as a draft (`POST agent-files`). One JSON document: the format's name, its version, and nine named parts of a configuration | Implemented | `engine/desk_engine/studio/portable.py`; `studio/service.py`, `config.py`, `routes/studio.py`; `desk_engine/web.py` (a body that is not JSON); `ui/src/pages/studio/Agent.tsx`, `Builder.tsx`, `ui/src/lib/studio.ts`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_portable.py` (12): what is taken out (5), what is brought in (3), nothing but data (3), from one Desk to another (1). `test_agent_studio_interface.py`: 1 more. `test_adversarial.py`: 1 more. In a browser: `from_a_file` | 3, 5, 7, 8, 17, 28, 29, 30, 31, and rows 1 and 2 for the two routes | Two more of the plan's 28 lines are carried, 25 now: an imported template cannot run code, and what a file carries from where it came. **Decided:** below. **Found in the product:** a body that is not UTF-8 or is nested too deep ended in a server error on every route with a body; corrected. **Limits:** one agent a file, never a team; a file is not signed and the Desk does not say who wrote one; its words are a stranger's and are not read for what they mean; no setting by which an admin stops editors taking agents out |
 | E2 | The catalog, bundled in the repository; browse, search, preview, versions, compatibility | Not started | | It works with no network | 23, 37 | Outside catalogs are a setting, off by default and off when sealed |
 | E3 | Governance: effective permissions, review of a version, limits, retention, and stopping an agent or a workspace | Not started | | A stop blocks pending runs; an agent cannot change its own permissions | 2, 6 | |
 | E4 | The developer SDK: interfaces, types, schemas, examples, fixtures | Not started | | The examples run in CI | 37 | |
@@ -654,6 +657,58 @@ Numbers in this file come from these runs and from no other.
   script, 1,075 more than at T6, of which a browser fetches 2,024,904 when the app opens. The three dictionaries
   grew by 648 bytes of source for the one sentence.
 
+- **E1, local run of 13 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `619bf1e` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,336 tests, none failed, in 288 s. The same under
+  pytest: 1,336 passed and 462 subtests in 292 s (1,322 at T7; 12 in the new file
+  `test_agent_studio_portable.py`, 1 more in `test_agent_studio_interface.py` and 1 more in `test_adversarial.py`),
+  counted by area in `18-regression-test-report.md`. ruff S (`desk_engine`) and F (`engine`, `e2e`, `fixtures`)
+  clean. Translations: 3,046 of 3,046 in each language, none missing and none unused (23 written). `npm test` in
+  `ui/`: 57 passed (1 new). `python fixtures/validate.py`: 6 of 6. All eleven browser and server checks CI runs
+  passed, one after another and with nothing beside them: `multi_tenant` 41 of 41, `ui_smoke`, `agent_studio`
+  (fourteen journeys, with the new `from_a_file` and four screenshots of it, one in Arabic),
+  `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21, `figures_fit`, `site_check`,
+  `site_serving`, `session_browser` 22 passed and 4 recorded as not verified, as on every run. Not run here: the
+  type check with React's own types, the secret scan, the dependency audits, the desktop app's tests and builds,
+  the SDK's tests and the server image.
+- **E1, how it was built.** From what must not happen: each way a file from outside could be used against the
+  workspace it arrives in, or could carry out of the workspace it left what should have stayed, was written down
+  first (`15-security-test-report.md`, "What an agent as a file added"), and the format was made as narrow as that
+  list allows. A probe took an agent with everything a configuration can hold out of one workspace and into
+  another before any test was written.
+- **E1, what failed while the step was written, and why.** The probe's last request, a body nested a hundred
+  thousand deep, ended in a server error with a traceback: the reader of request bodies caught a body that is
+  malformed JSON and no other way of not being JSON. It is the product's code and not the Studio's; it is
+  corrected in this step, where a file from outside arrives, with a test in `test_adversarial.py`, and as a
+  commit on a branch of its own from `main`, `fix/body-that-is-not-json`. One of the step's own tests looked for
+  Alpha's words in everything Beta's audit log holds and met the word "email" in the entry of an invitation: the
+  test now reads the Studio's entries. The whole engine suite, run by itself before the pass that removes each
+  control, had one failure, in a test of S1 that lists every action a member is told they may take on an agent:
+  taking one out as a file was added to its list. Two sentences of the page read wrongly for one of something
+  ("The file names 1 that … they were left out") and were rewritten before the run in a browser was kept.
+  After the final sequence, nine characters that cannot be seen, which the step's new test file held as they
+  are, were written as escapes instead (`\u202e` and the like); the strings the test uses are the same, and the
+  file was run again by itself: 12 passed.
+- **E1, each control removed in turn** (same day, same machine): 66 single changes that each break one rule of the
+  step, with `test_agent_studio_portable`, `test_agent_studio_interface`, `test_adversarial`,
+  `test_agent_studio_record` and the test of every route run for each as CI runs them, on a copy of the step's
+  final code (the copy's engine and tests, the three files of the interface and the reference the changes touch
+  were compared with the tree by their hashes before and after). All 66 made a test fail, each one a test written
+  for that rule, in the first pass. Two of the 66 are two changes made together, because the role is asked twice,
+  by the route and again by the service, and either alone changes nothing a caller can see: a viewer taking an
+  agent out, and a viewer bringing a file in. Eleven change a file of the interface or the reference, which the
+  tests read as text. The script is not in the repository.
+- **E1, tests of earlier steps that were changed**: `test_agent_studio_record.py` (the action `export` in the two
+  lists of what a member may do), `test_agent_studio_isolation.py` (a body for the new route, and 45 routes where
+  there were 43), `test_agent_studio_interface.py` (the questions of a draft include a file's three, and a test
+  for the step's own words) and `test_agent_studio_security.py` (the journey `from_a_file` is among those the
+  report must name). Outside the Studio's files: `test_adversarial.py`, one test added. No assertion was
+  loosened.
+- **E1, the size of the interface**, same build: `app-….js` 766,896 bytes (206,985 with `gzip -9`), `chunk-….js`
+  1,284,811 (311,867), `Flow-….js` 6,123 (2,449) and `app-….css` 60,158 (11,672). Together 2,057,830 bytes of
+  script, 26,803 more than at T7, of which a browser fetches 2,051,707 when the app opens. The three dictionaries
+  grew by 16,053 bytes of source for the 23 sentences.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -966,6 +1021,31 @@ Decided while building T2 (each is in `08-workflow-engine.md`, "Steps that no ag
 - The flow view is a file of its own that a browser fetches when the view is first opened, and a file of the
   build that is gone is answered as not found.
 
+Decided while building E1 (each is in `07-agent-configuration-schema.md`, "An agent as a file", with its test):
+
+- A file is the name of its format, the version of it, and nine named parts of a configuration. It is refused
+  whole when it holds anything else: nothing of a file is read "as far as it can be".
+- A file names abilities and gives none. What arrives ticked is what the Desk would tick for a proposal from a
+  sentence: an ability that only reads the workspace's own data or calculates, usable by this person here. One
+  that reaches an outside account is listed with those that create, change or send, and is never ticked.
+- A file does not carry who is told the result, where, or whether a person reads it first, and a file that tries
+  to is refused. A draft from a file goes to the person who brought it in.
+- A file does not carry a rule approved from a policy, in either direction: where it arrives it would be shown
+  with a policy's name and page that nobody there approved.
+- A file names built-in skills only. The name of a skill a workspace wrote itself stays in that workspace.
+- A file's timetable has no clock, and is read on the clock of the workspace it arrives in.
+- A team has no file. Its plan names agents of its own workspace by their ids, and bringing one in would have to
+  make several agents at once; each of its agents can be taken out.
+- Reading a file saves nothing, like a template. "Arrives as a draft" is the builder's draft: it becomes an agent
+  when a person saves it, and that agent is then a draft.
+- Taking a file out is for the editor role, though every member can read an agent's configuration on its page: a
+  file is a copy that leaves the Desk, and it is offered to those who could make a copy inside it.
+- Both are written to the audit log, with the file's fingerprint and none of its words. A file that is refused
+  is not written down.
+- Characters nobody can see are taken out of a file's words, as from a person's own, and the person is told how
+  many there were. A file that holds them is not refused: Arabic and other scripts need some of them.
+- A file is not signed and nothing says who wrote one. The catalog (E2) says of every entry that it is not signed.
+
 Decided in the security pass of phase 2, T7 (each is in `05-permissions-and-governance.md`, "What an agent's
 search reads", or in `06-financial-integrity.md`, with its test):
 
@@ -1114,6 +1194,11 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 ## Open
 
 - Who may switch an agent on: an editor, as with workflows today, or only after an admin approved the version.
+- An agent as a file, E1. Whether an admin should be able to stop the editors of a workspace taking agents out or
+  bringing files in (there is no such setting: an editor who can read an agent's words can also copy them by
+  hand). Whether a team should have a file, with its agents inside it. Whether a file should carry who is told
+  the result, as a wish the person who brings it in is asked about (it carries nothing of it). Whether files
+  should be signed, and by whom: nothing is signed today, and the Desk says so.
 - Whether outside catalogs are offered at all in the first release of E2.
 - Who runs the usability study with accountants, and when. Until then no time to a first agent is stated.
 - The section's name in Arabic, Spanish and French ("استوديو الوكلاء", "Estudio de agentes", "Studio d’agents"),

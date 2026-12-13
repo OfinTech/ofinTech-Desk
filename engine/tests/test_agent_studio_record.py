@@ -485,10 +485,10 @@ class Record(unittest.TestCase):
         # what each person is told they may do matches what the server just did
         self.assertEqual(self.call("second", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": False, "resume": False, "archive": False, "unarchive": False,
-            "delete": False, "duplicate": True, "run": False, "stop": False, "test": False, "tests": False})
+            "delete": False, "duplicate": True, "export": True, "run": False, "stop": False, "test": False, "tests": False})
         self.assertEqual(self.call("admin", "GET", f"/{aid}")["can"], {
             "edit": False, "activate": False, "pause": True, "resume": False, "archive": True, "unarchive": False,
-            "delete": True, "duplicate": True, "run": False, "stop": True, "test": False, "tests": True})
+            "delete": True, "duplicate": True, "export": True, "run": False, "stop": True, "test": False, "tests": True})
         self.assertTrue(self.call("editor", "GET", f"/{aid}")["can"]["run"])       # switched on, and its owner's
         # an admin stops it; only its owner starts it again
         self.assertEqual(self.call("admin", "POST", f"/{aid}/pause")["state"], "paused")

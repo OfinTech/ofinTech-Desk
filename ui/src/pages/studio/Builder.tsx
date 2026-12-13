@@ -18,6 +18,7 @@ import {
   POLICY_AGAINST, POLICY_LEFT_OUT, approvedRule, policyCheckWords, policyConflictWords, policyLeftOutWords,
   policyReadWords, policySourceWords, policyUnclearWords, rulesChars, type PolicyProposal, type PolicyReading,
   MEMORY_AGES, memoryAgeWords, memoryUse,
+  AGENT_FILE, parseAgentFile,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
 import { Facts, PolicyPlace, Problems, said, translated, useAgents, useCatalog } from "./parts";
@@ -150,6 +151,7 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   const [asked] = useState(() => (id || team ? null : savedFromAddress(query().get("from"))));
   const openSaved = useRef<(thing: { kind: SavedKind; id: string }) => void>(() => undefined);
   const openedAsked = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<AgentConfig | null>(id ? null : unsaved.get(key) || blank());
   const [brought, setBrought] = useState(Boolean(unsaved.get(key)));    // whether the form holds what was left unsaved
   const [step, setStep] = useState(0);
@@ -271,6 +273,24 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
     setStep(0);
   }
 
+  /** An agent's file as a draft. Like a template, it fills in the form and saves nothing: the Desk reads the file,
+   *  refuses the whole of one that holds anything but an agent's words and names, and decides what arrives ticked. */
+  async function fromFile(file: File | undefined) {
+    if (!file) return;
+    const out = await run(async () => {
+      // a file that is plainly not one is not read into the page at all
+      const parsed = file.size > AGENT_FILE.chars * 4 ? null : parseAgentFile(await file.text());
+      if (!parsed) throw new Error(tr("This is not an agent's file."));
+      return translated(post<Proposal>(wsPath(ws, "/agent-files"), { file: parsed.document }));
+    });
+    if (!out) return;
+    const filled = readConfig(out.config);
+    set({ ...filled, responsibilities: filled.responsibilities.length ? filled.responsibilities : [""] });
+    setChosen(file.name);
+    setProposal(out);
+    setStep(0);
+  }
+
   /** Something a member saved as a draft. Like a template, it fills in the form and saves nothing. */
   async function fromSaved(thing: { kind: SavedKind; id: string }) {
     const out = await run(() => translated(post<Proposal>(wsPath(ws, "/agent-saved"), { kind: thing.kind, id: thing.id, lang: lang() })));
@@ -382,17 +402,30 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
           </ul>
         </section>
       )}
+      {!agent && !isTeam && !proposal && !dirty && (
+        <section className="panel panel-pad stack studio-sentence" aria-labelledby="file-heading">
+          <h2 className="h3" id="file-heading">{tr("Start from a file")}</h2>
+          <p className="small muted" style={{ margin: 0 }}>{tr("An agent that was taken out of a Desk as a file ({suffix}). Choosing one fills in the five steps. Nothing is saved and nothing is switched on. Whatever the file asks for, only what reads the workspace's own data or calculates arrives ticked, and the result goes to you alone until you say otherwise.", { suffix: AGENT_FILE.suffix })}</p>
+          <div>
+            <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label={tr("Choose an agent's file")}
+              onChange={(e) => { void fromFile(e.target.files?.[0]); e.target.value = ""; }} />
+            <button className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>{tr("Choose a file")}</button>
+          </div>
+        </section>
+      )}
       {proposal && (
         <section className="notice studio-proposal" aria-labelledby="proposal-heading">
           <div className="spread">
             <strong id="proposal-heading">{proposal.source === "template"
               ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen })
+              : proposal.source === "file" ? tr("From the file “{name}”. Nothing is saved yet.", { name: chosen })
               : proposal.source === "saved" && proposal.from ? tr("{thing}, as a draft of an agent. Nothing is saved yet.", { thing: savedThingWords(proposal.from, tr) })
                 : tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
             <button className="btn small" onClick={() => { dropUnsaved(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
-              {proposal.source === "template" ? tr("Discard the template") : proposal.source === "saved" ? tr("Discard the draft") : tr("Discard the proposal")}</button>
+              {proposal.source === "template" ? tr("Discard the template") : proposal.source === "saved" || proposal.source === "file" ? tr("Discard the draft") : tr("Discard the proposal")}</button>
           </div>
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
+          {proposal.source === "file" && <p className="small">{tr("A file holds somebody else's words. What it may read and do was decided here, for you in this workspace, and not by the file. Read its rules as you would a stranger's.")}</p>}
           <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>
           <ul className="to-finish">
             {proposal.questions.map((q) => {

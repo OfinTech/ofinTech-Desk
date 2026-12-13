@@ -99,6 +99,13 @@ def visible(text: str, *, lines: bool = False) -> str:
     return "\n".join(out).strip()
 
 
+def unseen(text: str) -> int:
+    """How many characters of ``text`` a reader cannot see and ``visible`` takes out: the controls other than a line
+    break and a tab, lone surrogates, and the format characters a script does not need."""
+    return sum(1 for ch in text if ch not in "\n\r\t" and (unicodedata.category(ch) in ("Cc", "Cs") or (
+        unicodedata.category(ch) == "Cf" and ch not in _KEPT_FORMAT)))
+
+
 def words(value: Any, *, lines: bool = False) -> Any:
     """A person's words, cleaned and checked. Anything that is not text is left for the type check to refuse."""
     if not isinstance(value, str):

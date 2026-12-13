@@ -536,6 +536,84 @@ saved one, put in place of a proposal a person approves, or proposed by the assi
   look (`08-workflow-engine.md`, "How an agent has done") is not such a component: it is seven fixed rules over
   counts, written in code, and it changes nothing either.
 
+## An agent as a file
+
+An agent can be taken out of a Desk as a file and brought into another (`engine/desk_engine/studio/portable.py`;
+the routes are in `09-api-reference.md`, "An agent as a file"). The file is one JSON document, called
+`<the letters and digits of the agent's name>.agent.json`:
+
+```json
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "name": "Overdue invoices",
+    "description": "Reviews what customers owe.",
+    "responsibilities": ["Add up what is overdue."],
+    "instructions": "Use exact arithmetic.",
+    "abilities": ["ageing_report", "calc_arithmetic"],
+    "knowledge": ["ar-collections"],
+    "schedule": {"type": "schedule", "cron": "0 8 * * 1", "missed": "run"},
+    "memory": {"use": true, "max_age_days": 90}
+  }
+}
+```
+
+It is data and nothing else. Nothing in it is run, here or anywhere: it has no step, no query, no address and no
+script, and a file that holds a field not named below is refused as a whole and is never read in part
+(`test_a_file_that_holds_anything_but_what_a_file_holds_is_refused_whole`).
+
+| In the file | What it is |
+|---|---|
+| `format`, `format_version` | The name of the format and the version of it. This Desk writes and reads version 1. A file of a later version is refused, and said to be from a newer Desk |
+| `config.schema_version` | The schema of the configuration, 1. A file must say it; a later one is refused in the same way |
+| `config.name`, `description`, `responsibilities`, `instructions` | A person's words. When a file is read they go through the checks a person's own words go through: characters nobody can see are taken out, and a placeholder or something that looks like a secret refuses the file |
+| `config.abilities` | Names the Desk's registry gives its abilities. A name is not a permission: what arrives ticked is decided where the file arrives (below) |
+| `config.knowledge` | The names of built-in skills only |
+| `config.schedule` | `{"type": "manual"}`, or a timetable's `cron` and what it does with a time it missed. No clock: a file's timetable is read on the clock of the workspace it arrives in |
+| `config.memory` | What the agent says about being told from memory, where it says something other than what an agent does without it |
+
+**What a file never carries.** Each of these was decided, and `test_the_names_of_what_a_file_holds_are_the_configurations`
+fails when a part is added to the schema until somebody has decided the same for it.
+
+- Anything the server controls: the agent's id, its workspace, its owner, its versions and the notes on them, its
+  state, its runs, its tests and its approvals. They are not in a configuration at all, so a file has nowhere to
+  hold them.
+- A team's plan (`team`). It names agents of its own workspace by their ids. A team has no file.
+- Rules approved from a policy (`policy_rules`). Each rests on a document of the workspace it was approved in and
+  quotes it; in another workspace it would be a sentence shown with a policy's name and page that nobody there
+  approved.
+- The names of skills the workspace wrote or imported itself.
+- The clock a timetable named.
+- Who is told the result, where, and whether a person reads it first (`output`, `review`).
+
+When a file is taken out, the answer says beside the file, to the person who took it out, which of these the agent
+had (`left_out`). The file itself says nothing of them
+(`test_a_file_is_data_and_holds_what_means_the_same_in_any_desk_and_nothing_else`).
+
+**What reading a file gives.** A draft in the shape of a draft proposed from a sentence, so the builder opens it
+like one. Nothing is saved and nothing is switched on: the draft becomes an agent when a person saves it, as a
+draft of theirs at version 1, and it runs when that person switches it on
+(`test_a_file_arrives_as_a_draft_with_nothing_saved_and_is_never_switched_on_by_itself`). What the draft may do is
+decided for this person in this workspace and never by the file
+(`test_what_it_may_do_is_decided_where_it_arrives_and_not_by_the_file`):
+
+| What the file names | What arrives |
+|---|---|
+| An ability that only reads the workspace's own data or calculates, and that this person can use here | Ticked, and named in the question `check_abilities`. One with nothing to work on here yet is ticked and named in `abilities_not_yet` |
+| An ability that creates, changes, sends or reaches an outside account | Not ticked. Named in `abilities_to_choose`, for the person to tick or not |
+| An ability an admin has switched off here, or that a sealed workspace does not allow | Left out, and named in `abilities_not_usable` |
+| A name this Desk has no ability for: a tool that is not an ability, an ability of a newer Desk, a made-up name | Left out, and named in `file_abilities_unknown` |
+| A skill that is not switched on in this workspace | Left out, and named in `file_knowledge_not_here` |
+| A timetable | Kept, on the workspace's clock, with the question `check_timetable` |
+| (nothing: a file cannot say) who is told | The person who brought the file in, in the app, with nobody reading first because it goes to nobody else |
+
+Where the file's words held characters nobody can see, the draft says how many were taken out
+(`file_hidden_removed`; `test_words_nobody_can_see_are_taken_out_and_said`).
+
+A file is at most 200,000 characters as it is written. It is not signed, and the Desk does not say who wrote one.
+
 ## Versions
 
 - Every save is a new version. No version is ever changed afterwards.
@@ -578,6 +656,7 @@ Decided on the server from the membership as it is at that moment.
 | List and read agents, versions and what they compile to | yes | yes | yes | yes |
 | Create | no | yes | | yes |
 | Copy (the copy is theirs) | no | yes | yes | yes |
+| Take an agent out as a file; bring a file in as a draft | no | yes | yes | yes |
 | Save, restore, switch on, resume, take out of the archive | no | no | yes | no |
 | Pause, archive, delete | no | no | yes | yes |
 | Stop a run or a test that is under way | no | no | yes | yes |
@@ -649,7 +728,9 @@ run, with the reason, and `agent.run.stop` and `agent.test.stop` when a person s
 `agent.approval.changes` and `agent.approval.comment` when a person asks for changes to what an agent prepared or
 comments on its approval, with the approval and the run and none of the words; since T4 `agent.policy.read`
 when a person has a policy document read for rules, with the document's id, who read it and the counts, and none
-of the policy's words. The decisions themselves are the
+of the policy's words; since E1 `agent.export` when an agent is taken out as a file, with the version and the file's
+fingerprint (the SHA-256 of what it says), and `agent.file_read` when a file is read as a draft, with its fingerprint
+and the codes of the questions the draft asks, and in neither any of the file's words. The decisions themselves are the
 approvals' own entries (`approval.requested`, `.approved`, `.rejected`, `.expired`, `.denied`); an approval that
 was closed because it no longer stood is an `approval.expired` with the reason. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a
@@ -680,4 +761,7 @@ role or ownership is an `access.denied` entry, written by the router as for ever
   version and nothing reads it as a configuration (`09-api-reference.md`, "A working copy").
 - The words of the `work` step have not been tried against a real model: the tests drive it with a scripted one.
 - An agent cannot be given to another owner.
+- A file carries one agent. A team has no file, and neither do a rule from a policy, a skill the workspace wrote,
+  a clock or an audience (above). A file's words are not read for what they mean: they are a stranger's rules
+  until the person who brings them in has read them. A file is not signed.
 - The detector for secrets refuses some harmless sentences (above).

@@ -64,7 +64,7 @@ export type AgentConfig = {
 export type Problem = { field: string; code: string; message: string; name?: string };
 export type AgentState = "draft" | "ready" | "active" | "paused" | "archived";
 export type RunBrief = { id: string; status: string; started_at: number; finished_at: number | null };
-export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "run"
+export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "export" | "run"
   | "stop" | "test" | "tests";
 
 export type AgentSummary = {
@@ -635,6 +635,12 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "policy_not_ready": return tr("This document has not been read yet, or could not be read. Open it under Documents.");
     case "policy_no_text": return tr("No text was found in this document.");
     case "policy_name_refused": return tr("The document's name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder or something that looks like a secret. Remove it under Documents and add it again under another name.");
+    case "agent_file_not_one": return tr("This is not an agent's file.");
+    case "agent_file_newer": return tr("This file was written by a newer Desk, in a form this one does not read. Update this Desk, or ask for the file again from a Desk of this version.");
+    case "agent_file_large": return tr("This file is larger than an agent's file can be.");
+    case "agent_file_fields": return tr("This file holds something an agent's file never holds, so none of it was read.");
+    case "agent_file_team": return tr("A team has no file: its plan names agents of its own workspace. Take out each of its agents instead.");
+    case "agent_file_invalid": return tr("Some of this file cannot be kept as an agent, so none of it was read: a word too long, a placeholder, something that looks like a secret, or a name that is not one.");
     case "saved_name_refused": return tr("Its name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder, something that looks like a secret or a character nobody can see. Rename it and try again.");
     default:
       // an approval that no longer stands is refused with the reason its run ended for
@@ -645,7 +651,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
 // ---- a draft proposed from a sentence, opened from a template, or made from something saved --------------------
 // (desk_engine/studio/propose.py, templates.py, saved.py)
 export type Question = { code: string; step: number; names?: string[]; count?: number };
-export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved";
+export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
   why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string } };
 
 /** The kinds of thing a member saved that a draft can be made from (saved.py), in the order they are offered. */
@@ -707,6 +713,9 @@ export function questionWords(q: Question, titles: Map<string, string>, tr: Tr, 
       : tr("{n} of its widgets could not each be said whole in one sentence and were left out. Write what the agent reports for them yourself.", { n: q.count ?? 0 });
     case "saved_words_not_taken": return tr("Its question was not carried over: it is longer than an agent's rules may be, or it holds a placeholder or something that looks like a secret. Write what the agent does yourself.");
     case "saved_timetable_not_taken": return tr("Its timetable was not carried over: none of the builder's timetables says exactly the same times, or it keeps a clock other than the workspace's. Set when the agent runs.");
+    case "file_abilities_unknown": return tr("Left out, because this Desk has no ability by that name ({n}): {names}.", { n: q.count ?? 0, names });
+    case "file_knowledge_not_here": return tr("Left out, because no skill by that name is switched on in this workspace: {names}.", { names });
+    case "file_hidden_removed": return tr("The file's words held characters nobody can see, and they were taken out: {n}. Read its words with care.", { n: q.count ?? 0 });
     default: return q.code;
   }
 }
@@ -716,6 +725,37 @@ export function rulesWords(why: string | null, tr: Tr): string {
   return why === "no_model" || why === "no_api_key" ? tr("No model is set up, so your sentence was sorted into the form by plain rules.")
     : why === "sealed" ? tr("This workspace keeps its data inside the organization and its model is outside it, so your sentence was sent nowhere. It was sorted into the form by plain rules.")
       : tr("The model did not answer in a form the Desk could read, so your sentence was sorted into the form by plain rules.");
+}
+
+// ---- an agent as a file (desk_engine/studio/portable.py) --------------------------------------------------------
+/** What an agent's file is: the name of its format and the version of it this Desk writes and reads, how its name
+ *  ends, and how large one may be. engine/tests keeps these the same as the engine's. */
+export const AGENT_FILE = { format: "ofintech-desk-agent", version: 1, suffix: ".agent.json", chars: 200000 } as const;
+export type LeftOut = { code: string; count?: number };
+/** An agent taken out as a file: the document itself, what to call it, and what of the agent it does not carry. */
+export type AgentFile = { file: unknown; name: string; left_out: LeftOut[] };
+/** Every part of an agent its file leaves behind (portable.py LEFT_OUT). */
+export const FILE_LEFT_OUT = ["delivery", "own_skills", "policy_rules", "timezone"];
+
+/** One part of an agent that its file does not carry, said to the person who took the file out. */
+export function fileLeftOutWords(item: LeftOut, tr: Tr): string {
+  switch (item.code) {
+    case "delivery": return tr("Who is told the result, where, and whether a person reads it first. Where the file is brought in, the result goes to the person who brings it in until they say otherwise.");
+    case "own_skills": return tr("Skills this workspace wrote or imported itself: {n}. A file names only the skills every Desk has.", { n: item.count ?? 0 });
+    case "policy_rules": return tr("Rules approved from this workspace's policies: {n}. Each rests on a document that stays here.", { n: item.count ?? 0 });
+    case "timezone": return tr("The clock its timetable keeps. The timetable is read on the clock of the workspace the file is brought into.");
+    default: return item.code;
+  }
+}
+
+/** What a person chose from their disk, read as the one JSON document an agent's file is. Nothing when it is not
+ *  JSON at all; what it holds is for the Desk to refuse or take, not for the browser. */
+export function parseAgentFile(text: string): { document: unknown } | null {
+  try {
+    return { document: JSON.parse(text) };
+  } catch {
+    return null;
+  }
 }
 
 // ---- a policy read for rules (desk_engine/studio/policy.py) -----------------------------------------------------

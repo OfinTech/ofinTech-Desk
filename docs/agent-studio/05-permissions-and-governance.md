@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step T7. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step E1. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -375,10 +375,38 @@ What is counted of an agent's runs afterwards, and what follows from it
 - **Who acts on it.** A person: the agent's owner, by saving a new version and switching it on, as for any other
   change.
 
+### An agent as a file
+
+An agent can be taken out of a Desk as a file and a file can be brought in as a draft
+(`engine/desk_engine/studio/portable.py`; `engine/tests/test_agent_studio_portable.py`;
+`07-agent-configuration-schema.md`, "An agent as a file").
+
+- **A file grants nothing.** It names abilities; it does not give them. What a draft from a file may call is
+  decided where the file arrives, for the person who brings it in, from the registry and the workspace's own
+  switches: an ability that only reads the workspace's own data or calculates, and that this person can use
+  here, arrives ticked. Every other ability the file names is listed for the person to tick or not, and a name
+  this Desk has no ability for is dropped (`test_what_it_may_do_is_decided_where_it_arrives_and_not_by_the_file`).
+- **A file names no audience, no reading and no clock.** The draft's result goes to the person who brought the
+  file in, and its timetable is read on the workspace's clock. A file that tries to say otherwise is refused
+  whole (`test_a_file_that_holds_anything_but_what_a_file_holds_is_refused_whole`).
+- **A file switches nothing on.** Reading one saves nothing. The person saves the draft, and it is then their
+  draft; it runs when they switch it on, under the checks every agent is switched on under
+  (`test_a_file_arrives_as_a_draft_with_nothing_saved_and_is_never_switched_on_by_itself`).
+- **Who may.** Whoever can make an agent in the workspace: an editor or above. A viewer reads an agent on its
+  page and takes no file. Taking a file out and reading one are each written to the audit log, with who did it
+  and the file's fingerprint (`test_taking_one_out_is_for_those_who_can_make_one_and_is_written_down_without_its_words`,
+  `test_bringing_one_in_is_for_those_who_can_make_an_agent_here`).
+- **What leaves.** The agent's words, the names of its abilities and of built-in skills, its timetable and what it
+  says about memory. Nothing of the workspace, of its people, of the agent's history, of a policy or of a skill
+  the workspace wrote (`test_what_arrives_is_the_agents_work_and_nothing_of_the_workspace_it_left`). An editor can
+  already read every agent of the workspace and copy its words by hand; a file is that, in one piece.
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
+| Taking an agent out as a file | An editor or above, of that workspace: whoever could make a copy of it there. Not a viewer |
+| What an agent made from a file may read and do | The person who brings the file in, in the builder, from what the Desk allows them there. Not the file |
 | Reading how an agent has done: the counts of its runs, what people decided, what it used and what that cost | Its owner and the workspace's admins. Nobody else |
 | Changing an agent because of how it has done | Its owner, by saving a new version and switching it on. Not the Desk: a suggestion is read, and nothing applies one |
 | Whether an agent's runs are told what the workspace saved as memory, and how old a memory may be for it | Its owner, in the version |
@@ -433,7 +461,9 @@ version by somebody other than its owner; a rule that the person who decides an 
 owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
 server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
 off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
-which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a page of
+which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a file
+for a team; a signature on a file, or anything that says who wrote one; a setting by which an admin stops
+editors taking agents out or bringing files in; a page of
 how every agent of a workspace has done, for its admins; a budget that stops an agent when its runs have cost a set
 amount. An agent that runs alone is under the limits of any turn of the
 assistant (16 steps a turn, a timeout for each tool) and the day a run may last.

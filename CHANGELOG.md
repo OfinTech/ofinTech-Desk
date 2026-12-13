@@ -247,6 +247,24 @@ migrations are applied automatically on start-up and are never rewritten once re
     editor, the agent's owner and an admin as the API reference says, with a route the reference does not list
     failing the test; and what a team's run holds is in nothing a member who does not oversee the team is given,
     and in no log, hook or audit entry.
+  - *An agent as a file.* An agent can be taken out of a Desk as a file and brought into another one: **Take out
+    as a file** on an agent's page, **Start from a file** where a new agent begins
+    (`GET /api/w/{ws}/agents/{id}/export`, `POST /api/w/{ws}/agent-files`). The file is one JSON document,
+    `….agent.json`: the name of its format, the version of it, and the part of an agent's configuration that
+    means the same thing in any Desk (its name, what it is for, its responsibilities, its rules, the names of its
+    abilities and of built-in skills, its timetable, what it says about memory). It holds nothing of the
+    workspace, of its people or of the agent's history, and it leaves behind, and says so to the person who took
+    it out, what belongs to the workspace: rules approved from a policy, skills the workspace wrote, the clock a
+    timetable named, and who is told the result. **A file is data and grants nothing.** One that holds any other
+    field (a step, a script, a tool to call, an audience) is refused as a whole. Reading a file saves nothing and
+    switches nothing on: it fills in the builder, like a template. What the draft may do is decided where the
+    file arrives, for the person who brings it in: only an ability that reads the workspace's own data or
+    calculates arrives ticked, every other one the file names is listed for the person to tick or not, a name
+    this Desk has no ability for is dropped and named, and the result goes to that person alone. Characters
+    nobody can see are taken out of a file's words, and the page says how many there were. Both are for those who
+    can make an agent in the workspace, and both are written to the audit log with the file's fingerprint and
+    none of its words. A team has no file, and a file is not signed.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "An agent as a file".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.
@@ -495,6 +513,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
+  was not UTF-8, or that was nested deeper than it can be read (a hundred thousand `[`), was not caught where a
+  malformed one is: the request ended in a server error (500) with a traceback in the log, on any route that takes
+  a body, signed in or not. Both are now answered like any other body that is not JSON (422).
+  (`tests/test_adversarial.py`.)
 - **A figure the assistant made up is no longer found the next time it searches for it.** After each answer the
   Desk lists the numbers it found in nothing that was read. It counted every answer of a tool as something read,
   and `search_workspace` answers with lines out of earlier conversations: so a number an earlier answer had made
