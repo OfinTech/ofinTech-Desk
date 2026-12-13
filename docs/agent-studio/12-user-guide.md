@@ -1,6 +1,6 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T5: an agent made from a sentence, from a
+**What this file is.** How to use Agent Studio as it stands after step T6: an agent made from a sentence, from a
 template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
 after; rules approved one by one from a policy document; what an agent is told from the workspace's memory; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
@@ -280,6 +280,7 @@ Worth knowing:
   corrected, archived or deleted. Everybody in the workspace sees this list, and it holds nobody's personal
   memory. While a newer version waits to be switched on, it describes the version that is at work. A team has no
   such list.
+- **How it has done**: shown to the owner and to admins (below).
 - **Tests**: shown to the owner and to admins. Each test with what it was tried on and how it ended; opening one
   shows its report (below).
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
@@ -299,6 +300,45 @@ What you can do there:
 | **Make a copy** | Anybody with the editor role | A new draft that is yours, with none of the original's history and nothing switched on |
 | **Put in the archive** / **Take out of the archive** | The owner or an admin; the owner takes it out | In the archive an agent cannot run or be changed. It comes out as a draft |
 | **Delete** | The owner or an admin | The agent and its versions are removed, and its tests with them. Its runs and what the audit log says about it are kept |
+
+### How it has done
+
+On an agent's page, for its owner and the workspace's admins. Choose **The last 7 days**, **The last 30 days** or
+**The last 90 days**. Everything in it is counted from what the Desk kept of the agent's runs. No model is asked
+how the agent did, and nothing is taken from what a model said of its own work.
+
+| Part | What it says |
+|---|---|
+| **Runs** | How many started, and how many finished, failed, were stopped, were rejected by the person who read the result, or are under way. Under it: how many the Desk stopped because nobody decided in time, what started them (its timetable, a person, a team's plan), the times of its timetable that did not run, how many were tried again after a failure, and what the same number of days before looked like |
+| **What people decided** | The results a person was asked to read before delivery, and how each ended: approved as written, approved after changes were asked, rejected, sent back and not read again, closed without a decision, or still waiting. The actions it proposed, the same way. How often a person asked for changes, and how long the decisions took |
+| **How long a run took** | From its start to its end, the time it waited for a person included: half of the runs took this long or less, and the longest took this long |
+| **Calls of abilities** | How many it asked for, how many failed, and how many were refused because what it asked for is not one of its abilities, with the names it asked for |
+| **Figures in its results** | In how many results every figure was found in what was read or in saved memory, in how many a figure was found in nothing, and in how many a figure came from saved memory |
+| **What it used** | The calls to the model and the tokens in and out, as the provider reported them, and under them what that cost |
+| **What ended more than one run** | An error or a reason that ended two runs or more, with how many |
+| **By version** | When more than one version ran in the period: the runs and the decided results of each |
+| **Worth a look** | Sentences about what the counts show, when something happened at least twice |
+
+Three things to know when you read it.
+
+**What people decided is not accuracy.** Under the decisions the page says so: they are decisions people made,
+nothing independent says what each result should have been, and a result that was approved as written can still
+be wrong. The Desk shows no accuracy, no score and no percentage for an agent, here or anywhere else.
+
+**The cost is worked out.** It is the tokens of the runs at the rate an admin entered for the model under
+**Settings**, **Usage**, **Token rates**. The page writes it as *Worked out, not a bill*, by the currency of the
+rate, and says how many runs it covers. Runs whose model had no rate are counted apart and are in no amount. With
+no rate entered, no cost is shown: the page says that none is stated.
+
+**Nothing under "Worth a look" changes the agent.** Each sentence is read from the counts by a fixed rule: results
+sent back or rejected, the same error ending several runs, calls for something that is not one of its abilities,
+results with a figure found in nothing, times of its timetable that did not run, runs ended because nobody decided
+in time, decisions that took more than a day. None of them can be applied by pressing something, none tells you
+to stop having the agent's results read, and none gives the agent anything. If you agree with one, change the
+agent yourself: **Edit**, save, and switch the new version on.
+
+For a team the page counts the team's own runs, and what they used is what the runs of their steps used. Each step
+of the plan at which a person reads is counted as a reading of its own.
 
 ## An agent on a timetable
 
@@ -637,6 +677,11 @@ people as if it had been checked. These are enforced by the engine on every step
 - A run cannot be stopped in the moment it is delivering its result or carrying out something a person approved.
   The page says so; a moment later it can.
 - A test's own messages (why it failed, for example) and the words of each action it lists are in English.
+- How an agent has done is counted for the last 7, 30 or 90 days, from the newest 2,000 runs of the period (the
+  page says when there were more), each time the page is opened. There is no such page for all the agents of a
+  workspace together, nothing to download, and no accuracy: the Desk has nothing to measure one against. An
+  error's own words under **What ended more than one run** are as the engine or the provider wrote them, in
+  English.
 - A policy is read from a document's text as the Desk extracted it when the document was added. It is not read
   again from the file, and a table or a scan that was extracted badly is read badly. The plain rules know lists of
   words in English, Arabic, Spanish and French; a rule written another way is not proposed, and you can type it

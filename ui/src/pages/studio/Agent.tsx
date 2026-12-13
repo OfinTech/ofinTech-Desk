@@ -8,10 +8,11 @@ import { Markdown } from "../../lib/markdown";
 import { lang, tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
-  MEMORY_LEFT_OUT, PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, memoryLeftOutWords, memoryNothingWords,
-  memoryWhyWords, onSlotClock, readConfig, runEventWords, runReasonWords, scheduleWords, slotWords,
-  type Ability, type Agent, type AgentConfig, type AgentSummary, type MemoryView, type PartOf, type RunActivity, type RunRow,
-  type TeamProgress,
+  MEMORY_LEFT_OUT, PERFORMANCE_DAYS, PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, costWords, decisionsWords,
+  memoryLeftOutWords, memoryNothingWords, memoryWhyWords, noAccuracyWords, onSlotClock, readConfig, repeatedErrorWords, runEventWords,
+  runReasonWords, scheduleWords, slotWords, suggestionWords, tookWords,
+  type Ability, type Agent, type AgentConfig, type AgentSummary, type MemoryView, type PartOf, type Performance, type RunActivity,
+  type RunRow, type TeamProgress,
 } from "../../lib/studio";
 import { PlanProgress, planNames } from "./Plan";
 import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, clockTime, filled, translated, useAgents, useCatalog } from "./parts";
@@ -224,6 +225,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
             onChanged={() => { reload(); }} />}
         </div>
       </div>
+      {a.can.tests && <HowItHasDone agent={a} stamp={runList.rows[0]?.id ?? ""} />}
       {a.can.tests && <Tests agent={a} open={testId} onOpen={setTestId} stamp={tested} />}
 
       {(a.can.duplicate || a.can.archive || a.can.unarchive || a.can.delete) && (
@@ -311,6 +313,126 @@ function Remembered({ agent: a, stamp }: { agent: Agent; stamp: string }): React
           {v.use && (a.in_teams || []).length > 0 && <p className="xs muted">{tr("As a step of a team's plan it is also told what bears on what it is handed.")}</p>}
           <p className="xs muted" style={{ marginBottom: 0 }}><a href="#/memory">{tr("A memory is corrected, put away or deleted on the Memory page.")}</a></p>
         </>
+      )}
+    </section>
+  );
+}
+
+/** How the agent has done over a period, for its owner and the workspace's admins: counts of what the Desk kept of
+ *  its runs. What people decided is shown as what they decided, with the sentence that it is not accuracy; the cost
+ *  is marked as worked out; and what is worth a look is said in sentences that change nothing. `stamp` changes when
+ *  a run was added, so the counts are read again after one. */
+function HowItHasDone({ agent: a, stamp }: { agent: Agent; stamp: string }): ReactNode {
+  const { ws } = useApp();
+  const [days, setDays] = useState<number>(30);
+  const seen = useLoad(() => get<Performance>(wsPath(ws, `/agents/${a.id}/performance?days=${days}`)), [ws.id, a.id, days, stamp]);
+  const p = seen.data;
+  const read = p?.decisions.readings;
+  const acts = p?.decisions.actions;
+  const tokens = p?.usage.tokens || {};
+  const decidedIn = p ? tookWords(p.decisions.time_to_decide, "decisions", tr) : null;
+  const lasted = p ? tookWords(p.duration, "runs", tr) : null;
+  return (
+    <section className="panel panel-pad studio-performance section" aria-label={tr("How it has done")}>
+      <div className="spread">
+        <h2 className="h3" style={{ margin: 0 }}>{tr("How it has done")}</h2>
+        <label className="row small"><span className="muted">{tr("Period")}</span>
+          <select className="select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {PERFORMANCE_DAYS.map((d) => <option key={d} value={d}>{tr("The last {n} days", { n: d })}</option>)}
+          </select></label>
+      </div>
+      <p className="xs muted">{tr("Counted from what the Desk kept of its runs. No model was asked, and nothing is taken from what a model said of its own work.")}</p>
+      <ErrorBox error={seen.error} />
+      {!p ? (seen.error ? null : <Loading />) : p.runs.started === 0 && p.runs.passed_over === 0 ? (
+        <p className="small muted">{tr("No runs in this period.")}{p.previous.started > 0 ? <>{" "}{tr("In the {days} days before it: {n} started, {failed} failed.", { days: p.days, n: p.previous.started, failed: p.previous.failed })}</> : null}</p>
+      ) : (
+        <dl className="facts">
+          <div>
+            <dt>{tr("Runs")}</dt>
+            <dd>
+              {tr("Started: {n}. Finished: {done}. Failed: {failed}. Stopped: {stopped}. Rejected by the person who read the result: {rejected}. Under way: {under}.",
+                { n: p.runs.started, done: p.runs.done, failed: p.runs.failed, stopped: p.runs.stopped, rejected: p.runs.rejected, under: p.runs.under_way })}
+              {p.runs.undecided > 0 && <div className="small muted">{tr("Stopped by the Desk because nobody decided in time: {n}.", { n: p.runs.undecided })}</div>}
+              <div className="small muted">{tr("Started by its timetable: {a}. By a person: {b}. As a step of a team: {c}.", { a: p.runs.how.schedule, b: p.runs.how.manual, c: p.runs.how.team })}</div>
+              {p.runs.passed_over > 0 && <div className="small muted">{tr("Times of its timetable that did not run: {n}.", { n: p.runs.passed_over })}</div>}
+              {p.runs.tried_again > 0 && <div className="small muted">{tr("Tried again after a failure: {n}.", { n: p.runs.tried_again })}</div>}
+              {p.runs.waiting_to_try > 0 && <div className="small muted">{tr("Waiting to be tried again: {n}.", { n: p.runs.waiting_to_try })}</div>}
+              <div className="small muted">{tr("In the {days} days before it: {n} started, {failed} failed.", { days: p.days, n: p.previous.started, failed: p.previous.failed })}</div>
+              {p.cut && <div className="small muted">{tr("Only the newest runs of the period were read: there were more than this page counts.")}</div>}
+            </dd>
+          </div>
+          {read && acts && (read.asked > 0 || acts.asked > 0) && (
+            <div>
+              <dt>{tr("What people decided")}</dt>
+              <dd>
+                {read.asked > 0 && <>{p.kind === "team"
+                  ? tr("Times a person was asked to read what the plan had produced, at one of its steps or before its report was delivered: {n}.", { n: read.asked })
+                  : tr("Results a person was asked to read before delivery: {n}.", { n: read.asked })}{" "}{decisionsWords(read, tr)}</>}
+                {p.decisions.changes_asked > 0 && <div className="small muted">{tr("Times a person asked for changes: {n}.", { n: p.decisions.changes_asked })}</div>}
+                {acts.asked > 0 && <div>{tr("Actions it proposed: {n}. Approved: {a}. Rejected: {b}. Sent back for changes: {e}. Closed without a decision: {c}. Waiting: {d}.",
+                  { n: acts.asked, a: acts.approved, b: acts.rejected, e: acts.sent_back, c: acts.closed, d: acts.waiting })}</div>}
+                {decidedIn && <div className="small muted">{decidedIn}</div>}
+                <p className="notice small" style={{ margin: "6px 0 0" }}>{noAccuracyWords(tr)}</p>
+              </dd>
+            </div>
+          )}
+          {lasted && (
+            <div>
+              <dt>{tr("How long a run took")}</dt>
+              <dd>{lasted}</dd>
+            </div>
+          )}
+          {p.calls.made > 0 && (
+            <div>
+              <dt>{tr("Calls of abilities")}</dt>
+              <dd>{tr("Asked for: {n}. Of these, failed: {failed}. Refused, because what it asked for is not one of its abilities: {refused}.",
+                { n: p.calls.made, failed: p.calls.failed, refused: p.calls.refused })}
+                <div className="small muted">{tr("Runs that asked for a call: {of}. Runs in which a call failed or was refused: {n}.", { of: p.calls.runs_with, n: p.calls.runs_with_exceptions })}</div>
+                {p.calls.refused_names.length > 0 && <div className="small muted">{tr("It asked for:")}{" "}<bdi>{p.calls.refused_names.join(", ")}</bdi></div>}</dd>
+            </div>
+          )}
+          {p.figures.results > 0 && (
+            <div>
+              <dt>{tr("Figures in its results")}</dt>
+              <dd>{tr("Results: {n}. Every figure found in what was read or in saved memory: {a}. With a figure found in nothing: {b}. With a figure from saved memory: {c}.",
+                { n: p.figures.results, a: p.figures.all_found, b: p.figures.with_not_found, c: p.figures.with_from_memory })}
+                {p.figures.not_checked > 0 && <div className="small muted">{tr("With no check kept beside them: {n}.", { n: p.figures.not_checked })}</div>}</dd>
+            </div>
+          )}
+          {p.usage.model_calls > 0 && (
+            <div>
+              <dt>{tr("What it used")}</dt>
+              <dd>{tr("Calls to the model: {calls}. Tokens in: {in}. Tokens out: {out}.",
+                { calls: p.usage.model_calls, in: fmtNumber(tokens.input_tokens || 0, 0), out: fmtNumber(tokens.output_tokens || 0, 0) })}
+                {costWords(p.cost, tr).map((c, i) => (
+                  <div key={i} className="small muted">{c.amount ? filled(c.text, { amount: fmtMoney(c.amount.amount, c.amount.currency) }) : c.text}</div>))}</dd>
+            </div>
+          )}
+          {p.errors.length > 0 && (
+            <div>
+              <dt>{tr("What ended more than one run")}</dt>
+              <dd><ul className="studio-plain">{p.errors.map((e, i) => (
+                <li key={i}>{tr("{n} runs:", { n: e.count })}{" "}<bdi>{repeatedErrorWords(e, tr)}</bdi></li>))}</ul></dd>
+            </div>
+          )}
+          {p.by_version.length > 1 && (
+            <div>
+              <dt>{tr("By version")}</dt>
+              <dd><ul className="studio-plain">{p.by_version.map((v) => (
+                <li key={v.version}>{tr("Version {v}. Runs: {n}. Failed: {failed}. Results a person decided: {read}. Approved as written: {written}.",
+                  { v: v.version, n: v.started, failed: v.failed, read: v.readings, written: v.approved_as_written })}</li>))}</ul></dd>
+            </div>
+          )}
+          {p.suggestions.length > 0 && (
+            <div>
+              <dt>{tr("Worth a look")}</dt>
+              <dd>
+                <ul className="studio-plain">{p.suggestions.map((s) => <li key={s.code}>{suggestionWords(s, tr)}</li>)}</ul>
+                <p className="xs muted" style={{ margin: "6px 0 0" }}>{tr("These are read from the counts above by fixed rules. Nothing is changed by them: an agent changes when a person saves a new version of it and switches it on.")}</p>
+              </dd>
+            </div>
+          )}
+        </dl>
       )}
     </section>
   );

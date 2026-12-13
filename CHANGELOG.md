@@ -217,6 +217,23 @@ migrations are applied automatically on start-up and are never rewritten once re
     runs said. `engine/desk_engine/studio/learning.py` defines what a component that learnt from people's
     decisions would be handed (codes and counts) and has nothing behind it.
     `docs/agent-studio/07-agent-configuration-schema.md`, "Memory".
+  - *How an agent has done.* An agent's page has a part of that name, for its owner and the workspace's admins,
+    over the last 7, 30 or 90 days (`GET /api/w/{ws}/agents/{id}/performance`). Every number in it but the cost is
+    counted from what the Desk kept of the agent's runs: how many started and how each ended, the times of its
+    timetable that did not run, the results a person was asked to read and the actions it proposed with what
+    people decided, how often a person asked for changes, how long decisions and runs took, the calls that failed
+    or were refused, what the check of its results' figures found, and the model's calls and tokens. No model is
+    asked, and nothing is taken from what a model said of its own work. **What people decided is never shown as
+    accuracy**: it is given as counts of decisions with no share worked out from them, the page says beside them
+    that a result approved as written can still be wrong, and the Desk states no accuracy for an agent because it
+    has nothing independent to measure one against. **The cost is worked out and is said to be**: the tokens at the
+    rate entered for the model under Settings, Usage, by currency, for the runs whose model had a rate; with no
+    rate entered no cost is shown. Under **Worth a look** the page says, by seven fixed rules, what happened at
+    least twice (results sent back, the same error, calls for something that is not one of its abilities, figures
+    found in nothing, times that did not run, runs ended because nobody decided, decisions that took more than a
+    day). A suggestion is a sentence: nothing applies one, none says to give the agent more or to stop reading its
+    results, and an agent changes only when a person saves a new version and switches it on.
+    `docs/agent-studio/08-workflow-engine.md`, "How an agent has done".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

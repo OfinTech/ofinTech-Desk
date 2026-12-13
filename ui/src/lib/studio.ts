@@ -611,6 +611,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_changed": return tr("The agent was changed while you were working. Open it again and try once more.");
     case "agent_unknown_names": return tr("The agent names an ability or a skill that does not exist here any more. Remove it and save again.");
     case "agent_unreadable": return tr("This version cannot be read by this Desk. Save the agent again.");
+    case "agent_performance_days": return tr("Choose the last 7, 30 or 90 days.");
     case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
     case "agent_running": return tr("This agent is already running. Wait for that run to end, or stop it.");
     case "agent_missing_data": return tr("This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.");
@@ -1531,6 +1532,112 @@ export function memoryNothingWords(view: MemoryView, tr: Tr): string | null {
   if (!view.use) return tr("This agent runs without memory.");
   if (view.told.length) return null;
   return view.saved ? tr("Nothing this workspace saved bears on its task.") : tr("This workspace has saved no memory yet.");
+}
+
+// ---- how an agent has done (studio/performance.py) -------------------------------------------------------------
+/** How long something took over the times it happened: how many times, the median and the longest, in seconds. */
+export type Span = { count: number; median: number | null; longest: number | null };
+/** What the Desk counted of an agent's runs over a period. Every number is a count of rows it kept, but the cost,
+ *  which is worked out (`estimated`). `accuracy` is always empty: nothing independent says what a result should
+ *  have been, and what people decided is not that. */
+export type Performance = {
+  days: number; from: number; to: number; kind: "agent" | "team"; cut: boolean;
+  runs: { started: number; done: number; failed: number; stopped: number; rejected: number; under_way: number; undecided: number;
+    passed_over: number; waiting_to_try: number; tried_again: number; how: { schedule: number; manual: number; team: number } };
+  decisions: {
+    readings: { asked: number; approved_as_written: number; approved_after_changes: number; rejected: number; sent_back: number;
+      closed: number; waiting: number };
+    actions: { asked: number; approved: number; rejected: number; sent_back: number; closed: number; waiting: number };
+    changes_asked: number; time_to_decide: Span };
+  duration: Span;
+  calls: { made: number; failed: number; refused: number; refused_names: string[]; runs_with: number; runs_with_exceptions: number };
+  figures: { results: number; not_checked: number; all_found: number; with_not_found: number; with_from_memory: number };
+  usage: { model_calls: number; tokens: Record<string, number> };
+  cost: { by_currency: { currency: string; amount: number; runs: number }[]; priced_runs: number; unpriced_runs: number };
+  errors: { what: string; code: boolean; count: number }[];
+  accuracy: null; accuracy_why: string; estimated: string[];
+  by_version: { version: number; started: number; done: number; failed: number; readings: number; approved_as_written: number;
+    sent_back: number }[];
+  previous: { started: number; done: number; failed: number; readings: number; approved_as_written: number };
+  suggestions: Suggestion[];
+};
+/** Something the counts give a person reason to look at: a code, where to look, and the counts it rests on. */
+export type Suggestion = { code: string; about: string; facts: { n?: number; of?: number; what?: string; coded?: boolean; names?: string[];
+  hours?: number } };
+/** The periods that can be asked for, in days; what a suggestion can be, and where it points (performance.py). */
+export const PERFORMANCE_DAYS = [7, 30, 90] as const;
+export const PERFORMANCE_SUGGESTIONS = ["sent_back", "same_error", "refused_calls", "figures_not_found", "passed_over", "nobody_decided",
+  "slow_decisions"] as const;
+export const PERFORMANCE_ABOUT = ["instructions", "schedule", "review", "runs"] as const;
+
+/** A length of time in the largest unit that says it plainly, rounded to the nearest whole one. A unit is used
+ *  from one and a half of it up, so that only a second can be one of something. */
+export function spanWords(seconds: number, tr: Tr): string {
+  if (seconds < 90) return Math.round(seconds) === 1 ? tr("1 second") : tr("{n} seconds", { n: Math.round(seconds) });
+  if (seconds < 90 * 60) return tr("{n} minutes", { n: Math.round(seconds / 60) });
+  if (seconds < 36 * 3600) return tr("{n} hours", { n: Math.round(seconds / 3600) });
+  return tr("{n} days", { n: Math.round(seconds / 86400) });
+}
+
+/** How long something took over the times it happened, as a sentence: nothing where it never happened, the one
+ *  time where it happened once, and otherwise the median and the longest. `what` says which of the two it is. */
+export function tookWords(span: Span, what: "decisions" | "runs", tr: Tr): string | null {
+  if (span.count < 1 || span.median === null || span.longest === null) return null;
+  const median = spanWords(span.median, tr), longest = spanWords(span.longest, tr);
+  if (what === "decisions") {
+    return span.count === 1 ? tr("One decision, made {median} after it was asked.", { median })
+      : tr("Half of the {n} decisions were made within {median} of being asked. The longest took {longest}.", { n: span.count, median, longest });
+  }
+  return span.count === 1 ? tr("One run ended. It took {median} from start to end, the time it waited for a person included.", { median })
+    : tr("Half of the {n} runs that ended took {median} or less from start to end, the time they waited for a person included. The longest took {longest}.",
+      { n: span.count, median, longest });
+}
+
+/** What ended more than one run the same way: the Studio's own reason in the reader's words where it gave one, the
+ *  error's first words otherwise. */
+export function repeatedErrorWords(e: { what: string; code: boolean }, tr: Tr): string {
+  return (e.code && runReasonWords(e.what, tr)) || e.what;
+}
+
+/** What people decided about the results they read, as counts. Never a share and never a word for being right: a
+ *  result approved as written is a result somebody approved. */
+export function decisionsWords(r: Performance["decisions"]["readings"], tr: Tr): string {
+  return tr("Approved as written: {a}. Approved after changes were asked: {b}. Rejected: {c}. Sent back and not read again: {d}. Closed without a decision: {e}. Waiting: {f}.",
+    { a: r.approved_as_written, b: r.approved_after_changes, c: r.rejected, d: r.sent_back, e: r.closed, f: r.waiting });
+}
+
+/** Why no accuracy is shown, said wherever what people decided is shown. */
+export function noAccuracyWords(tr: Tr): string {
+  return tr("These are decisions people made, not a measure of how accurate the agent is. Nothing independent says what each result should have been, so the Desk states no accuracy. A result that was approved as written can still be wrong.");
+}
+
+/** What the model's calls cost, and that it is worked out and not a bill: one sentence for each currency a rate was
+ *  entered in, one for the runs whose model had no rate, or that no cost can be stated at all. `{amount}` is left
+ *  for the page to fill with the amount in its currency. */
+export function costWords(cost: Performance["cost"], tr: Tr): { text: string; amount?: { amount: number; currency: string } }[] {
+  const out: { text: string; amount?: { amount: number; currency: string } }[] = cost.by_currency.map((c) => ({
+    text: tr("Worked out, not a bill: {amount}. It is the tokens of the runs whose model had a rate entered, at that rate. Runs it covers: {n}.", { n: c.runs }),
+    amount: c }));
+  if (cost.unpriced_runs > 0) {
+    out.push({ text: out.length ? tr("Runs whose model had no rate entered, so that their cost is not stated: {n}.", { n: cost.unpriced_runs })
+      : tr("No rate is entered for its model, so no cost is stated.") });
+  }
+  return out;
+}
+
+/** A suggestion as a sentence. It says what was counted and where to look, and never to take a control away. */
+export function suggestionWords(s: Suggestion, tr: Tr): string {
+  const f = s.facts;
+  switch (s.code) {
+    case "sent_back": return tr("{n} of the {of} results a person decided were sent back or rejected. Its rules may not say what its readers expect.", { n: f.n ?? 0, of: f.of ?? 0 });
+    case "same_error": return tr("{n} runs ended the same way: {what}", { n: f.n ?? 0, what: repeatedErrorWords({ what: f.what || "", code: Boolean(f.coded) }, tr) });
+    case "refused_calls": return tr("It asked {n} times for something that is not one of its abilities ({names}). Its rules may describe work it was not given the means for.", { n: f.n ?? 0, names: (f.names || []).join(", ") || "—" });
+    case "figures_not_found": return tr("{n} of its {of} results held a figure found in nothing. Its rules may ask for a figure that none of its abilities reads.", { n: f.n ?? 0, of: f.of ?? 0 });
+    case "passed_over": return tr("{n} times of its timetable did not run. The list of runs says why each was passed over.", { n: f.n ?? 0 });
+    case "nobody_decided": return tr("{n} runs were ended with nothing delivered, because nobody decided in time.", { n: f.n ?? 0 });
+    case "slow_decisions": return tr("Half of the {n} decisions took {hours} hours or more. A run waits for as long as nobody has decided.", { hours: f.hours ?? 0, n: f.n ?? 0 });
+    default: return s.code;
+  }
 }
 
 /** One event of a run, as a sentence. `{name}` and `{title}` are left for the page to fill. */

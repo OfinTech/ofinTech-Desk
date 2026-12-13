@@ -815,7 +815,8 @@ class TheReport(unittest.TestCase):
         # the two browser checks it names are there, with the journeys it lists
         for script, journeys in (("agent_studio.py", ("in_english", "in_arabic", "from_a_template", "from_a_sentence", "a_test",
                                                       "on_its_timetable", "asked_and_decided", "a_team", "a_flow",
-                                                      "from_something_saved", "a_policy_into_rules", "what_it_remembers")),
+                                                      "from_something_saved", "a_policy_into_rules", "what_it_remembers",
+                                                      "how_it_has_done")),
                                  ("agent_studio_members.py", ("somebody_tries_what_is_not_theirs", "a_role_is_taken_away_while_a_run_waits",
                                                               "the_data_is_gone_when_the_time_comes", "the_books_hold_an_order"))):
             text = (self.ROOT / "e2e" / script).read_text(encoding="utf-8")

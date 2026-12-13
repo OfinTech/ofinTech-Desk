@@ -936,6 +936,10 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-memory-view .studio-plain { margin-block: var(--s2); gap: var(--s2); }
 .studio-memory-view .studio-plain > li { min-width: 0; overflow-wrap: anywhere; }
 .studio-memory-by { display: block; }
+/* How an agent has done: the same two columns as the description of the agent, with the period beside the heading. */
+.studio-performance .select { width: auto; }
+.studio-performance .studio-plain { gap: 2px; }
+.studio-performance dd { overflow-wrap: anywhere; }
 
 .studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */

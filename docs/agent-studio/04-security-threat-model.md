@@ -6,14 +6,14 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step T5, the fifth of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
+State: step T6, the sixth of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
 an agent's runs through the workflow engine, the section's pages, a draft proposed from a sentence, five
 templates with the synthetic books they are tried on, the test run, the timetable, an agent's approvals with
 the account of what it did, a team: a plan whose steps are runs of its owner's agents, and since T2 steps of a plan
 that the Desk does by its own code, a condition on a figure of the books, a communication that waits for approval,
 and the working copy the builder keeps, since T3 a draft made from something a member saved, since T4 a policy
-document read for rules that a person approves one by one, and since T5 what a run of an agent is told from the
-workspace's memory. A row names the step that
+document read for rules that a person approves one by one, since T5 what a run of an agent is told from the
+workspace's memory, and since T6 the counts of how an agent has done. A row names the step that
 closed it and the tests that hold it: those of S1 are in `engine/tests/test_agent_studio_record.py`, those of S2 in
 `engine/tests/test_agent_studio_abilities.py`, those of S4 in `engine/tests/test_agent_studio_propose.py`, those
 of S5 in `engine/tests/test_agent_studio_templates.py`, those of S6 in
@@ -21,8 +21,9 @@ of S5 in `engine/tests/test_agent_studio_templates.py`, those of S6 in
 those of S8 in `engine/tests/test_agent_studio_approvals.py`, those of S9 in
 `engine/tests/test_agent_studio_security.py`, those of T1 in `engine/tests/test_agent_studio_teams.py`, those
 of T2 in `engine/tests/test_agent_studio_flow.py`, those of T3 in `engine/tests/test_agent_studio_saved.py`,
-those of T4 in `engine/tests/test_agent_studio_policy.py` and those of T5 in
-`engine/tests/test_agent_studio_memory.py`, unless another file is named. The plan's closing list of tests is gone
+those of T4 in `engine/tests/test_agent_studio_policy.py`, those of T5 in
+`engine/tests/test_agent_studio_memory.py` and those of T6 in `engine/tests/test_agent_studio_performance.py`,
+unless another file is named. The plan's closing list of tests is gone
 through line by line in `15-security-test-report.md`. Rows about imports, the catalog and the gateway are open, and
 so are the limits that rows 14 and 33 still name: on an agent that runs alone, and on a workspace as a whole. What is marked covered under *Today* is what the product
 already does for workflows, approvals and the assistant, which the Studio reuses.
@@ -286,6 +287,36 @@ or to make a draft, and nothing is worked out from when or how often anybody did
 - **Row 33, how much is read:** 60,000 characters of a document and 30 rules in an answer, each said when it is
   reached; the text is read from the database, and no file is opened:
   `test_a_long_policy_is_read_from_its_start_and_says_so`.
+
+**Added to the rows above by how an agent has done (T6).** The tests are in
+`engine/tests/test_agent_studio_performance.py`. The step adds one route, which reads:
+
+- **Rows 1, 2 and 4, who reads it:** how an agent has done holds what its runs cost and the words of the errors
+  that ended them, so it is given to those who oversee the agent, its owner and the workspace's admins, and to no
+  other member; an agent of another workspace is not found, and its numbers are not this workspace's. A test is no
+  run, and another agent's runs and approvals are not counted as its own:
+  `test_it_is_for_those_who_oversee_the_agent_and_for_three_periods`,
+  `test_a_test_is_no_run_and_another_agents_runs_are_not_its_own`.
+- **Rows 5, 12 and 14, what a count or a suggestion can give an agent:** nothing. A suggestion is a code, where a
+  person would look and the counts it rests on. It carries no configuration, there is no route that applies one,
+  none is about giving the agent more abilities, and none says to stop having its results read. Reading the page
+  writes no row, whoever reads it, and leaves the agent, its versions and its state as they were:
+  `test_a_suggestion_changes_nothing`, `test_every_suggestion_has_a_place_to_look_and_none_is_about_giving_more`.
+- **Rows 8 and 32, what a model wrote, taken for a fact:** no model is asked how an agent did, and nothing is taken
+  from what a model wrote about its own work. The one thing a model wrote that is shown is the name of a call it
+  asked for and was refused, and only where that is a plain name; a sentence written where a name goes is counted
+  and not shown. An error's words are cut to 120 characters on one line:
+  `test_what_a_model_wrote_is_shown_only_where_it_is_a_plain_name_and_an_errors_words_are_cut`.
+- **A reader takes what people approved for what was right.** This is not one of the rows above, and it is the
+  plan's own line for this step: *acceptance is never shown as accuracy*. The answer has a field for accuracy that
+  is always empty, with the reason; what people decided is given as counts of decisions, with no share or rate
+  worked out from them; and the page says beside them that a result approved as written can still be wrong:
+  `test_acceptance_is_never_shown_as_accuracy`,
+  `test_what_is_said_of_how_an_agent_has_done_is_the_engines_and_never_accuracy`
+  (`test_agent_studio_interface.py`). The cost is worked out and is said to be, apart from what is counted:
+  `test_what_is_worked_out_is_told_apart_from_what_is_counted`.
+- **Rows 33 and 35, how much is read:** the newest 2,000 runs of a period, asked for in lists of 400 ids, and the
+  answer says when there were more: `test_only_the_newest_runs_of_a_busy_period_are_read_and_the_answer_says_so`.
 
 **Added to the rows above by the flow (T2).** The tests are in `engine/tests/test_agent_studio_flow.py`:
 

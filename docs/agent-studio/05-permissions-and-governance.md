@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step T5. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step T6. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -331,10 +331,32 @@ What a run of an agent is told from the workspace's memory, and who decides it
 - **A test.** It is told none, counts none as used and changes no row
   (`test_a_test_run_writes_nothing`).
 
+### How an agent has done
+
+What is counted of an agent's runs afterwards, and what follows from it
+(`engine/desk_engine/studio/performance.py`; `engine/tests/test_agent_studio_performance.py`;
+`08-workflow-engine.md`, "How an agent has done").
+
+- **Who reads it.** The agent's owner and the workspace's admins: the same people who read what its runs produced
+  and why they failed. It holds what the runs cost, so no other member is given it
+  (`test_it_is_for_those_who_oversee_the_agent_and_for_three_periods`).
+- **What it decides.** Nothing. The counts are read, and what is worth a look is said in sentences. No count and
+  no suggestion changes an ability, an audience, a reading, a timetable, a version or a state, and none can be
+  applied by pressing something: the page has nothing to press but the choice of the period
+  (`test_a_suggestion_changes_nothing`).
+- **What no suggestion says.** To give the agent more abilities, or to stop having its results read. A result that
+  was approved every time is still read every time: that people approved it is not said to mean it was right
+  (`test_acceptance_is_never_shown_as_accuracy`,
+  `test_every_suggestion_has_a_place_to_look_and_none_is_about_giving_more`).
+- **Who acts on it.** A person: the agent's owner, by saving a new version and switching it on, as for any other
+  change.
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
+| Reading how an agent has done: the counts of its runs, what people decided, what it used and what that cost | Its owner and the workspace's admins. Nobody else |
+| Changing an agent because of how it has done | Its owner, by saving a new version and switching it on. Not the Desk: a suggestion is read, and nothing applies one |
 | Whether an agent's runs are told what the workspace saved as memory, and how old a memory may be for it | Its owner, in the version |
 | What the workspace's memory holds | The people who save, correct and delete memories on the Memory page: an editor or above. Not an agent, and not the Studio |
 | Which abilities an agent has | Its owner, by saving a version and switching it on |
@@ -387,5 +409,7 @@ version by somebody other than its owner; a rule that the person who decides an 
 owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
 server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
 off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
-which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age. An agent that runs alone is under the limits of any turn of the
+which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a page of
+how every agent of a workspace has done, for its admins; a budget that stops an agent when its runs have cost a set
+amount. An agent that runs alone is under the limits of any turn of the
 assistant (16 steps a turn, a timeout for each tool) and the day a run may last.

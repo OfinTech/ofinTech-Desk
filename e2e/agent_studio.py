@@ -177,6 +177,7 @@ def main() -> int:
                 from_something_saved(pg, base, out, ws)
                 a_policy_into_rules(pg, base, out, ws)
                 what_it_remembers(pg, base, out, ws)
+                how_it_has_done(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -2013,6 +2014,136 @@ def what_it_remembers(pg: Page, base: str, out: Path, ws: str) -> None:
     assert table["From memory"] in pg.locator(".studio-cols .facts").inner_text()
     no_sideways_scroll(pg, "an agent's page with what it would be told from memory, in Arabic")
     shot(pg, out / "studio-ar-memory-agent.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def how_it_has_done(pg: Page, base: str, out: Path, ws: str) -> None:
+    """How an agent has done. Three runs of an agent whose result a person reads first: one approved as written,
+    one approved after changes were asked, one rejected. Its page counts them, says beside what people decided
+    that it is not accuracy, states no cost until a rate is entered and then says the cost is worked out, and says
+    what is worth a look in sentences that change nothing. The runs and the decisions are made through the engine;
+    what is looked at is the page."""
+    made = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+        "name": "Limit watch", "responsibilities": ["List the customers whose overdue balance is above their credit limit."],
+        "abilities": ["calc_arithmetic"], "output": {"recipients": "everyone", "channels": ["in_app"]},
+        "memory": {"use": False}}})               # whatever this workspace saved as memory, its runs are told none of it
+    aid = made["id"]
+    api(base, "POST", f"/api/w/{ws}/agents/{aid}/activate")
+    before = api(base, "GET", f"/api/w/{ws}/agents/{aid}")
+    assert before["config"]["review"]["before_delivery"] is True, before["config"]     # a result for everyone is read first
+
+    def reading(run: str, but: str = "") -> str:
+        """The reading the run waits for; with `but`, the one that is not that one."""
+        end = time.time() + 60
+        while time.time() < end:
+            waiting = [a for a in api(base, "GET", f"/api/w/{ws}/agent-approvals")["approvals"]
+                       if a.get("run_id") == run and a["id"] != but]
+            if waiting:
+                return waiting[0]["id"]
+            time.sleep(0.2)
+        raise AssertionError("the run did not come to its reading")
+
+    def ends(run: str, status: str) -> None:
+        end = time.time() + 60
+        while api(base, "GET", f"/api/w/{ws}/agents/{aid}/runs/{run}")["status"] != status:
+            assert time.time() < end, f"the run did not end as {status}"
+            time.sleep(0.2)
+
+    first = api(base, "POST", f"/api/w/{ws}/agents/{aid}/run")["run_id"]
+    api(base, "POST", f"/api/w/{ws}/approvals/{reading(first)}/decide", {"approve": True})
+    ends(first, "done")
+    second = api(base, "POST", f"/api/w/{ws}/agents/{aid}/run")["run_id"]
+    asked = reading(second)
+    api(base, "POST", f"/api/w/{ws}/agent-approvals/{asked}/changes", {"text": "Say where the figure is from."})
+    api(base, "POST", f"/api/w/{ws}/approvals/{reading(second, but=asked)}/decide", {"approve": True})
+    ends(second, "done")
+    third = api(base, "POST", f"/api/w/{ws}/agents/{aid}/run")["run_id"]
+    api(base, "POST", f"/api/w/{ws}/approvals/{reading(third)}/decide", {"approve": False})
+    ends(third, "rejected")
+
+    # -- its page ---------------------------------------------------------------------------------------------------
+    pg.goto(f"{base}/#/agents/{aid}")
+    panel = pg.locator("section.studio-performance")
+    panel.locator("dl.facts").wait_for()
+    said = panel.inner_text()
+    for words in ("How it has done",
+                  "Counted from what the Desk kept of its runs. No model was asked, and nothing is taken from what a model said of its own work.",
+                  "Started: 3. Finished: 2. Failed: 0. Stopped: 0. Rejected by the person who read the result: 1. Under way: 0.",
+                  "Started by its timetable: 0. By a person: 3. As a step of a team: 0.",
+                  "In the 30 days before it: 0 started, 0 failed.",
+                  "Results a person was asked to read before delivery: 3.",
+                  "Approved as written: 1. Approved after changes were asked: 1. Rejected: 1. Sent back and not read again: 0. "
+                  "Closed without a decision: 0. Waiting: 0.",
+                  "Times a person asked for changes: 1.",
+                  "Half of the 4 decisions were made within",
+                  # beside what people decided, what they are not
+                  "These are decisions people made, not a measure of how accurate the agent is. Nothing independent says what each "
+                  "result should have been, so the Desk states no accuracy. A result that was approved as written can still be wrong.",
+                  "Half of the 3 runs that ended took",
+                  # it reads nothing, so the figure two of its results name was found in nothing; the result written
+                  # again after changes were asked names none
+                  "Results: 3. Every figure found in what was read or in saved memory: 1. With a figure found in nothing: 2. "
+                  "With a figure from saved memory: 0.",
+                  "Calls to the model: 4.",
+                  "No rate is entered for its model, so no cost is stated.",
+                  "Worth a look",
+                  "2 of the 3 results a person decided were sent back or rejected. Its rules may not say what its readers expect.",
+                  "2 of its 3 results held a figure found in nothing. Its rules may ask for a figure that none of its abilities reads.",
+                  "These are read from the counts above by fixed rules. Nothing is changed by them: an agent changes when a person "
+                  "saves a new version of it and switches it on."):
+        assert words in said, f"the page does not say {words!r}:\n{said}"
+    # what people decided is counts: no share of anything, and no word for being right but the sentence that it is not that
+    assert "%" not in said and said.lower().count("accura") == 2, said
+    assert "Worked out, not a bill" not in said                                 # no rate, no cost: not a cost of nought
+    assert panel.locator("button").count() == 0 and panel.locator("a").count() == 0   # nothing here can be pressed to apply anything
+    no_sideways_scroll(pg, "how an agent has done")
+    every_control_is_named(pg, "how an agent has done")
+    whole(pg, panel, out / "studio-performance.png")
+
+    # -- another period is another count, asked of the engine ---------------------------------------------------------------
+    field(pg, "Period").select_option(label="The last 7 days")
+    pg.wait_for_selector("section.studio-performance >> text=In the 7 days before it: 0 started, 0 failed.")
+    assert "Started: 3." in panel.inner_text()
+
+    # -- a rate is entered for its model: the cost is stated, and said to be worked out --------------------------------------
+    model = api(base, "GET", f"/api/w/{ws}/agents/{aid}/runs/{first}/activity")["usage"]["model"]
+    api(base, "POST", f"/api/w/{ws}/prices", {"model": model, "currency": "USD", "input_per_m": 3.0, "output_per_m": 15.0,
+                                              "effective_from": "2026-01-01"})
+    pg.reload()
+    panel = pg.locator("section.studio-performance")
+    panel.locator("dl.facts").wait_for()
+    worked_out = panel.inner_text()
+    assert "Worked out, not a bill:" in worked_out and "Runs it covers: 3." in worked_out, worked_out
+    assert "No rate is entered" not in worked_out
+    # the agent is what it was: looking at how it has done changed nothing
+    after = api(base, "GET", f"/api/w/{ws}/agents/{aid}")
+    assert [after[k] for k in ("current_version", "active_version", "state", "config")] == \
+        [before[k] for k in ("current_version", "active_version", "state", "config")], after
+    whole(pg, panel, out / "studio-performance-cost.png")
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    no_sideways_scroll(pg, "how an agent has done, on a phone")
+    whole(pg, panel, out / "studio-performance-phone.png")
+    pg.set_viewport_size({"width": 1360, "height": 900})
+
+    # -- the same page in Arabic -----------------------------------------------------------------------------------------
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{aid}")
+    pg.wait_for_selector(f"h2:text-is({q(table['How it has done'])})")
+    panel = pg.locator("section.studio-performance")
+    panel.locator("dl.facts").wait_for()
+    arabic = panel.inner_text()
+    assert table["What people decided"] in arabic and "What people decided" not in arabic, arabic
+    assert table["These are decisions people made, not a measure of how accurate the agent is. Nothing independent says what each "
+                 "result should have been, so the Desk states no accuracy. A result that was approved as written can still be "
+                 "wrong."] in arabic, arabic
+    no_sideways_scroll(pg, "how an agent has done, in Arabic")
+    whole(pg, panel, out / "studio-ar-performance.png")
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")

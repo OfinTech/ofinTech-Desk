@@ -24,6 +24,8 @@ import {
   POLICY_RULES_HEADING_CHARS,
   MEMORY_AGES, MEMORY_LEFT_OUT, MEMORY_WHY, figuresFromMemoryWords, memoryAgeWords, memoryLeftOutWords, memoryNothingWords, memoryUse,
   memoryUseWords, memoryWhyWords,
+  PERFORMANCE_ABOUT, PERFORMANCE_DAYS, PERFORMANCE_SUGGESTIONS, costWords, decisionsWords, noAccuracyWords, repeatedErrorWords, spanWords,
+  suggestionWords, tookWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -944,4 +946,87 @@ test("a figure that rests on memory is named apart, and the quiet line does not 
     assert.equal(figuresFromMemoryWords(found, tr), null);
   }
   assert.equal(figuresWords({ in_result: 3, not_traced: [], from_memory: [] }, tr).text, "Figures in the result: 3. Each was found in what was read to produce it.");
+});
+
+test("how an agent has done: what people decided is counts and never a share, and no sentence calls it accuracy", () => {
+  assert.deepEqual([...PERFORMANCE_DAYS], [7, 30, 90]);
+  const read = { asked: 9, approved_as_written: 5, approved_after_changes: 1, rejected: 1, sent_back: 1, closed: 0, waiting: 1 };
+  const said = decisionsWords(read, tr);
+  assert.equal(said, "Approved as written: 5. Approved after changes were asked: 1. Rejected: 1. Sent back and not read again: 1. "
+    + "Closed without a decision: 0. Waiting: 1.");
+  // the numbers on the page are the ones that were counted, in the order they are named: none is worked out from another
+  assert.deepEqual(said.match(/\d+/g).map(Number), [5, 1, 1, 1, 0, 1]);
+  assert.ok(!/%|percent|accura|correct|right|score|rate|share/i.test(said));
+  // and where they are shown the page says what they are not
+  const why = noAccuracyWords(tr);
+  assert.ok(why.startsWith("These are decisions people made, not a measure of how accurate the agent is."));
+  assert.ok(why.includes("the Desk states no accuracy") && why.endsWith("A result that was approved as written can still be wrong."));
+  // every sentence a suggestion can be, with all results approved or none: no number is called accuracy in any of them
+  for (const code of PERFORMANCE_SUGGESTIONS) {
+    const words = suggestionWords({ code, about: "runs", facts: { n: 3, of: 4, what: "x", coded: false, names: ["gmail_send"], hours: 30 } }, tr);
+    assert.ok(!/%|percent|accura|correct|score/i.test(words), words);
+  }
+});
+
+test("how an agent has done: a length of time is said in whole units, and once is not said as half of one", () => {
+  assert.deepEqual([0, 1, 1.4, 45, 89, 90, 60 * 60, 89 * 60, 90 * 60, 3600 * 35, 3600 * 36, 86400 * 1.4, 86400 * 12].map((s) => spanWords(s, tr)),
+    ["0 seconds", "1 second", "1 second", "45 seconds", "89 seconds", "2 minutes", "60 minutes", "89 minutes", "2 hours", "35 hours", "2 days",
+      "34 hours", "12 days"]);
+  const none = { count: 0, median: null, longest: null };
+  assert.deepEqual([tookWords(none, "decisions", tr), tookWords(none, "runs", tr)], [null, null]);
+  assert.equal(tookWords({ count: 1, median: 180, longest: 180 }, "decisions", tr), "One decision, made 3 minutes after it was asked.");
+  assert.equal(tookWords({ count: 5, median: 180, longest: 300 }, "decisions", tr),
+    "Half of the 5 decisions were made within 3 minutes of being asked. The longest took 5 minutes.");
+  assert.equal(tookWords({ count: 1, median: 35, longest: 35 }, "runs", tr),
+    "One run ended. It took 35 seconds from start to end, the time it waited for a person included.");
+  assert.equal(tookWords({ count: 6, median: 35, longest: 7200 }, "runs", tr),
+    "Half of the 6 runs that ended took 35 seconds or less from start to end, the time they waited for a person included. The longest took 2 hours.");
+});
+
+test("how an agent has done: a cost is said to be worked out, and none is stated where no rate was entered", () => {
+  const usd = { currency: "USD", amount: 1.25, runs: 4 }, sar = { currency: "SAR", amount: 3, runs: 1 };
+  // no run reached a model, or none was priced and none unpriced: nothing is said
+  assert.deepEqual(costWords({ by_currency: [], priced_runs: 0, unpriced_runs: 0 }, tr), []);
+  // no rate at all: no cost, and not a cost of nought
+  assert.deepEqual(costWords({ by_currency: [], priced_runs: 0, unpriced_runs: 3 }, tr),
+    [{ text: "No rate is entered for its model, so no cost is stated." }]);
+  // one sentence for each currency, each with its own runs and its amount left for the page to fill in its currency
+  const both = costWords({ by_currency: [sar, usd], priced_runs: 5, unpriced_runs: 2 }, tr);
+  assert.equal(both.length, 3);
+  assert.deepEqual(both.slice(0, 2).map((c) => [c.amount.currency, c.amount.amount, c.text.endsWith(`Runs it covers: ${c.amount.runs}.`)]),
+    [["SAR", 3, true], ["USD", 1.25, true]]);
+  for (const c of both.slice(0, 2)) assert.ok(c.text.startsWith("Worked out, not a bill: {amount}."), c.text);
+  // the runs whose model had no rate are said apart, and are in no amount
+  assert.deepEqual(both[2], { text: "Runs whose model had no rate entered, so that their cost is not stated: 2." });
+});
+
+test("how an agent has done: each suggestion has its sentence, says what was counted and tells nobody to take a control away", () => {
+  assert.deepEqual([...PERFORMANCE_SUGGESTIONS], ["sent_back", "same_error", "refused_calls", "figures_not_found", "passed_over",
+    "nobody_decided", "slow_decisions"]);
+  assert.deepEqual([...PERFORMANCE_ABOUT], ["instructions", "schedule", "review", "runs"]);
+  const facts = { sent_back: { n: 2, of: 4 }, same_error: { n: 3, what: "The provider refused the key.", coded: false },
+    refused_calls: { n: 2, names: ["gmail_send", "post_journal"] }, figures_not_found: { n: 2, of: 5 }, passed_over: { n: 2 },
+    nobody_decided: { n: 2 }, slow_decisions: { n: 4, hours: 49 } };
+  const said = Object.fromEntries(PERFORMANCE_SUGGESTIONS.map((code) => [code, suggestionWords({ code, about: "runs", facts: facts[code] }, tr)]));
+  assert.equal(new Set(Object.values(said)).size, PERFORMANCE_SUGGESTIONS.length);        // a sentence of its own for each
+  assert.ok(said.sent_back.startsWith("2 of the 4 results a person decided were sent back or rejected."));
+  assert.equal(said.same_error, "3 runs ended the same way: The provider refused the key.");
+  assert.ok(said.refused_calls.startsWith("It asked 2 times for something that is not one of its abilities (gmail_send, post_journal)."));
+  assert.ok(said.figures_not_found.startsWith("2 of its 5 results held a figure found in nothing."));
+  assert.ok(said.passed_over.startsWith("2 times of its timetable did not run."));
+  assert.equal(said.nobody_decided, "2 runs were ended with nothing delivered, because nobody decided in time.");
+  assert.ok(said.slow_decisions.startsWith("Half of the 4 decisions took 49 hours or more."));
+  // none says to stop having results read, to give the agent more, or to change anything by itself
+  for (const words of Object.values(said)) {
+    assert.ok(!/without (a )?review|stop (reading|having)|skip|give it (more|the)|add the ability|automatic|will be (changed|applied)/i.test(words), words);
+  }
+  // a reason the Studio gave as a code is said in the reader's words, and an error's own words are left as they are
+  assert.equal(repeatedErrorWords({ what: "undecided", code: true }, tr), runReasonWords("undecided", tr));
+  assert.notEqual(repeatedErrorWords({ what: "undecided", code: true }, tr), "undecided");
+  assert.equal(repeatedErrorWords({ what: "undecided", code: false }, tr), "undecided");
+  assert.equal(repeatedErrorWords({ what: "a_reason_of_tomorrow", code: true }, tr), "a_reason_of_tomorrow");
+  // a code this page does not know yet is shown as it came, and breaks nothing
+  assert.equal(suggestionWords({ code: "something_new", about: "runs", facts: {} }, tr), "something_new");
+  // the names it asked for are shown as a list, and a dash stands where none was kept
+  assert.ok(suggestionWords({ code: "refused_calls", about: "instructions", facts: { n: 2, names: [] } }, tr).includes("(—)"));
 });

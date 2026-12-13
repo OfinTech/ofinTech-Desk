@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, and T1, T2, T3, T4 and T5, the first five steps of phase 2. S0 read the
+Steps S0 to S9 are done, which is phase 1, and T1, T2, T3, T4, T5 and T6, the first six steps of phase 2. S0 read the
 repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
@@ -43,7 +43,10 @@ it, saved the agent and switched that version on, and nothing the document says 
 an agent is told from the workspace's memory: what the workspace saved and a person approved, never a personal
 memory, as the agent's version says (not at all, or not what nobody has saved or changed in so many days); its
 page lists what a run would be told now, a run's account lists what it was told, and a figure that rests on
-memory is named as that. The rest of phase 2 (performance) is not started.
+memory is named as that. T6 added how an agent has done: a part of its page, for its owner and the workspace's
+admins, that counts what the Desk kept of its runs over the last 7, 30 or 90 days, never shows what people
+decided as accuracy, says of the cost that it is worked out, and says what is worth a look in sentences that
+change nothing. The last step of phase 2, its security pass, is not started.
 
 ## The steps
 
@@ -73,7 +76,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | T3 | Turn this into an agent: a draft of an agent from something a member saved (a dashboard, a cost centre, a forecast, the KPIs that have a target, the month-end close, a workflow that asks the assistant one question on a timetable), opened in the builder and saved by nobody but its reader | Implemented | `engine/desk_engine/studio/saved.py` (new), `routes/studio.py`; `ui/src/pages/studio/Builder.tsx`, `ui/src/pages/Dashboards.tsx`, `CostCentres.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_saved.py` (14): what is offered, nothing written and nothing about what anybody did read (4); the draft (7); not trusted (3). `test_agent_studio_interface.py`: the kinds, the codes, the words and the limits of an id are the engine's. `ui/test/studio.test.mjs`: 1 more, 49 in all. In a browser: the journey `from_something_saved` | Added to 1, 3, 4, 5, 7, 8, 12, 14, 24 and 31 | No new line of the plan's 28 is carried: 21 still (`15-security-test-report.md`). **Decided:** below. **Limits:** six kinds, and of a workflow one shape; of a dashboard the first ten widgets that can each be said whole in one sentence, the rest named; the sentences are words a model reads, the Desk does not compare what the agent then asks of a dataset with what the widget asks, and no model was asked to follow them; a draft from a dashboard ticks `query_dataset`, which reaches every dataset of the workspace; the agent does not follow its dashboard when that changes later; two pages have the button, which is not shown under 640 px; the words in Arabic, Spanish and French have not been read by the owner; no migration |
 | T4 | A policy into rules, each approved by a person: a document of the workspace read for the rules it states, by the workspace's model or by plain rules; each proposal with the policy, the section, the words it rests on, how it was read, what is unclear, what it may disagree with and what to confirm; and the rule in an agent's configuration, told to the agent with where it is from | Implemented | `engine/desk_engine/studio/policy.py` (new), `config.py`, `compile.py`, `routes/studio.py`; `ui/src/pages/studio/Builder.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, the three dictionaries; `e2e/agent_studio.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_policy.py` (17): what is proposed (10); who may ask (3); the rule (4), among them the two the plan names: `test_a_document_cannot_grant_an_ability` and `test_an_invoice_description_cannot_override_a_policy`. One more in `test_agent_studio_interface.py`: every code of a reading has words, and both sides count an agent's rules the same way. `ui/test/studio.test.mjs`: 1 more, 50 in all. In a browser: the journey `a_policy_into_rules` | 9 and 29; added to 1, 3, 4, 5, 7, 8, 10, 12, 14, 22, 31, 32 and 33 | Two more of the plan's 28 lines are carried: 23 now (`15-security-test-report.md`). **Decided:** below. **Limits:** a rule is a sentence the agent is told, and the Desk checks no result against it; the flags are lists of words in four languages and a comparison of figures, and decide nothing; a restated rule's passage is checked to be in the document, the restating is not; a policy is read from the text extracted when the document was added, up to 60,000 characters, and 30 rules are answered; an agent's own rules and its rules from policies share 3,000 characters; every model is scripted; the words in Arabic, Spanish and French have not been read by the owner; no migration |
 | T5 | Agent memory: what a run is told from the workspace's memory (what the workspace saved and a person approved, no personal memory, nothing that looks like a secret); a switch to run without it and an age beyond which a memory is left out, both in the version; a page for one agent with what a run would be told now and who saved it; what each run was told, in its account; figures that rest on memory named apart; and the interface a learner would have, with nothing behind it | Implemented | `engine/desk_engine/studio/memory.py` and `learning.py` (new), `config.py`, `service.py`, `activity.py`, `figures.py`, `teams.py`; `agent/harness.py`, `memory.py`, `routes/studio.py`; `ui/src/pages/studio/Builder.tsx`, `Agent.tsx`, `parts.tsx`, `ui/src/pages/Memory.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, the three dictionaries; `e2e/agent_studio.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_memory.py` (20): what a run is told (7); nothing is saved by itself (2), which are the two the plan names: `test_a_secret_is_not_stored` and `test_a_test_run_writes_nothing`; what is read afterwards (5); the setting (3); what is not there (3). One more in `test_agent_studio_interface.py`: the codes, the limits and the shapes of memory are the engine's. `ui/test/studio.test.mjs`: 2 more, 52 in all. In a browser: the journey `what_it_remembers` | 16; added to 1, 3, 4, 5, 6, 12, 14, 22 and 31 | No new line of the plan's 28 is carried: 23 still, with a second test under "a test run cannot change production memory" (`15-security-test-report.md`). **Decided:** below. **Not built:** summaries of earlier runs as memory (an agent is not told what its earlier runs said); a memory of one agent's own; choosing memories one by one; deleting a memory by its age; a switch for a whole workspace. **Limits:** how a real model uses a memory was not tested; the detector for secrets lets through what it does not recognise; "how long it is kept" is how old a memory may be for one agent, and nothing is deleted |
-| T6 | Performance: measured figures for an agent over time | Not started | | Acceptance is never shown as accuracy | | Accuracy only where ground truth exists |
+| T6 | How an agent has done: a part of an agent's page, for its owner and the workspace's admins, over the last 7, 30 or 90 days, counted from what the Desk kept (runs and how each ended, what people decided of results and of actions, corrections, how long decisions and runs took, calls that failed or were refused, what the check of figures found, the model's calls and tokens), with the cost worked out where a rate was entered and said to be worked out, no accuracy, and seven fixed rules that say what is worth a look and change nothing | Implemented | `engine/desk_engine/studio/performance.py` (new), `service.py`, `routes/studio.py`; `ui/src/pages/studio/Agent.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, the three dictionaries; `e2e/agent_studio.py`; and one test of the product, `engine/tests/test_search.py` | `tests/test_agent_studio_performance.py` (19): what is counted (11); what it is not (4), among them the plan's own `test_acceptance_is_never_shown_as_accuracy`; who reads it (2); the rules with no engine (2). One more in `test_agent_studio_interface.py`: the periods, the suggestions, the shape of the answer and the panel's sentences are the engine's, and none says accuracy. `ui/test/studio.test.mjs`: 4 more, 56 in all. In a browser: the journey `how_it_has_done` | Added to 1, 2, 4, 5, 8, 12, 14, 32, 33 and 35; and the plan's own line for this step | No new line of the plan's 28 is carried: 23 still. **Decided:** below. **Not built:** a measure of accuracy of any kind; a page for all the agents of a workspace; a stored history of the counts; a suggestion that can be applied; a budget that stops an agent. **Limits:** the counts are as good as the rows; the three numbers behind the suggestions (twice, a third, a day) were not tried on real use; the cost is tokens at rates a person typed; nothing shows that a reader takes the sentence about accuracy as it is meant |
 | T7 | The phase 2 security pass | Not started | | | | |
 
 ### Phase 3: the ecosystem
@@ -547,6 +550,59 @@ Numbers in this file come from these runs and from no other.
   script, 29,955 more than at T4, of which a browser fetches 1,977,622 when the app opens. The three dictionaries
   grew by 17,071 bytes of source for the 31 sentences.
 
+- **T6, local run of 13 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `66fd397` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,307 tests, none failed, in 257 s. The same under
+  pytest: 1,307 passed and 462 subtests in 258 s (1,287 at T5; 19 in the new file and 1 more in
+  `test_agent_studio_interface.py`), counted by area in `18-regression-test-report.md`. ruff S (`desk_engine`)
+  and F (`engine`, `e2e`, `fixtures`) clean. Translations: 3,022 of 3,022 in each language, none missing and none
+  unused (52 written). `npm test` in `ui/`: 56 passed (4 new). `python fixtures/validate.py`: 6 of 6. All eleven
+  browser and server checks CI runs passed, one after another and with nothing beside them: `multi_tenant` 41 of
+  41, `ui_smoke`, `agent_studio` (thirteen journeys, with the new `how_it_has_done` and four screenshots of it),
+  `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21, `figures_fit`, `site_check`,
+  `site_serving`, `session_browser` 22 passed and 4 recorded as not verified, as on every run. Not run here: the
+  type check with React's own types, the secret scan, the dependency audits, the desktop app's tests and builds,
+  the SDK's tests and the server image.
+- **T6, what failed while the step was written, and why.** The whole engine suite was run by itself before the
+  pass that removes each control, as the note from T5 says to. That run had one failure, in the product's own
+  tests: `test_search.py`, `test_everything_search_and_cited_answer`, with the stand-in model's default answer
+  where the scripted one was expected. It is the failure seen once at T5 and put down to the load; this time
+  nothing ran beside it. A probe showed the cause: creating a file through `POST /files` makes the engine ask the
+  model once, for the review of the new file, and when that call came after the test had scripted the search's
+  answer it took it. The test now switches the automatic review off for its workspace before it creates the file
+  (three lines; nothing it asserts changed, and the engine is as it was). Run eight times in a row afterwards, and
+  in three runs of the whole suite, it passed. The same change is a commit on a branch of its own from `main`,
+  `fix/search-test-background-review`.
+- **T6, each control removed in turn** (same day, same machine): 94 single changes that each break one rule of the
+  step, with `test_agent_studio_performance` and `test_agent_studio_interface` run for each as CI runs them, on a
+  copy of the step's final code (the copy's engine and tests, and the two files of the interface the changes
+  touch, were compared with the tree by their hashes before and after). All 94 made a test fail, each one a test
+  written for that rule. This was the second pass. The first, of 93 changes on code that changed afterwards,
+  reported 92: the hours of a slow decision rounded up went unnoticed, because the two decisions of the test had
+  a middle just under 49 and a half hours, which reads 49 cut or rounded; the test now uses two whose middle is
+  49 and three quarters. Between the passes one change was added (a result a person rejected not counted
+  among those a person decided). Fourteen of the 94 change a file of the interface, which the tests read as text.
+  The script is not in the repository.
+- **T6, found while it was built**, each with its test in `test_agent_studio_performance.py`. The first version of
+  the rule for "nobody decided in time" counted every approval that was closed; an approval is also closed when
+  its run is stopped and when what it was asked for changed, so the rule now counts the runs the Desk ended for
+  that reason. A team's plan can have a person read at more than one step, and these were one reading for the
+  run. An action a person sent back was in the count of actions and in none of its parts. The hours of a slow
+  decision were rounded to the nearest. The names of calls an agent asked for and was refused were shown as the
+  model wrote them. The cost's sentence said it covered the tokens shown above it, which are those of every run,
+  also where only some runs had a rate; it now says how many runs it covers. Three of the page's sentences read
+  wrongly for one of something ("1 runs") and were rewritten so that the count stands after its noun; and three
+  forms of a length of time that the page can never show (one minute, one hour, one day: a unit is used from one
+  and a half of it up) were taken out again with their translations.
+- **T6, tests of earlier steps that were changed**: `test_agent_studio_interface.py` (the test of this step's
+  words and shapes, and a helper that reads the fields of a type); `test_agent_studio_security.py` (the journey
+  `how_it_has_done` is among those the report must name); and, outside the Studio's files, `test_search.py` as
+  told above. No assertion was loosened.
+- **T6, the size of the interface**, same build: `app-….js` 763,520 bytes (206,005 with `gzip -9`), `chunk-….js`
+  1,260,309 (306,237), `Flow-….js` 6,123 (2,449) and `app-….css` 60,158 (11,672). Together 2,029,952 bytes of
+  script, 46,207 more than at T5, of which a browser fetches 2,023,829 when the app opens. The three dictionaries
+  grew by 27,055 bytes of source for the 52 sentences.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -671,6 +727,12 @@ Found while reading for S1; they decided how an agent is connected to the engine
   to what it found only where there are some, so that what it answered before memory was looked at is unchanged.
 - `studio/learning.py` is a definition. If something is ever put behind it, `test_nothing_is_behind_the_learning_interface`
   fails, which is the moment to write what it learns from, where that goes and who agreed.
+- How an agent has done is counted in `studio/performance.py`, from rows and from nothing else. A new count is a
+  key of its answer and a field of `Performance` in `ui/src/lib/studio.ts`, or
+  `test_what_is_said_of_how_an_agent_has_done_is_the_engines_and_never_accuracy` fails; the same test fails when a
+  sentence of the panel says "accurate", "correct", "right", "score" or a percentage. A new suggestion is a code in
+  `performance.SUGGESTIONS` with where it points and a `case` in `suggestionWords`, in four languages. A count
+  that is worked out and not counted is named in `performance.ESTIMATED` and said to be on the page.
 - The interface is built in parts (`ui/build.mjs`). A part that is loaded later is imported with `import()` behind
   a state that says when it could not be loaded (`useFlow` in `Builder.tsx`); `e2e/bundle_cache.py` fails when a
   file the app asks for was not built or is not named by its content.
@@ -843,6 +905,36 @@ Decided while building T2 (each is in `08-workflow-engine.md`, "Steps that no ag
 - Undo and redo are of the plan in the builder, for as long as the builder is open. Versions are what is kept.
 - The flow view is a file of its own that a browser fetches when the view is first opened, and a file of the
   build that is gone is answered as not found.
+
+Decided while building T6 (each is in `08-workflow-engine.md`, "How an agent has done", with its test):
+
+- No accuracy is stated, anywhere. The plan allows one where independent ground truth exists; the Desk has none
+  for a real run, and a test of an agent holds no expected answers. The answer keeps a field for it, always empty,
+  with the reason, so that a reader of the API is told the same as a reader of the page.
+- What people decided is given as whole counts. No share, rate or percentage is worked out from them, on the page
+  or in the answer: a share of results approved is the number a reader would take for accuracy.
+- The exception rate the plan asks for is given as two counts (the runs that asked for a call, and those among
+  them in which one failed or was refused), for the same reason and because a rate over three runs says little.
+- Every number is counted when the page is asked for. Nothing is stored and no table was added: the rows are the
+  record, and a count kept beside them could come to disagree with them.
+- The periods are the last 7, 30 and 90 days, the three a test of an agent already offers. The newest 2,000 runs
+  of a period are read, and the answer says when there were more.
+- It is for those who oversee the agent, as the account of a run and a test's report are: it holds the cost and
+  the words of errors.
+- The cost is worked out as a run's account works it out: the tokens at the rate in force for the model when the
+  run made its first call. It is given by currency and never added across currencies. A run whose model had no
+  rate is counted apart; with no rate there is no amount.
+- A suggestion is a code, where to look and the counts it rests on. There are seven, each a fixed rule, and
+  something has to have happened twice. None is about giving an agent more abilities and none says to stop having
+  results read; there is no rule that reads "every result was approved". None can be applied: the page has
+  nothing to press, and there is no route.
+- "Nobody decided in time" is counted from the runs the Desk ended for that reason, not from the approvals that
+  were closed, which are also closed when a run is stopped or when what was asked for changed.
+- The names of calls an agent asked for and was refused are shown only where they are plain names. Anything else
+  a model wrote there is counted and not shown.
+- For a team, what its runs used is what the runs of their steps used, and each step of its plan at which a
+  person reads is a reading of its own.
+- These rules are not the learning interface of T5, which still has nothing behind it.
 
 Decided while building T5 (each is in `07-agent-configuration-schema.md`, "Memory", with its test):
 
@@ -1070,10 +1162,25 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
 - The 31 sentences of the interface for memory in Arabic, Spanish and French are the first written and have not
   been read by the owner. In Spanish and French a saved memory is called "recuerdo" and "souvenir", the words the
   Memory page already uses in places beside "memoria" and "mémoire".
-- Seen while building T5 and left as it is, in the product's own tests: `test_search.py`,
-  `test_everything_search_and_cited_answer` can fail on a loaded machine. It creates a file, the Desk has a model
-  review a new file in the background, and that call can arrive after the test has scripted its next answer and
-  take it. Seen once, under `unittest`, beside another job on two processors.
+- Whether an agent's page should ever state an accuracy. It would need something independent to hold results
+  against: expected answers for a set of test cases a person wrote, or a person marking results right or wrong
+  after the fact. Neither exists. Until one does, the field stays empty.
+- Whether the three numbers behind the suggestions (twice, a third of what was decided, a day) are the right ones.
+  They were chosen while writing the rules and were not tried on anybody's use.
+- Whether an admin should have one page for how all the agents of a workspace have done, and whether the counts
+  should be kept so that a period can be looked at as it stood earlier. Neither is built.
+- Whether a workspace should be able to set an amount at which an agent stops. Today a cost is shown and nothing
+  acts on it; a team's run has limits on calls, tokens and minutes, and an agent that runs alone has none.
+- The 52 sentences of the interface for how an agent has done in Arabic, Spanish and French are the first written
+  and have not been read by the owner. In Arabic a count is written after its noun ("عدد القرارات: 4") where the
+  English sentence has it inside, so that the noun does not have to agree with the number.
+- Seen while building T5 in the product's own tests, and corrected at T6: `test_search.py`,
+  `test_everything_search_and_cited_answer` could fail. It creates a file, the Desk has a model review a new file
+  in the background, and that call could arrive after the test had scripted its next answer and take it. It was
+  first seen beside another job on two processors and put down to the load; at T6 it failed again in a run of the
+  whole suite with nothing beside it. The test now switches the automatic review off for its workspace before it
+  creates the file. Nothing in the engine is changed, and the same change is a commit on a branch of its own from
+  `main` (`fix/search-test-background-review`).
 - Seen while building T5 and left as it is: the builder reads `?from=` in its address when it opens. Given a new
   address while it is already open, it does not read it again. No page of the Desk does that; the journey that
   did now waits in between.

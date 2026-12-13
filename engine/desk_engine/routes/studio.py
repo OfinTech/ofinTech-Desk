@@ -289,6 +289,17 @@ async def memory(ctx: Ctx) -> dict[str, Any]:
     return await ctx.engine.read(ctx.engine.studio.memory_view, ctx.ws_id, _aid(ctx))
 
 
+@router.get("/api/w/{ws}/agents/{aid}/performance", role="viewer")
+async def performance(ctx: Ctx) -> dict[str, Any]:
+    """How the agent has done over the last 7, 30 or 90 days (``?days=``, 30 when left out), for its owner and the
+    workspace's admins. Counted from what the Desk kept; reading it writes nothing."""
+    asked = ctx.request.query_params.get("days")
+    days = _whole(ctx, "days")
+    if asked is not None and days is None:
+        days = -1                                   # said, and not a number: refused like a number that is not offered
+    return await ctx.engine.read(ctx.engine.studio.performance, ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role, days)
+
+
 @router.get("/api/w/{ws}/agents/{aid}/versions", role="viewer")
 async def versions(ctx: Ctx) -> dict[str, Any]:
     limit = _whole(ctx, "limit")

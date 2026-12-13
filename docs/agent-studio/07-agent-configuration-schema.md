@@ -6,7 +6,8 @@ and who may do what to an agent. It describes the code as it stands (`engine/des
 agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
 **What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
-on runs on its timetable or when its owner starts it, under the abilities of its version. There is no screen yet.
+on runs on its timetable or when its owner starts it, under the abilities of its version. Its pages are described
+in `12-user-guide.md`.
 
 ## The record
 
@@ -531,7 +532,9 @@ saved one, put in place of a proposal a person approves, or proposed by the assi
   (codes and counts about a finished run; an observation refuses anything else) and what it could give back (a
   sentence for a person to read, which changes nothing). No such component is part of this repository, none is
   registered, and nothing in the engine imports the module (`test_nothing_is_behind_the_learning_interface`,
-  `test_what_a_learner_would_be_handed_cannot_carry_a_word_of_anybodys`).
+  `test_what_a_learner_would_be_handed_cannot_carry_a_word_of_anybodys`). What an agent's page says is worth a
+  look (`08-workflow-engine.md`, "How an agent has done") is not such a component: it is seven fixed rules over
+  counts, written in code, and it changes nothing either.
 
 ## Versions
 

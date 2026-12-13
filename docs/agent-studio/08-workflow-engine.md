@@ -1,9 +1,10 @@
 # Agent Studio: how an agent runs
 
 **What this file is.** What the workflow engine does with an agent and with a team of agents, as the code stands
-after step T2 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
-`engine/desk_engine/studio/service.py`, `scope.py`, `schedule.py`, `teams.py` and `sources.py`, migrations 28, 29
-and 31). There is no second engine: an agent runs through the one that runs workflows, and a team's plan is carried
+after step T6 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
+`engine/desk_engine/studio/service.py`, `scope.py`, `schedule.py`, `teams.py`, `sources.py` and, for what is
+counted of an agent's runs afterwards, `performance.py`; migrations 28, 29 and 31). What a run is told from the
+workspace's memory is in `07-agent-configuration-schema.md`, "Memory". There is no second engine: an agent runs through the one that runs workflows, and a team's plan is carried
 out by having each step run through it, whether an agent does the step or the Desk's own code does. When an agent may run is the Studio's to decide, and the engine asks it
 (`schedule.py`).
 
@@ -473,6 +474,83 @@ a step's own run whose run it is part of (`part_of`). What a run has used of wha
 who oversee the team (`test_nobody_is_given_more_of_a_teams_run_than_of_an_agents`). A team has no test of its own:
 each of its agents has.
 
+## How an agent has done
+
+`GET …/agents/{id}/performance` answers how an agent did over the last 7, 30 or 90 days (`studio/performance.py`).
+Every number in the answer but one is a count of rows the Desk kept: the agent's runs, the approvals asked for in
+them and what people decided, the calls recorded in the conversations the work was done in, the checks of its
+results' figures, and the tokens the model's calls reported. The one that is not a count is the cost, and the
+answer says so. No model is asked anything to produce the answer, nothing in it is taken from what a model wrote
+about its own work, and reading it writes nothing: not a row, not an audit entry
+(`test_a_suggestion_changes_nothing` holds every table before and after).
+
+It is for those who oversee the agent, its owner and the workspace's admins, because it holds what the runs cost
+and why they failed. Any other member is answered `403 not_agent_owner`, and a number of days that is not 7, 30 or
+90 is refused with `422 agent_performance_days` (`test_it_is_for_those_who_oversee_the_agent_and_for_three_periods`).
+
+| Group of the answer | What is counted | From |
+|---|---|---|
+| `runs` | The runs that started in the period and how each stands: `done`, `failed`, `stopped`, `rejected` (a person rejected what they were asked to read), `under_way`. `undecided` is, of the stopped ones, those the Desk ended because nobody decided in time. A time of the timetable that did not run (`passed_over`) and a try that waits to be made (`waiting_to_try`) are counted apart: neither is a run that started. `tried_again` is the runs made at a second or third try, and `how` says what started each run: its timetable, a person, or a team's plan | `workflow_runs` with `mode = real`. A test is no run. A step a team's plan has the Desk do by itself is kept as a row of the team's and is not a run of the team |
+| `decisions.readings` | Each thing a person was asked to read before it went on, with how that ended: approved as it was written, approved after changes were asked, rejected, sent back and not read again, closed without a decision, still waiting. Asking again after changes is the same reading. In a team's plan, each step at which a person reads is a reading of its own | `agent_approvals` of kind `review`, with the approval each is bound to |
+| `decisions.actions` | Each action the agent proposed: approved, rejected, sent back for changes, closed without a decision, waiting. An action a person sent back and the agent proposed again is two | `agent_approvals` of any other kind |
+| `decisions.changes_asked` | How often a person asked for changes, to a result or to an action. This is what a correction by a person is here | The note of kind `changes` on an approval |
+| `decisions.time_to_decide` | From the moment a decision was asked to the moment a person made it: how many, the median and the longest, in seconds. An approval nobody decided is in neither | `approvals.created_at` and `decided_at` |
+| `duration` | From a run's start to its end, the time it waited for a person included: how many ended, the median and the longest | `workflow_runs.started_at` and `finished_at` |
+| `calls` | The calls of abilities the agent asked for: how many, how many failed, how many were refused because what it asked for is not one of its abilities, in how many runs it asked for one (`runs_with`) and in how many of those one failed or was refused (`runs_with_exceptions`). `refused_names` are the five names asked for most often | The answers to its calls, kept in the conversation of each run |
+| `figures` | The results in which the check found every figure in what was read or in saved memory, the ones with a figure found in nothing, the ones with a figure that rests on memory, and the ones with no check kept beside them. Of a run in which changes were asked, the result that counts is the last one | What `06-financial-integrity.md` describes, kept with each result |
+| `usage` | The model's calls, and the tokens as the provider reported them | `agent_runs.usage` and the model's turns |
+| `cost` | **Worked out, not counted:** the tokens of each run at the rate the workspace entered for its model, as that rate stood when the run made its first call; by currency, with how many runs each amount covers. A run whose model had no rate is in `unpriced_runs` and in no amount. With no rate at all there is no amount: not nought, nothing | The workspace's token rates (`pricing.py`) |
+| `errors` | What ended more than one run the same way, most often first, five at most: the Studio's own reason as its code, or the first 120 characters of the error on one line | `workflow_runs.reason` and `error` |
+| `by_version` | The runs and the decided readings of each version that ran in the period, newest first | `workflow_runs.agent_version` |
+| `previous` | The runs started, finished and failed and the readings decided in the same number of days before the period, to hold the period against | The same rows, one period earlier |
+
+A period is read from its newest runs: at most 2,000, and `cut` says when there were more
+(`test_only_the_newest_runs_of_a_busy_period_are_read_and_the_answer_says_so`).
+
+**Acceptance is never shown as accuracy.** That a person approved a result says that a person approved it. The
+Desk has nothing independent to hold the result of a real run against, so it states no accuracy: `accuracy` is in
+the answer, always empty, with `accuracy_why: "no_ground_truth"`. No other field is one: what people decided is
+given as whole counts, no share or rate of anything is worked out from them, and no key of the answer says
+"correct", "right", "score", "quality", "rate" or "success". The page shows the counts under "What people decided"
+with a sentence beside them that says they are not a measure of how accurate the agent is and that a result
+approved as written can still be wrong (`test_acceptance_is_never_shown_as_accuracy`, in which three results that
+each hold a figure found in nothing are approved as written; and
+`test_what_is_said_of_how_an_agent_has_done_is_the_engines_and_never_accuracy` for the page's own words).
+
+**What is worked out is told apart from what is counted.** `estimated` names the groups that are worked out, which
+is `["cost"]`. The page writes the cost as "Worked out, not a bill"
+(`test_what_is_worked_out_is_told_apart_from_what_is_counted`).
+
+**What a model wrote is not shown as a fact about the agent.** The names an agent asked for and was refused are
+shown only where they are plain names (a lower-case letter, then lower-case letters, digits or underscores, 64
+characters at most): a sentence a model wrote where a name goes is counted as a refusal and shown nowhere
+(`test_what_a_model_wrote_is_shown_only_where_it_is_a_plain_name_and_an_errors_words_are_cut`).
+
+**A suggestion changes nothing.** `suggestions` are observations made from the counts by fixed rules, for a person
+to read. Each is a code, where a person would look (`instructions`, `schedule`, `review` or `runs`) and the counts
+it rests on. None carries a configuration or anything that could be applied, there is no route that applies one,
+none is about giving the agent more abilities, and none says to stop having results read. An agent changes when a
+person saves a new version of it and switches it on.
+
+| Code | Said when | Points at |
+|---|---|---|
+| `sent_back` | Of the readings a person decided, at least two were not approved as written, and they are a third of them or more | `instructions` |
+| `same_error` | The same error or reason ended at least two runs. Only the one that repeated most is said | `runs` |
+| `refused_calls` | It asked at least twice for something that is not one of its abilities | `instructions` |
+| `figures_not_found` | At least two of its results held a figure found in nothing | `instructions` |
+| `passed_over` | At least two times of its timetable did not run | `schedule` |
+| `nobody_decided` | The Desk ended at least two runs because nobody decided in time. An approval is also closed when its run is stopped or when what it was asked for changed, and that is not said to be anybody deciding late | `review` |
+| `slow_decisions` | Over at least two decisions, the median wait was more than a day. The hours given are whole and never rounded up | `review` |
+
+Something that happened once is not said to repeat (`test_once_is_not_a_pattern_and_one_in_ten_is_not_a_habit`,
+`test_what_took_long_and_what_nobody_decided`). These rules are code. They are not a learner: `studio/learning.py`
+still has nothing behind it and nothing imports it (`07-agent-configuration-schema.md`, "Memory").
+
+A team is measured by its own runs. It asks no model, so what its runs used is what the runs of their steps used,
+counted under the team's run; and an agent that is a step of a team has that run counted among its own, as one a
+team started (`test_a_team_is_measured_by_its_runs_and_by_what_its_steps_used`,
+`test_each_reading_of_a_plan_is_a_decision_of_its_own`).
+
 ## Deleting an agent that has run
 
 A run hangs on its row of `workflows` and is deleted with it, so deleting an agent does not delete that row when
@@ -483,6 +561,11 @@ read through its agent, so once the agent is gone no route serves it.
 
 ## Not yet
 
+- How an agent has done is counted when it is asked for, from the rows as they are: nothing is stored, so a period
+  cannot be looked at as it stood on an earlier day. There is no such page for the workspace as a whole, no export
+  of it, and no period other than 7, 30 or 90 days.
+- No accuracy is measured anywhere. A test of an agent tries it on a copy of the books and says what it did; it
+  holds no expected answers, so it gives no accuracy either.
 - An agent whose runs keep failing is not paused by the engine: each time of its timetable is tried, and its
   owner is told each time one finally fails.
 - The numbers are the engine's and cannot be set for a workspace or an agent: a day for a run and an hour for a

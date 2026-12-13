@@ -3,11 +3,11 @@
 **What this file is.** The plan for the Studio ends with a list of things that must each be shown by a test against
 the engine, not by a button being absent. This file goes through that list line by line: the test that carries
 the line today, or the step that still has to add it. It then says what the security pass at the end of phase 1
-found and changed, what teams, the flow, a draft from something saved, a policy turned into rules and memory
-added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
+found and changed, what teams, the flow, a draft from something saved, a policy turned into rules, memory and
+the counts of how an agent has done added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step T5 (what an agent is told from memory), the fifth of phase 2, on top of commit `57eaa2b` (13 December
-2026). The rest of phase 2 (performance) and phase 3 (export,
+State: step T6 (how an agent has done), the sixth of phase 2, on top of commit `57eaa2b` (13 December
+2026). The last step of phase 2 (its security pass) and phase 3 (export,
 import, the catalog, governance, the gateway) are not built; their lines are marked *open* and name the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here
@@ -68,7 +68,8 @@ document and an invoice's description, which T4 carries. T2 carries no new line;
 carried. T3 carries none either: none of the 28 is about turning saved things into an agent, and what the plan
 asks of that step is told under *What a draft from something saved added*. T5 carries no new line: it adds a
 test to one that was carried (a test run and memory), and what the plan asks of it is told under *What memory
-added*.
+added*. T6 carries none of the 28 either: its own line in the plan, that acceptance is never shown as accuracy, is
+told under *What the counts of how an agent has done added*.
 Three are open and nothing of them exists yet (an imported template, the gateway's caller, what an export
 carries). Two are carried for what exists and open for the rest: an agent's permissions (the page that shows them
 is E3) and a stop (E3).
@@ -253,12 +254,51 @@ says that a figure is from memory, or whether it follows its task where a memory
 secrets is the one the Desk has: what it does not recognise, it lets through. What a model provider does with what
 it is sent is not something a test here can hold.
 
+## What the counts of how an agent has done added (T6)
+
+An agent's page says how it did over the last 7, 30 or 90 days, for its owner and the workspace's admins
+(`08-workflow-engine.md`, "How an agent has done"). The step adds one route, which reads. What the plan asks of
+this step, each with its test in `test_agent_studio_performance.py`:
+
+| What the plan asks | How it is held | Test |
+|---|---|---|
+| **Runs that succeeded and failed.** | Counted from the agent's own runs by how each stands. A test is no run; a time of the timetable that did not run and a try that waits are counted apart and are not runs that failed; another agent's runs are not its own | `test_every_number_is_counted_from_what_the_desk_kept`, `test_a_try_that_waits_and_a_run_that_was_tried_again_are_counted_as_what_they_are`, `test_a_test_is_no_run_and_another_agents_runs_are_not_its_own`, `test_the_period_and_the_one_before_it` |
+| **Recommendations made, accepted and rejected; corrections by a person.** | What an agent recommends is what it asks a person to approve: its result before delivery, or an action. Each is counted by how it ended, and asking for changes is counted as the correction it is. Asking again after changes is the same reading; in a team's plan each step at which a person reads is its own | `test_every_number_is_counted_from_what_the_desk_kept`, `test_the_actions_it_proposed_are_counted_by_what_people_decided`, `test_each_reading_of_a_plan_is_a_decision_of_its_own`, `test_each_version_is_counted_by_itself` |
+| **Time to review; duration.** | From asking to deciding, and from a run's start to its end: how many, the median and the longest. Nothing where it never happened | `test_every_number_is_counted_from_what_the_desk_kept`, `test_what_took_long_and_what_nobody_decided`, `test_an_agent_that_has_done_nothing_has_no_numbers_and_no_suggestions` |
+| **Usage, and cost where prices are known.** | The model's calls and tokens as the provider reported them. A cost only for the runs whose model had a rate when they ran, by currency; none where no rate was entered | `test_what_is_worked_out_is_told_apart_from_what_is_counted`, `test_a_team_is_measured_by_its_runs_and_by_what_its_steps_used` |
+| **Repeated errors; exception rate.** | What ended at least two runs the same way. Exceptions are given as two counts, the runs that asked for a call and those among them in which one failed or was refused, and not as a rate | `test_every_number_is_counted_from_what_the_desk_kept`, `test_what_a_model_wrote_is_shown_only_where_it_is_a_plain_name_and_an_errors_words_are_cut` |
+| **Accuracy only where independent ground truth exists.** | The Desk has none for a real run, so it states no accuracy: the field is there, empty, with the reason | `test_acceptance_is_never_shown_as_accuracy` |
+| **Acceptance is never shown as accuracy.** | What people decided is counts of decisions. No share or rate is worked out from them, no key of the answer and no sentence of the page calls a number accurate, correct or a score, and the page says beside the counts that a result approved as written can still be wrong | `test_acceptance_is_never_shown_as_accuracy`; `test_agent_studio_interface.py`: `test_what_is_said_of_how_an_agent_has_done_is_the_engines_and_never_accuracy` |
+| **What is observed is told apart from what is estimated.** | `estimated` names what is worked out, which is the cost alone, and the page writes it as worked out and not a bill | `test_what_is_worked_out_is_told_apart_from_what_is_counted` |
+| **A suggestion never changes an approved configuration by itself.** | A suggestion is a code, where to look and counts. It carries nothing that could be applied, no route applies one, and reading the page writes no row. None is about giving the agent more, none says to stop having results read, and something that happened once is not said to repeat | `test_a_suggestion_changes_nothing`, `test_once_is_not_a_pattern_and_one_in_ten_is_not_a_habit`, `test_every_suggestion_has_a_place_to_look_and_none_is_about_giving_more` |
+| (not asked by the plan) **Who reads it; how much is read.** | Its owner and the workspace's admins, for three periods and no other; the newest 2,000 runs of a period, said when there were more | `test_it_is_for_those_who_oversee_the_agent_and_for_three_periods`, `test_only_the_newest_runs_of_a_busy_period_are_read_and_the_answer_says_so` |
+| (not asked by the plan) **What a model wrote is not shown as a fact.** | A name a model asked for is shown only where it is a plain name; a figure from memory and a result with no check kept are counted as what they are | `test_what_a_model_wrote_is_shown_only_where_it_is_a_plain_name_and_an_errors_words_are_cut`, `test_a_figure_from_memory_is_counted_apart_and_a_result_with_no_check_kept_is_not_said_to_be_found` |
+
+**Found while it was built.** An approval is closed for more than one reason: nobody decided in time, its run was
+stopped, or what it was asked for changed. The first version of the rule said "nobody decided in time" of every
+closed approval; it now counts the runs the Desk ended for that reason, and a result that waited when its owner
+stopped the run is not said to be anybody deciding late. A team's plan can have a person read at more than one
+step, and these were counted as one reading for the run. An action a person sent back for changes was in the
+count of actions and in none of its parts. The hours of a slow decision were rounded to the nearest, so the
+sentence could say half of the decisions took longer than they did. And the names of calls an agent asked for
+and was refused were shown as the model wrote them, whatever it wrote. Each has its test; none had been released.
+
+**Not built, and said so.** A measure of accuracy, of any kind. A page for all the agents of a workspace. A stored
+history of the counts. A suggestion that can be applied.
+
+**Limits.** The counts are as good as the rows: a run whose conversation is gone has no calls and no figures
+counted. The three numbers behind "repeats", "often" and "slow" (twice, a third of what was decided, a day) were
+chosen while writing the rules and were not tried on anybody's real use. Nothing here shows that a reader takes
+the sentence under "What people decided" the way it is meant: the tests hold that it is on the page and that no
+number near it is a share, and the translation check holds that it has an Arabic, a Spanish and a French
+sentence. The cost is tokens at rates a person typed.
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
 one at a time and the tests run; the count for each step is in `20-implementation-progress.md` under its run. For
 the pass at the end of phase 1, for teams, for the flow, for a draft from something saved, for a policy turned
-into rules and for memory: see *The runs* at the end of this file.
+into rules, for memory and for the counts of how an agent has done: see *The runs* at the end of this file.
 
 ## In a browser
 
@@ -283,6 +323,7 @@ need import and the workspace's stop, and are not written.
 | turns a report into an agent | `agent_studio.py`: `from_something_saved` (a dashboard made on the Dashboards page; its page's own button; the builder open on a draft that says each widget in a sentence, with nothing saved; the two abilities it ticks, which read; saved as an agent that is not switched on; the same dashboard offered where a new agent begins; one that is not there said in words; the button not added to a header that does not wrap on a phone) |
 | imports a community template; an administrator uses the stop | Not written: E1 and E2, E3 |
 | (not one of the nineteen) decides what an agent is told from memory | `agent_studio.py`: `what_it_remembers` (three memories saved on the Memory page, one of them its writer's own; the setting in the builder, a switch and an age; the agent's page with the two the workspace saved, who saved each and why each is told, and not the writer's own; a run whose result repeats a figure it was told, named under it as from saved memory beside one found in nothing, with what it was told in its details; the same on a phone; a new version that runs without memory, described only once it is switched on, and a run that is told nothing; the page in Arabic) |
+| (not one of the nineteen) reads how an agent has done | `agent_studio.py`: `how_it_has_done` (three runs of an agent whose result a person reads first: one approved as written, one approved after changes were asked, one rejected; the page's counts of them; the sentence beside them that decisions are not accuracy, and no percentage anywhere on it; nothing on it to press but the period; another period asked of the engine; no cost until a rate is entered, and then the cost said to be worked out; the agent as it was afterwards; the same on a phone and in Arabic) |
 | (not one of the nineteen) has a policy read for rules | `agent_studio.py`: `a_policy_into_rules` (a policy added on the Documents page; read in the builder by a stand-in model that restates two sentences, lists one whose words are not in the policy, repeats the order the policy holds for its reader and adds an ability of its own; what is shown and what was dropped; one rule approved, one left out; the agent saved with the one ability its owner ticked and the rule with where it is from; the same page in Arabic; the list on a phone) |
 
 ## What was not tested
@@ -306,7 +347,7 @@ Every number in this file is from these runs and from no other. They were made o
 and library versions older than the repository pins; CI, on Python 3.12 with the pinned versions, is the authority
 and has not run on this commit. The first five are of the pass at the end of phase 1 (S9), the sixth is of teams
 (T1), the seventh of the flow (T2), the eighth of a draft from something saved (T3), the ninth of a policy turned
-into rules (T4) and the last of memory (T5).
+into rules (T4), the tenth of memory (T5) and the last of the counts of how an agent has done (T6).
 
 - **The engine suite**, 12 December 2026, on the tree of this step (commit `c04b2d0` with this step's changes on
   top): `python -m pytest tests -q` in `engine/`: 1,166 tests passed and 400 subtests, in 217 s; none failed, none
@@ -433,3 +474,33 @@ into rules (T4) and the last of memory (T5).
   checks passed, and those are the numbers above. Neither failure was in code this step changed; the first is a
   race in a test of the product that this branch does not touch, and is told in
   `20-implementation-progress.md`.
+- **How an agent has done (T6)**, 13 December 2026, same machine, on commit `66fd397` with that step's changes on
+  top. The engine suite as CI runs it, `python -m unittest discover -s tests -t .` in `engine/`: 1,307 tests, none
+  failed, in 257 s; and `python -m pytest tests -q`: 1,307 passed and 462 subtests in 258 s.
+  `tests/test_agent_studio_performance.py` holds 19 of them. **Each control taken away in turn:** 94 single
+  changes, each of which breaks one rule of this step (a test, another agent's run, a step the Desk does by itself
+  or a time that did not run counted as a run; a run of another period counted; every stopped run said to be one
+  nobody decided; asking again counted as another reading, or two readings of a plan as one; an action counted as
+  a reading; a result approved after changes said to be approved as written; a refused call counted as failed;
+  whatever a model wrote shown where a name goes; a result with no check kept said to have its figures found; a
+  figure from memory not told apart; a rate pricing what ran before it; the cost not said to be worked out; once
+  said to repeat; every closed approval said to be nobody deciding; a suggestion that carries something to apply
+  or points at giving the agent more; accuracy given as the share approved, a rate of approval beside the counts,
+  a share for each version; any member reading it; any number of days taken; reading it written to the audit log;
+  and, in the interface, a period the engine refuses, a suggestion with no sentence, a sentence that says
+  accuracy, a percentage, the sentence that decisions are not accuracy gone, the cost not said to be worked out,
+  something to press that applies a suggestion, a type that lets accuracy hold a number), with
+  `test_agent_studio_performance.py` and `test_agent_studio_interface.py` run for each on a copy of the step's
+  final code. All 94 made a test fail, and for each the failing test is one written for that rule. This was the
+  second pass. The first, of 93 changes on code that changed afterwards, left one unnoticed: the hours of a slow
+  decision rounded up, because the test's two decisions had a middle that reads the same rounded or cut; the test
+  was given two that do not. **In a browser:** `python e2e/agent_studio.py` passed with the journey
+  `how_it_has_done` (thirteen journeys, four screenshots of this one, one of them in Arabic and one on a phone),
+  and `python e2e/agent_studio_members.py` passed. **The interface:** 3,022 of 3,022 strings in Arabic, Spanish
+  and French, none missing and none unused; `npm test` in `ui/`: 56 passed. The type check that CI runs was not
+  run here. **What did not pass, and why:** before the final sequence the engine suite was run by itself twice;
+  the first of those runs had one failure, `test_search.py`, `test_everything_search_and_cited_answer`, the test
+  of the existing product that had failed once at T5. With nothing running beside it this time, the cause was
+  looked for and found in the test: it shared the model's scripted answer with a review the Desk starts in the
+  background. The test was corrected (`18-regression-test-report.md`), and the second run and the final sequence
+  passed.

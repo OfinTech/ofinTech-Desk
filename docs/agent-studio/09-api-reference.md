@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T5. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T6. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -30,6 +30,7 @@ translates from.
 | `POST agents/{id}/unarchive` | editor | owner | | The agent, a draft again |
 | `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
 | `GET agents/{id}/memory` | viewer | | | What a run of the agent would be told from the workspace's memory if it started now (below). Nothing is written |
+| `GET agents/{id}/performance` | viewer | owner or admin | | How the agent did over the last 7, 30 or 90 days, counted from what the Desk kept of its runs (below). `?days=` is 7, 30 or 90, and 30 when left out. Nothing is written |
 | `POST agents/{id}/run` | editor | owner; the agent is switched on and has no run under way | | `{"run_id"}` |
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=`. A time of the timetable that was passed over and a try that waits for its time are rows here too (below) |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its place on the timetable and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
@@ -350,6 +351,33 @@ told what bears on what it is handed, which is not known before it runs. A versi
 `422 agent_unreadable`. A memory is corrected, put away or deleted through the Memory page's own routes
 (`docs/MEMORY.md`); the Studio has no route that writes one.
 
+## How an agent has done
+
+`GET agents/{id}/performance?days=30`, for the agent's owner and the workspace's admins; any other member is
+answered `403 not_agent_owner`. `days` is 7, 30 or 90 (30 when left out); anything else is `422
+agent_performance_days`. What each number is counted from is in `08-workflow-engine.md`, "How an agent has done".
+
+| Field | Meaning |
+|---|---|
+| `days`, `from`, `to` | The period: its length in days, and its first and last moment in seconds since 1970 (UTC) |
+| `kind` | `agent` or `team` |
+| `cut` | `true` when the period had more than 2,000 runs and only the newest were read |
+| `runs` | `{"started", "done", "failed", "stopped", "rejected", "under_way", "undecided", "passed_over", "waiting_to_try", "tried_again", "how"}`. `undecided` is, of `stopped`, the runs the Desk ended because nobody decided in time. `passed_over` (times of the timetable that did not run) and `waiting_to_try` (tries that wait for their time) are not among `started`. `how` is `{"schedule", "manual", "team"}`: what started each run |
+| `decisions.readings` | `{"asked", "approved_as_written", "approved_after_changes", "rejected", "sent_back", "closed", "waiting"}`: each thing a person was asked to read before it went on, by how that ended. The six after `asked` add up to it |
+| `decisions.actions` | `{"asked", "approved", "rejected", "sent_back", "closed", "waiting"}`: each action the agent proposed |
+| `decisions.changes_asked` | How often a person asked for changes |
+| `decisions.time_to_decide`, `duration` | Each `{"count", "median", "longest"}`, in seconds: from asking to deciding, and from a run's start to its end. `median` and `longest` are `null` where `count` is 0 |
+| `calls` | `{"made", "failed", "refused", "refused_names", "runs_with", "runs_with_exceptions"}`. `made` is every call the agent asked for; `refused` are the ones that are not among its abilities, and `refused_names` at most five of their names, plain names only |
+| `figures` | `{"results", "not_checked", "all_found", "with_not_found", "with_from_memory"}`: results, by what the check of their figures found |
+| `usage` | `{"model_calls", "tokens": {"input_tokens", "output_tokens", "cache_read", "cache_write"}}`, as the provider reported them |
+| `cost` | `{"by_currency": [{"currency", "amount", "runs"}], "priced_runs", "unpriced_runs"}`. Worked out from the tokens at the rates the workspace entered; `by_currency` is empty where no run's model had a rate |
+| `estimated` | The groups that are worked out and not counted: `["cost"]` |
+| `errors[]` | `{"what", "code", "count"}`: what ended more than one run the same way. `code: true` when `what` is one of the Studio's reasons (`08-workflow-engine.md`, "The timetable"), `false` when it is the first 120 characters of an error |
+| `accuracy`, `accuracy_why` | Always `null` and `"no_ground_truth"`. What people decided is not accuracy, and nothing else in the answer is |
+| `by_version[]` | `{"version", "started", "done", "failed", "readings", "approved_as_written", "sent_back"}`, newest version first. `readings` are the ones a person decided |
+| `previous` | `{"started", "done", "failed", "readings", "approved_as_written"}` for the same number of days before the period |
+| `suggestions[]` | `{"code", "about", "facts"}`. `code` is one of `sent_back`, `same_error`, `refused_calls`, `figures_not_found`, `passed_over`, `nobody_decided`, `slow_decisions`; `about` is `instructions`, `schedule`, `review` or `runs`; `facts` holds the counts it rests on, from `n`, `of`, `what`, `coded`, `names` and `hours`. It is for a person to read, and there is no route that applies one |
+
 ## A test's report
 
 `GET agents/{id}/tests/{run}` answers while the test is under way (`status` is `running` or `waiting`) and after it
@@ -465,6 +493,7 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `test_running` | A test of this agent is still under way |
 | 409 | `tests_busy` | Four tests are under way on this Desk |
 | 422 | `test_period` | The days asked for are not the last 7, 30 or 90, or a first and a last day that is not after today |
+| 422 | `agent_performance_days` | How an agent has done was asked for a number of days that is not 7, 30 or 90 |
 | 422 | `test_too_large` | The workspace's datasets hold more than 2,000,000 rows up to the last day |
 | 422 | `no_sample` | This build does not carry the sample company |
 | 409 | `policy_not_ready` | A document was to be read for rules that the Desk has not finished reading, or could not read |

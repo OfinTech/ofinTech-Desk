@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step T5: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T6: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -183,6 +183,34 @@ What this does not mean. The Desk does not check a memory against the books: a c
 never corrected is told as it was saved, and a figure taken from it is traced. The line under the result says
 where it came from; whether it is still true is for the person who reads it.
 
+## What is counted afterwards, and what a count is not
+
+An agent's page says, for the last 7, 30 or 90 days, in how many of its results the check found every figure, in
+how many it found a figure in nothing, and in how many a figure rested on memory
+(`08-workflow-engine.md`, "How an agent has done"; `engine/tests/test_agent_studio_performance.py`). What these
+counts are and are not:
+
+- **They are the check's findings, added up.** Nothing new is checked: each result is counted by what was kept
+  beside it when it was written. A result with no check kept beside it is counted as that, and is not said to
+  have had its figures found
+  (`test_a_figure_from_memory_is_counted_apart_and_a_result_with_no_check_kept_is_not_said_to_be_found`). Of a run
+  in which a person asked for changes, the result that counts is the last one.
+- **"Every figure found" is not "every figure right".** It says that each figure of the result is in something the
+  agent read or was told. Whether it is the right figure for its sentence is not known to the Desk, here as under
+  the result itself.
+- **What people decided is not accuracy.** The page gives how many results were approved as written, approved
+  after changes, rejected or sent back, as counts of decisions. No share is worked out from them and the answer's
+  field for accuracy is always empty, with the reason that nothing independent says what each result should have
+  been. In the test that holds this, three results that each name a figure found in nothing are approved as
+  written: the page counts three approvals and three results with such a figure, and states no accuracy
+  (`test_acceptance_is_never_shown_as_accuracy`).
+- **The cost is worked out, and is the one number that is.** It is the tokens the provider reported for each run,
+  at the rate the workspace entered for that run's model as the rate stood when the run made its first call. It is
+  said to be worked out and not a bill, and it is given by the currency of the rate: an amount in one currency is
+  not added to an amount in another, and none is converted. A run whose model had no rate is counted as such and
+  is in no amount; with no rate at all there is no amount, which is not the same as nought
+  (`test_what_is_worked_out_is_told_apart_from_what_is_counted`).
+
 ## When the data is not there
 
 An ability whose data is missing (the ledger was removed, a connection was taken away) is not offered to a model at
@@ -361,6 +389,11 @@ never handed what the failed try had read.
   figure in what the agent read; it does not read the sentence.
 - That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.
 - That a memory is true. A figure taken from one is named as from memory; nothing compares it with the books.
+- That an agent is accurate. The counts of how it has done say what happened and what people decided. No number in
+  the Desk says how often an agent's results were right, because nothing in the Desk knows what they should have
+  been.
+- What a provider charged. The cost on an agent's page is tokens at the rates a person typed; a rate typed wrongly
+  gives a wrong amount, and what the provider bills is the provider's.
 - That a test on a day in the past is what a run on that day would have been. It reads today's data cut by date.
 - That an agent made from a dashboard reports the figures the dashboard shows. The draft says what each widget
   asks; what a model does with those sentences was not tested.

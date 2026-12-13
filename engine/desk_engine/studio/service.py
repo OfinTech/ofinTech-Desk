@@ -44,7 +44,7 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import activity, figures, memory as agent_memory, review, sandbox as sandboxes, schedule, trial
+from . import activity, figures, memory as agent_memory, performance, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
 from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, MemoryUse, Timetable
@@ -1038,6 +1038,19 @@ class Studio:
         at_work = row["active_version"] if row["state"] in (ACTIVE, PAUSED) and row["active_version"] else None
         version = at_work or row["current_version"]
         return agent_memory.view(self.engine, ws_id, self._config(ws_id, agent_id, version), version)
+
+    def performance(self, ws_id: str, agent_id: str, user_id: str, role: str, days: int | None) -> dict[str, Any]:
+        """How the agent has done over the last 7, 30 or 90 days, counted from what the Desk kept
+        (``performance``). It holds what its runs cost and why they failed, so it is for those who oversee the
+        agent: its owner and the workspace's admins."""
+        agent = self._row(ws_id, agent_id)
+        if not self._oversees(agent, user_id, role):
+            raise Forbidden("Only the agent's owner or an admin reads how it has done.", code="not_agent_owner")
+        if days is not None and days not in performance.PERIODS:
+            raise Invalid("Choose the last 7, 30 or 90 days.", code="agent_performance_days")
+        stored = self._stored(ws_id, agent_id, agent["current_version"])
+        return performance.of_agent(self.engine, ws_id, agent_id, team=isinstance(stored, dict) and bool(stored.get("team")),
+                                    days=days or performance.USUAL)
 
     def run_activity(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str, lang: str | None) -> dict[str, Any]:
         """What one run did, in the order it happened. Those who oversee the agent read all of it; any other member

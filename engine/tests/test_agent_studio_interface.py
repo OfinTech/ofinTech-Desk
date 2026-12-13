@@ -16,8 +16,8 @@ from types import SimpleNamespace
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, memory, policy, propose, review, saved, schedule, service, sources,
-                                teams, templates, trial, working)
+from desk_engine.studio import (abilities, activity, config, figures, memory, performance, policy, propose, review, saved, schedule,
+                                service, sources, teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
 
@@ -34,6 +34,22 @@ def choices(annotation: object) -> tuple[str, ...]:
 
 
 @unittest.skipUnless(SOURCE.exists(), "the interface's source is not in this checkout")
+def _typed(block: str, *, stop: bool = False) -> set[str]:
+    """The fields a TypeScript object type names at its own level, not those of the objects inside it. ``block`` is
+    what follows the opening brace; with ``stop`` it is read up to the brace that closes it."""
+    keys, depth = set(), 0
+    for found in re.finditer(r"[{}]|(\w+)\??: ", block):
+        if found.group(0) == "{":
+            depth += 1
+        elif found.group(0) == "}":
+            if depth == 0 and stop:
+                break
+            depth -= 1
+        elif depth == 0:
+            keys.add(found.group(1))
+    return keys
+
+
 class WhatTheInterfaceRepeats(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -423,6 +439,59 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
                           figures.from_memory([{"figure": "7", "source": "tool"}]), figures.from_memory(None)),
                          ({"from_memory": ["50,000"]}, {}, {}))
         self.assertIn("from_memory?: string[]", self.block("export type Figures = {", "};"))
+
+    def test_what_is_said_of_how_an_agent_has_done_is_the_engines_and_never_accuracy(self) -> None:
+        def listed(name: str) -> list[str]:
+            return re.findall(r'"([a-z_]+)"', self.block(f"export const {name} = [", "]"))
+
+        # the periods, the suggestions and where each points: the engine's, each suggestion with a sentence of its own
+        self.assertEqual([int(n) for n in re.findall(r"\d+", self.block("export const PERFORMANCE_DAYS = [", "]"))],
+                         list(performance.PERIODS))
+        self.assertEqual(listed("PERFORMANCE_SUGGESTIONS"), list(performance.SUGGESTIONS))
+        self.assertEqual(listed("PERFORMANCE_ABOUT"), list(performance.ABOUT))
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function suggestionWords(", "\n}\n"))),
+                         set(performance.SUGGESTIONS))
+        source = inspect.getsource(performance)
+        self.assertEqual(set(re.findall(r"add\(([A-Z_]+),", source)), {
+            "SENT_BACK", "SAME_ERROR", "REFUSED_CALLS", "FIGURES_NOT_FOUND", "PASSED_OVER", "NOBODY_DECIDED", "SLOW_DECISIONS"})
+        # what the engine answers is what the interface expects, key for key
+        row = {"db": SimpleNamespace(all=lambda *_: [], one=lambda *_: None)}
+        seen = performance.of_agent(SimpleNamespace(**row), "ws", "ag", days=30, at=1_800_000_000.0)
+        shape = self.block("export type Performance = {", "\n};")
+        self.assertEqual(_typed(shape), set(seen))
+        for group in ("runs", "decisions", "calls", "figures", "usage", "cost", "previous", "duration"):
+            inside = shape[shape.index(f"{group}: {{") + len(group) + 3:] if f"{group}: {{" in shape else None
+            if inside is None:              # a group whose shape has a name of its own
+                self.assertEqual((group, set(seen[group])), ("duration", _typed(self.block("export type Span = {", "};"))))
+                continue
+            self.assertEqual(_typed(inside, stop=True), set(seen[group]), group)
+        self.assertEqual(_typed(shape[shape.index("readings: {") + 11:], stop=True), set(seen["decisions"]["readings"]))
+        self.assertEqual(_typed(shape[shape.index("actions: {") + 10:], stop=True), set(seen["decisions"]["actions"]))
+        # no accuracy, ever: the field is there and empty, and the type says that it cannot hold anything
+        self.assertEqual((seen["accuracy"], seen["accuracy_why"], seen["estimated"]), (None, performance.NO_GROUND_TRUTH, ["cost"]))
+        self.assertIn("accuracy: null; accuracy_why: string; estimated: string[];", shape)
+        # the words for what people decided are counts of decisions, and do not say that a result was right
+        decided = "".join(self.block(f"export function {name}(", "\n}\n") for name in (
+            "decisionsWords", "suggestionWords", "tookWords", "spanWords", "costWords"))
+        page = (PAGES / "Agent.tsx").read_text(encoding="utf-8")
+        panel = page[page.index("function HowItHasDone("):page.index("function Crumbs(")]
+        sentences = re.findall(r'tr\("((?:[^"\\]|\\.)*)"', decided + panel)
+        self.assertGreater(len(sentences), 40)
+        for sentence in sentences:
+            for words in ("accura", "correct", "right", "wrong", "success", "precis", "quality", "%", "score", "reliab"):
+                self.assertNotIn(words, sentence.lower(), sentence)
+        # the one sentence that speaks of accuracy says that none is stated, and the panel shows it beside the decisions
+        said = self.block("export function noAccuracyWords(", "\n}\n")
+        self.assertIn("not a measure of how accurate the agent is", said)
+        self.assertIn("the Desk states no accuracy", said)
+        self.assertIn("{noAccuracyWords(tr)}", panel)
+        # what is worked out is said to be that, wherever it is shown
+        self.assertIn("Worked out, not a bill", self.block("export function costWords(", "\n}\n"))
+        self.assertIn("costWords(p.cost, tr)", panel)
+        # a suggestion changes nothing, and the panel says so under them
+        self.assertIn("Nothing is changed by them", panel)
+        self.assertNotIn("post(", panel)
+        self.assertNotIn("put(", panel)
 
     def test_a_timetable_the_form_writes_is_one_the_engine_reads(self) -> None:
         # the five shapes of ui/src/lib/studio.ts `cronOf`, at the edges of what the form offers
