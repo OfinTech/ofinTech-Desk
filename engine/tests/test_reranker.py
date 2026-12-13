@@ -117,7 +117,7 @@ class Reranking(unittest.TestCase):
         self.assertEqual({h["name"]: h["score"] for h in hits}, fused)
 
     def test_without_a_reranker_a_hit_has_no_rerank_score(self) -> None:
-        self.assertTrue(all(h["rerank_score"] is None for h in self.search()))
+        self.assertTrue(all("rerank_score" not in h for h in self.search()))
 
     def test_deleting_the_reranker_provider_clears_the_reranker(self) -> None:
         self.enable()

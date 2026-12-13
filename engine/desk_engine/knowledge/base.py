@@ -557,11 +557,14 @@ class Knowledge:
         hits: list[dict[str, Any]] = []
         for cid in order:
             r = rows[cid]
-            hits.append({"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
-                         "page": r["page"], "heading": r["heading"], "text": r["text"],
-                         "score": round(fused[cid], 5), "rerank_score": round(rerank_scores[cid], 5) if cid in rerank_scores else None,
-                     "match": ("keyword+semantic" if cid in keyword and cid in semantic
-                               else "keyword" if cid in keyword else "semantic")})
+            hit = {"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
+                   "page": r["page"], "heading": r["heading"], "text": r["text"],
+                   "score": round(fused[cid], 5),
+                   "match": ("keyword+semantic" if cid in keyword and cid in semantic
+                             else "keyword" if cid in keyword else "semantic")}
+            if cid in rerank_scores:   # only when reranked, so a search without a reranker returns what it did before
+                hit["rerank_score"] = round(rerank_scores[cid], 5)
+            hits.append(hit)
         hits = hits[:top_k]
         self._log_search(ws_id, stats, keyword_ms, semantic_ms, (time.perf_counter() - started) * 1000,
                          len(keyword), len(semantic), len(hits))
