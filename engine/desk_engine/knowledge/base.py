@@ -13,12 +13,14 @@ import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
+import httpx2 as httpx
 import numpy as np
 
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Conflict, Invalid, NotFound
 from .embed import workspace_embedder
 from .extract import Section, extract, mime_for
+from .rerank import workspace_reranker
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -513,7 +515,7 @@ class Knowledge:
     async def search(self, workspace: dict[str, Any], query: str, *, top_k: int = 6, collection_id: str | None = None,
                      doc_ids: list[str] | None = None) -> list[dict[str, Any]]:
         ws_id = workspace["id"]
-        stats: dict[str, Any] = {"semantic": "off", "cache": "-", "scanned": 0}
+        stats: dict[str, Any] = {"semantic": "off", "cache": "-", "scanned": 0, "rerank": "off"}
         started = time.perf_counter()
         keyword = self._keyword(ws_id, query, collection_id, doc_ids, 50)
         keyword_ms = (time.perf_counter() - started) * 1000
@@ -532,24 +534,43 @@ class Knowledge:
             for rank, cid in enumerate(ranking):
                 fused[cid] = fused.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
         best = sorted(fused, key=lambda i: -fused[i])[: top_k * 2]
-        hits: list[dict[str, Any]] = []
+        rows: dict[int, dict[str, Any]] = {}
         if best:
             marks = ", ".join("?" for _ in best)
             rows = {r["id"]: r for r in self.engine.db.all(
                 f"SELECT c.id, c.document_id, c.page, c.heading, c.text, d.name, d.collection_id FROM doc_chunks c JOIN "
                 f"documents d ON d.id = c.document_id WHERE c.workspace_id = ? AND c.id IN ({marks})", [ws_id, *best])}
-            for cid in best:
-                r = rows.get(cid)
-                if r:
-                    hits.append({"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
-                                 "page": r["page"], "heading": r["heading"], "text": r["text"],
-                                 "score": round(fused[cid], 5), "match": ("keyword+semantic" if cid in keyword and cid in semantic
-                                                                          else "keyword" if cid in keyword else "semantic")})
-        hits.sort(key=lambda h: -h["score"])
+        # Fused order unless the workspace has a reranker; both are best-first, so no sort is needed below.
+        order = [cid for cid in best if cid in rows]
+        if order and workspace.get("rerank_model"):
+            order = await self._rerank(workspace, query, order, rows, stats)
+        hits: list[dict[str, Any]] = []
+        for cid in order:
+            r = rows[cid]
+            hits.append({"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
+                         "page": r["page"], "heading": r["heading"], "text": r["text"],
+                         "score": round(fused[cid], 5), "match": ("keyword+semantic" if cid in keyword and cid in semantic
+                                                                  else "keyword" if cid in keyword else "semantic")})
         hits = hits[:top_k]
         self._log_search(ws_id, stats, keyword_ms, semantic_ms, (time.perf_counter() - started) * 1000,
                          len(keyword), len(semantic), len(hits))
         return hits
+
+    async def _rerank(self, workspace: dict[str, Any], query: str, order: list[int], rows: dict[int, dict[str, Any]],
+                      stats: dict[str, Any]) -> list[int]:
+        """The candidates best-first by the workspace's reranker. If it cannot answer, the fused order stays and the
+        search log records why, by error type only, since the messages can echo the passages."""
+        try:
+            reranker = workspace_reranker(self.engine, workspace)
+            if reranker is None:
+                stats["rerank"] = "misconfigured"
+                return order
+            scores = await reranker.rerank(query, [rows[cid]["text"] for cid in order])
+        except (AppError, httpx.HTTPError) as exc:
+            stats["rerank"] = f"fallback:{type(exc).__name__}"
+            return order
+        stats["rerank"] = "ok"
+        return [cid for _, cid in sorted(zip(scores, order, strict=True), key=lambda pair: -pair[0])]
 
     def _log_search(self, ws_id: str, stats: dict[str, Any], keyword_ms: float, semantic_ms: float,
                     total_ms: float, keyword_n: int, semantic_n: int, hits: int) -> None:
@@ -560,9 +581,10 @@ class Knowledge:
         log is the easiest place to leak the contents of the thing being searched."""
         rss = rss_mb()
         line = ("search ws=%s chunks=%s cache=%s semantic=%s keyword_ms=%.1f semantic_ms=%.1f total_ms=%.1f "
-                "cache_mb=%.1f keyword_hits=%s semantic_hits=%s returned=%s")
+                "cache_mb=%.1f keyword_hits=%s semantic_hits=%s returned=%s rerank=%s")
         args = (ws_id, stats.get("scanned", 0), stats.get("cache", "-"), stats.get("semantic", "off"),
-                keyword_ms, semantic_ms, total_ms, self.cache_bytes() / 1048576, keyword_n, semantic_n, hits)
+                keyword_ms, semantic_ms, total_ms, self.cache_bytes() / 1048576, keyword_n, semantic_n, hits,
+                stats.get("rerank", "off"))
         if rss is not None:
             line, args = line + " rss_mb=%.1f", (*args, rss)
         if total_ms >= SLOW_SEARCH_MS:

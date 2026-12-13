@@ -46,6 +46,11 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
 - **Tables.** A table in a Word, Excel or CSV file is split between whole rows. Every passage that holds rows
   starts with the table's header row and carries the sheet name or the heading above the table, so a row found on
   its own still names its columns. Prose without a table is split as before. Tables inside PDFs are read as text.
+- **Reranking (optional).** A workspace can point its search at a rerank endpoint (Cohere, Jina, vLLM and similar,
+  `POST <base>/rerank`), set with `PUT /api/w/{ws}/knowledge/reranker`. The endpoint scores the top candidates
+  against the question and they are ordered by that score. Without one, search is as before. If the call fails or
+  takes longer than ten seconds, the search keeps the fused order, and its log line says `rerank=fallback:<error>`.
+  A sealed workspace never sends passages to a cloud endpoint, the same rule embeddings follow.
 - **Collections** group documents, for example Contracts, Policies or Board. The assistant can search one collection,
   and the system prompt lists the collections.
 - **A collection can follow a Google Drive folder** (Documents → collection → *Follow a Drive folder*, paste the

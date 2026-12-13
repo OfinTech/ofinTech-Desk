@@ -12,6 +12,10 @@ migrations are applied automatically on start-up and are never rewritten once re
   did not say what its figures were. Each passage of a table now starts with the table's header row, keeps the sheet
   name or the heading above it, and never splits a row. Documents without tables are chunked as before. Tables inside
   PDFs are still read as text.
+- **Optional reranking of document search.** A workspace can set a rerank endpoint (`PUT /api/w/{ws}/knowledge/reranker`,
+  Cohere, Jina, vLLM and similar). The top candidates after keyword and semantic fusion are ordered by its relevance
+  scores. Without a reranker, search is unchanged. A failed or slow call keeps the fused order and the search log
+  records `rerank=fallback:<error>`. A sealed workspace does not send passages to a cloud endpoint.
 
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
