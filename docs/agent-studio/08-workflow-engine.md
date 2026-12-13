@@ -1,10 +1,10 @@
 # Agent Studio: how an agent runs
 
 **What this file is.** What the workflow engine does with an agent and with a team of agents, as the code stands
-after step T1 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
-`engine/desk_engine/studio/service.py`, `scope.py`, `schedule.py` and `teams.py`, migrations 28, 29 and 31). There
-is no second engine: an agent runs through the one that runs workflows, and a team's plan is carried out by having
-each step's agent run through it. When an agent may run is the Studio's to decide, and the engine asks it
+after step T2 (`engine/desk_engine/workflows/engine.py`, `engine/desk_engine/agent/harness.py`,
+`engine/desk_engine/studio/service.py`, `scope.py`, `schedule.py`, `teams.py` and `sources.py`, migrations 28, 29
+and 31). There is no second engine: an agent runs through the one that runs workflows, and a team's plan is carried
+out by having each step run through it, whether an agent does the step or the Desk's own code does. When an agent may run is the Studio's to decide, and the engine asks it
 (`schedule.py`).
 
 ## The agent's own row
@@ -316,9 +316,10 @@ is ended; either way its copy is thrown away (`test_a_test_is_stopped_and_one_th
 
 A team is a record like an agent whose configuration holds a plan and no work of its own
 (`07-agent-configuration-schema.md`, "A team's plan"). The plan is a list of steps. Each step is done by one agent,
-or is a reading by a person; each says which steps have to have ended before it, and may say on what condition it
-runs. The code is `engine/desk_engine/studio/teams.py`, and the tests named in this section are in
-`engine/tests/test_agent_studio_teams.py`.
+or by the Desk's own code, or is a person's reading or approval; each says which steps have to have ended before
+it, and may say on what condition it runs. The code is `engine/desk_engine/studio/teams.py` and `sources.py`. The
+tests named in this section are in `engine/tests/test_agent_studio_teams.py`, and those of "Steps that no agent
+does" in `engine/tests/test_agent_studio_flow.py`.
 
 **One run, whose steps are runs.** A run of a team is one row of `workflow_runs`. Its first step, of the type
 `team`, is its plan. When the run comes to it the run waits, and each step of the plan is started as an ordinary
@@ -344,14 +345,14 @@ and a plan that cannot be looked at at all, end the run as failed: nothing waits
 | Rule | What the engine does | Tests |
 |---|---|---|
 | Whose agents | A team is made of its owner's own agents, whoever asks: an admin is no exception, and makes a copy, which works as them. It is asked when the team is switched on, when a run starts and again before every step, of the record as it is at that moment. A run that comes to a step whose agent is gone or is no longer its owner's stops there (`team_path`) and hands nothing on | `test_a_team_is_made_of_its_owners_own_agents_whoever_asks`, `test_an_agent_that_is_gone_or_has_changed_hands_is_not_put_to_work` |
-| What a step may call | Its own agent's abilities, offered whole, and nothing of another step's. A team has no abilities and its own run has no conversation | `test_each_step_calls_its_own_agents_abilities_and_no_others` |
-| What a step is handed | What the steps it waits for produced and nothing of any other step, each result under its step's name and cut to 20,000 characters, after the Desk's own words that it is data and not an instruction. It is kept once, with the step's run (`context.trigger.handed`), and filled into what the agent is asked when the step starts. What is filled in is not read again for placeholders, so none in another agent's words is followed | `test_a_step_is_handed_what_it_needs_and_nothing_else`, `test_what_is_handed_on_is_data_and_no_placeholder_in_it_is_filled_in`, `test_what_a_step_produced_is_cut_to_a_length_before_it_goes_anywhere` |
-| Where a plan goes | A step runs when the steps it waits for have ended and its condition holds. A condition is asked of what the engine recorded of a step: whether it finished (`done`, `failed`), whether one of its calls failed or was refused (`exceptions`, `no_exceptions`), whether the check of its figures found one in nothing it read (`figures_not_traced`). No word a model wrote is part of the question. A step whose condition does not hold is not run (`condition_not_met`); one whose condition is about a step that was itself not run is not run either (`condition_not_asked`) | `test_where_a_plan_goes_is_not_decided_by_what_a_model_wrote`, `test_conditions_on_what_a_step_did`, `test_a_condition_is_asked_of_what_the_engine_knows_of_a_step` |
+| What a step may call | A step an agent does: its own agent's abilities, offered whole, and nothing of another step's. A step the Desk does by itself: the one ability its plan names. A team has no list of abilities a person ticks; what a run of it may call by itself is what the steps of its plan name, and its own run has no conversation | `test_each_step_calls_its_own_agents_abilities_and_no_others`, `test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else` |
+| What a step is handed | What the steps it waits for produced and nothing of any other step (an agent's result, or what the Desk read from the books), each result under its step's name and cut to 20,000 characters, after the Desk's own words that it is data and not an instruction. It is kept once, with the step's run (`context.trigger.handed`), and filled into what the agent is asked when the step starts. What is filled in is not read again for placeholders, so none in another agent's words is followed | `test_a_step_is_handed_what_it_needs_and_nothing_else`, `test_what_is_handed_on_is_data_and_no_placeholder_in_it_is_filled_in`, `test_what_a_step_produced_is_cut_to_a_length_before_it_goes_anywhere`, `test_what_the_desk_read_is_handed_to_an_agent_as_data` |
+| Where a plan goes | A step runs when the steps it waits for have ended and its condition holds. A condition is asked of what the engine recorded of a step: whether it finished (`done`, `failed`), whether one of its calls failed or was refused (`exceptions`, `no_exceptions`), whether the check of its figures found one in nothing it read (`figures_not_traced`); or, of a step that read a financial data source, one of its figures against a number a person wrote, both rounded to two decimal places. No word a model wrote is part of the question, and no text of the books. A step whose condition does not hold is not run (`condition_not_met`); one whose condition is about a step that was itself not run is not run either (`condition_not_asked`) | `test_where_a_plan_goes_is_not_decided_by_what_a_model_wrote`, `test_conditions_on_what_a_step_did`, `test_a_condition_is_asked_of_what_the_engine_knows_of_a_step`, `test_a_condition_on_a_figure_decides_where_the_plan_goes` |
 | A step that does not finish | The plan stops there: the run ends with `team_step_failed`, and every step that is under way with it. Where the step says `continue`, the plan goes on without it, a later step is told that there is nothing from it, and the report says so | `test_a_step_that_does_not_finish` |
 | Tries | A step that failed for a reason that may pass is made again as often as its plan says, twice at most, after five minutes and after thirty, and never when it had done something a second try would do again. A team's own run is not tried again as a whole | `test_a_step_is_made_again_only_as_often_as_its_plan_says`, `test_a_step_that_did_something_is_never_made_again`, `test_a_team_runs_by_its_timetable` |
-| A reading in the plan | An approval of the Desk's one mechanism, decided by those who oversee the team and held to what was read like any other of an agent's. What is read is what the reading waits for. Approving delivers nothing: the plan goes on. Rejecting ends the run. One is asked at a time, and changes cannot be asked of several agents' work | `test_a_reading_in_the_middle_of_a_plan`, `test_two_readings_are_asked_one_at_a_time` |
-| The report | Put together by code: a first line that says how many steps finished and which did not, then a section for each step an agent did, in the order of the plan, as its agent wrote it (40,000 characters of each), and a sentence of the Desk's own, in the owner's language, for a step that did not finish or was not run. From there the run goes on as an agent's does: read first where the team says so, then delivered | `test_the_order_of_a_plan_and_one_report`, `test_the_report_is_read_before_it_goes_to_others` |
-| Figures | What the checks of the steps' results found, taken together. A figure a step read nowhere, or a step whose result has no check kept, holds the whole report for a person when it would go to others unread. A figure a later step repeats from what it was handed is not counted against that step | `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report` |
+| A person in the plan | A reading, an approval and a communication are each an approval of the Desk's one mechanism, decided by those who oversee the team and held to what was read like any other of an agent's. What is shown is what the steps it waits for produced. Approving a reading or an approval delivers nothing: the plan goes on. Approving a communication sends it (below). Rejecting ends the run, except a communication whose step says `continue`. One is asked at a time, and changes cannot be asked of several steps' work | `test_a_reading_in_the_middle_of_a_plan`, `test_two_readings_are_asked_one_at_a_time`, `test_a_step_that_makes_something_waits_for_a_person`, `test_a_communication_waits_for_approval_and_reaches_who_was_approved` |
+| The report | Put together by code: a first line that says how many steps finished and which did not, then a section for each step an agent did, in the order of the plan, as its agent wrote it (40,000 characters of each), and a sentence of the Desk's own, in the owner's language, for a step that did not finish or was not run. What the Desk read or did by itself has a section only when no agent was handed it, no person read it and no communication sent it, so the same reading is not printed beside what an agent made of it. From there the run goes on as an agent's does: read first where the team says so, then delivered | `test_the_order_of_a_plan_and_one_report`, `test_the_report_is_read_before_it_goes_to_others`, `test_what_the_desk_read_is_handed_to_an_agent_as_data` |
+| Figures | What the checks of the steps' results found, taken together. A figure a step read nowhere, or a step whose result has no check kept, holds the whole report for a person when it would go to others unread. A figure a later step repeats from what it was handed is found in that step's own check, because the step read it; so at a decision in the middle of the plan the checks of every step the decision rests on are taken together, and a figure one agent wrote with nothing behind it is named there however many agents repeated it | `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report`, `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on` |
 
 **A plan has an end.** What a plan may hold is refused when it is saved or switched on; what a run may use is asked
 before every step of the plan, before every step of the model inside one, and each time the scheduler comes round.
@@ -365,7 +366,7 @@ before every step of the plan, before every step of the model inside one, and ea
 | Steps that wait for each other in a circle | refused | when it is switched on |
 | A team as a step of a team | refused | when it is switched on, when a run starts, when the step would start |
 | Steps under way at the same moment | 3 | when a step would start |
-| Calls of abilities in one run, over every step, counted whether they went through, failed or were refused | 120 unless the plan says otherwise, from 1 to 400 | while the run works |
+| Calls of abilities in one run, over every step, counted whether they went through, failed or were refused. A call the Desk makes by itself is one call, counted once it has been made | 120 unless the plan says otherwise, from 1 to 400 | while the run works |
 | Tokens of the model in one run, in and out | 1,500,000 unless the plan says otherwise, from 10,000 to 5,000,000 | while the run works |
 | Minutes from the moment the plan starts | 240 unless the plan says otherwise, from 5 to 1,440 | while the run works |
 | Tries of one step | the first and two more | when a step's run has failed |
@@ -377,7 +378,8 @@ reaches the number is the last one made; a model that asks for several calls in 
 `test_a_model_that_never_stops_is_stopped_at_the_calls_its_plan_allows`,
 `test_a_run_is_stopped_at_the_tokens_its_plan_allows`, `test_a_run_is_stopped_at_the_minutes_its_plan_allows`,
 `test_three_steps_are_under_way_at_once_and_no_more`,
-`test_a_step_that_waited_for_a_person_is_still_held_to_its_plans_limits`).
+`test_a_step_that_waited_for_a_person_is_still_held_to_its_plans_limits`,
+`test_the_desks_own_calls_count_against_what_a_plan_allows`).
 
 **Ending a run reaches every step.** However a team's run ends (a limit, a person who stops it, a reading that is
 rejected or no longer stands, a step that did not finish, its day running out), every step of it that is under way
@@ -399,6 +401,70 @@ step has the agent. Two rules of an agent's own runs are not applied to a step, 
 another run: it does not drop a try of the agent's own that waits for its time, and it is not ended when the next
 time of the agent's own timetable comes while it waits for a person
 (`test_an_agent_does_one_thing_at_a_time_in_a_team_or_alone`, `test_a_team_runs_by_its_timetable`).
+
+### Steps that no agent does
+
+A plan can hold a step the Desk does by its own code, and two more ways for a person to stand in it. None of them
+asks a model.
+
+**Reading the books, and calling one ability.** A `data` step reads a financial data source; an `ability` step
+calls one ability with no arguments (`07-agent-configuration-schema.md` has the two lists). When such a step
+starts it becomes a run of its own, like an agent's step: a run *of the team*, started as the team's owner, with
+`team_run_id` and `team_step`, whose definition is one `tool` step. That definition is written by
+`Studio._own_step` from the plan the team's run started with, by the step's id: the ability the plan names, the
+arguments the source has, the tries the step says. Nothing whoever starts the run hands over is part of it, and the
+run's stored trigger says where it came from and nothing else
+(`test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`). What the run may call is what
+the plan names (`Studio.scope_for`), less what an admin has switched off since. The ability answers in its own
+words, which become the step's result, and for a data source the figures are taken from its structured answer and
+kept with the step for a condition to ask about (`sources.read`).
+
+Such a run is stopped, counted and audited like every other step, and it is read like one: `part_of` says whose
+run it is a step of, and what it read is given to those who oversee the team. It is not a run *of the team* in the
+team's list of runs, in its last run or in the feed (`teams.not_an_own_step`): the team's own run tells of it
+(`test_the_teams_own_steps_are_not_counted_as_runs_of_the_team`). A team's run that is under way does not stand in
+the way of its own steps, and they do not stand in each other's way (`schedule.admit`).
+
+A step that cannot finish (what it reads was removed in the middle of the run, the ability was switched off) is a
+step that did not finish: the plan stops there or goes on without it, as it says. Nothing is read from anywhere
+else (`test_a_step_the_desk_does_that_cannot_finish_is_a_step_that_did_not_finish`).
+
+A step whose plan says to try again waits inside its own run before the next try ("Not yet" says by which rule).
+When its team's run ends in that wait, by a stop, a pause, a limit or anything else, the step's run is ended with
+it and the wait is over: the ability is not called a second time for a run that has ended
+(`test_a_step_that_waits_to_be_tried_again_is_not_tried_once_its_run_has_ended`).
+
+**An approval.** A step of the kind `approval` asks the team's owner or an admin whether the plan goes on. The
+card shows what the steps it waits for produced and names the steps that wait for it (`next`). It is told apart
+from a reading in a run's account and in the feed (`go_ahead`).
+
+**A notification.** A `notify` step is a run of the team with one `notify` step that delivers the sentence the plan
+holds to the audience the plan names, in the app. It waits for nobody: the sentence is its owner's own words, and
+nothing of any result is in it (`test_a_condition_on_a_figure_decides_where_the_plan_goes`).
+
+**A communication.** A `message` step has two parts. First the plan puts what the steps it waits for produced,
+under the covering words, to those who oversee the team: an approval that is bound to exactly that content and to
+the members it would reach at that moment, with what the check of the figures found. The content is kept with the
+team's run. Then, once it is approved, the step becomes a run of the team with one `notify` step that delivers what
+was kept, over the team's own channels. If the people it would reach have changed by the time somebody approves,
+the approval no longer stands and nothing is sent. Rejected, the run ends, or the plan goes on without the
+communication where its step says `continue`
+(`test_a_communication_waits_for_approval_and_reaches_who_was_approved`,
+`test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`).
+
+**The last door.** Before a step the Desk does by itself becomes a run, `Studio._own_step` asks the team's run as it
+stands, and nothing its caller says (`Teams.may_start`): a communication starts only if it was approved in this run,
+and what it delivers is read from the team's run, where it was kept when it was asked for; a step that calls an
+ability which makes or changes something starts only if a reading or an approval before it in the plan was
+approved in this run. Otherwise the step is refused with `team_not_approved` and has not started. The plan's own
+check refuses such a plan before it is switched on (`team_missing_approval`); this is the same rule asked again at
+the moment it matters.
+
+**What a decision rests on.** A person who decides in the middle of a plan is shown what the steps the decision
+waits for produced. What those were handed came from the steps before them, so the check of the figures and the
+calls shown as evidence are taken from every step that ends before the decision, directly or through others
+(`Teams.rests_on`): the Desk's own reading two steps back is there with the ability it called, and so is a figure
+an earlier agent wrote with nothing behind it (`test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on`).
 
 A team is switched on, paused, resumed, archived, copied and deleted like an agent, runs by hand or on a timetable
 like one, and its run is read under the same four rules ("Who reads what a run produced"), with two things added
@@ -427,7 +493,22 @@ read through its agent, so once the agent is gone no route serves it.
   disables an account, so there is no moment for it to act on.
 - A scope of data narrower than the abilities: not built. Limits on calls, tokens and time are a team's run's; an
   agent that runs alone has its day, the assistant's sixteen steps a turn, and no count of calls or of tokens.
-- A team's plan cannot ask a question of the books (a balance above an amount, say): a condition is about how a
-  step went. A step cannot be skipped by hand, and a run cannot be started from the middle of its plan.
+- A plan asks the books through seven sources and their figures, for the latest month of the ledger. It cannot
+  name another month, pass an argument to an ability, write a query or compare two figures with each other. A step
+  cannot be skipped by hand, and a run cannot be started from the middle of its plan.
+- A communication and a notification reach members of the workspace, over the team's own channels and in the app.
+  A step of a plan sends nothing to an address outside the workspace: an agent of the plan does, with its approval.
+- A step the Desk does by itself is tried again by the workflow engine's rule for a `tool` step: when the call
+  ends in an error of the engine's own, after 30 seconds and then after 60, as often as the plan says. The rule
+  for an agent's step, which looks at why it failed and at what it had already done, is not applied to it. Which
+  failures of each ability are of that kind has not been listed: in the one case under test, a source whose data
+  was removed while the run was under way, the ability was no longer offered and the step failed at once.
+- Between the approval of a communication and its delivery, a moment later, the members of the audience are looked
+  up again: somebody made an admin in that moment is reached.
+- A step the Desk does by itself that was under way when the engine stopped is done again from its start when the
+  engine is back, as the workflow engine does for any plain step. A reading is harmless to repeat. A notification,
+  a communication or an ability that makes a record can therefore be made twice if the engine stopped in the
+  moment between doing it and writing that down. The rule that keeps an agent's step from being made again after
+  it did something (`schedule.carried_out`) is not applied to these steps.
 - The numbers of a team are the engine's and cannot be set for a workspace: three steps at once, six deep, eight
   agents, twelve steps, and the waits between tries.

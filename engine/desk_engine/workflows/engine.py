@@ -371,9 +371,19 @@ class Workflows:
             # an agent's day is its workspace's, as the assistant's own is; a test stands on the day its data ends
             context["today"] = agent["today"]
         if agent and agent.get("team_run_id"):
-            # What a step of a team's plan is handed is kept once, with the run's own context, where the step's
-            # placeholder for it is filled in when the step starts. The run's trigger says where it came from only.
-            trigger = {k: v for k, v in trigger.items() if k != "handed"}
+            # A step of a team's plan. Its trigger says where it came from and nothing else, whatever it was
+            # started with. What an agent's step is handed is kept once, with the run's own context, where the
+            # step's placeholder for it is filled in when the step starts. A step the Desk does by itself is
+            # handed nothing by whoever starts it (its header says ``work``, also when that is nothing): one that
+            # tells people something has what it tells them written into the run as its result from the start,
+            # by the Studio and from the team's own run, and its one step delivers it.
+            came_from = {k: trigger[k] for k in ("type", "team_run_id", "team_id", "step") if k in trigger}
+            context["trigger"] = dict(came_from)
+            if agent.get("work") is not None:
+                context["steps"]["work"] = agent["work"]
+            elif "handed" in trigger and "work" not in agent:
+                context["trigger"]["handed"] = trigger["handed"]
+            trigger = came_from
         ts = now()
         values = {"id": run_id, "workflow_id": wf["id"], "workspace_id": workspace["id"], "trigger": dumps(trigger),
                   "status": "running", "step_index": 0, "context": dumps(context), "log": "[]",

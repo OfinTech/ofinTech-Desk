@@ -5,7 +5,9 @@ brings an earlier version back, copies it, archives it and deletes the copy. The
 Arabic, right to left, starts one from a template, before and after the workspace has a general ledger, tries one
 without anything being done for real, meets what a timetable does (a run stopped by hand, a run that started late,
 a time that came while the last run was still waiting, and a time that was left out), decides what agents ask for,
-and last makes a team of two agents with a reading between them, runs it and reads its one report.
+makes a team of two agents with a reading between them, runs it and reads its one report, and last builds a flow in
+the flow view: the Desk reads the books by itself, a condition on a figure decides, and a communication waits for
+approval before it is sent.
 Every word the checks wait for is a word the interface shows; the Arabic ones are read from the dictionary the app
 ships, so a change of wording moves the check with it.
 
@@ -25,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -170,6 +173,7 @@ def main() -> int:
                 on_its_timetable(pg, base, out, ws, data)
                 asked_and_decided(pg, base, out, ws, data)
                 a_team(pg, base, out, ws)
+                a_flow(pg, browser, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -664,7 +668,7 @@ def a_test(pg: Page, base: str, out: Path, ws: str) -> None:
     read = report.inner_text()
     for said in ("The sample company “Alpha Trading (synthetic)”, which is invented. The agent was told that today is",
                  "Alpha Trading (synthetic) · General ledger", "2,038", "Alpha Trading (synthetic) · Bank statement",
-                 "burn 25,926.23 a month, cash 171,482.49", "Each was found in what its abilities answered.",
+                 "burn 25,926.23 a month, cash 171,482.49", "Each was found in what was read to produce it.",
                  "Read how long the cash lasts", "Read from the copy", "Given to the agent and not used:",
                  "Nothing the agent read rests on a reading the Desk had to assume.",
                  "No rate is entered for this model, so what the test cost is not stated.",
@@ -1160,10 +1164,10 @@ def a_team(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.get_by_role("button", name="Run now").click()
     panel = pg.locator("section[aria-label='Run']")
     panel.locator("h4:text-is('The plan, step by step')").wait_for()
-    panel.locator("ol.plan-run > li:has-text('Read the bank check') .tag:text-is('waits to be read')").wait_for(timeout=60000)
+    panel.locator("ol.plan-run > li:has-text('Read the bank check') .tag:text-is('waits for a person')").wait_for(timeout=60000)
     run_id = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs")["runs"][0]["id"]
     seen = panel.inner_text()
-    for words in ("Its agents carry out the plan", "It waits for a decision.", "The run of Bank check", "done", "not started",
+    for words in ("Its plan is carried out, step by step", "It waits for a decision.", "The run of Bank check", "done", "not started",
                   "A person reads what has been produced so far.", "Only if “Bank check” finished.", "Used so far, over every step"):
         assert words in seen, f"the run of a team does not say {words!r}:\n{seen}"
     no_sideways_scroll(pg, "a team's run")
@@ -1173,14 +1177,15 @@ def a_team(pg: Page, base: str, out: Path, ws: str) -> None:
     card.wait_for()
     read = card.inner_text()
     for words in ("Month-end close", "what its plan has produced so far waits to be read before it goes on",
-                  "Approving lets the plan go on to the steps that wait for this reading. Nothing is delivered by it.",
+                  "Approving lets the plan go on to the steps that wait for this decision. Nothing is delivered by it.",
+                  "What waits for this decision", "Closing note · An agent does it",
                   "Nobody: it stays in this workspace.", "The bank statement and the ledger agree for the month.",
                   "Rejecting ends the run: the steps that wait for this reading never start, and nothing is delivered."):
         assert words in read, f"the card of a reading in a plan does not say {words!r}:\n{read}"
     assert "Closing note:" not in read                                            # the step after the reading has not run
     assert card.get_by_role("button", name="Ask for changes").count() == 0        # not of several agents' work
-    card.locator("summary:has-text('What its agents did to get here')").wait_for()
-    card.locator("text=The agents of these steps used none of their abilities.").wait_for()
+    card.locator("summary:has-text('What its steps did to get here')").wait_for()
+    card.locator("text=These steps used no ability.").wait_for()
     shot(pg, out / "studio-team-reading.png")
     card.get_by_role("button", name="Approve", exact=True).click()
     until(lambda: api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")["status"] == "done", "the team's run did not finish")
@@ -1263,6 +1268,344 @@ def a_team(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("html[lang=en]", state="attached")
     api(base, "DELETE", f"/api/w/{ws}/agents/{draft}")
     assert note
+
+
+def a_flow(pg: Page, browser: Any, base: str, out: Path, ws: str) -> None:
+    """A flow, built in the flow view by somebody who has one agent and the invented company's books: the Desk reads
+    what customers owe by its own code, the agent writes a note from it, a notification goes out beside it, and a
+    communication is prepared only if the old debts are over a number, which waits for approval before it is sent.
+
+    The flow's own file is fetched when the flow is first opened and not before; the list and the flow show the same
+    plan; a block is moved and removed with the keyboard and brought back with undo; what is typed is kept by the Desk
+    and is there after the page is loaded again; and a file of an earlier build that is gone is said in words."""
+    def until(what: Any, why: str, timeout: float = 60) -> None:
+        end = time.time() + timeout
+        while time.time() < end:
+            if what():
+                return
+            time.sleep(0.3)
+        raise AssertionError(why)
+
+    sample = ROOT / "engine" / "desk_engine" / "studio" / "sample_data" / "alpha"
+    upload(base, ws, "Alpha Trading (synthetic) · Invoices and bills", sample / "invoices.csv")
+    writer = api(base, "POST", f"/api/w/{ws}/agents", {"config": {
+        "name": "Collections writer", "description": "", "responsibilities": ["Write the collections note."],
+        "abilities": ["calc_arithmetic"], "output": {"recipients": "me", "channels": ["in_app"]}}})["id"]
+    api(base, "POST", f"/api/w/{ws}/agents/{writer}/activate")
+    # what the Desk reads of these books, asked the way a plan asks: the journey waits for these numbers and no others
+    catalogue = {a["id"]: a for a in api(base, "GET", f"/api/w/{ws}/agent-abilities?lang=en")}
+    assert catalogue["ageing_report"]["state"] is None, catalogue["ageing_report"]
+    assert [s["id"] for s in catalogue["ageing_report"]["sources"]] == ["receivables", "payables"]
+    before = len(api(base, "GET", f"/api/w/{ws}/agents"))
+    asked_for: list[str] = []
+    pg.on("request", lambda r: asked_for.append(r.url) if "/assets/" in r.url else None)
+
+    # -- the builder: the plan as a list first; the flow's file has not been asked for ----------------------------------
+    pg.goto(f"{base}/#/agents")
+    pg.get_by_role("button", name="New team").click()
+    pg.wait_for_selector("text=Step 1 of 4: The team")
+    field(pg, "Name").fill("Receivables watch")
+    field(pg, "What it is for, in one sentence").fill("Reads what customers owe and tells the admins when old debts are high.")
+    pg.get_by_role("button", name="Next").click()
+    pg.wait_for_selector("text=Step 2 of 4: The plan")
+    tools = pg.locator(".plan-tools")
+    assert tools.get_by_role("button", name="List").get_attribute("aria-pressed") == "true"
+    assert tools.get_by_role("button", name="Undo").is_disabled() and tools.get_by_role("button", name="Redo").is_disabled()
+    assert not [u for u in asked_for if "/Flow-" in u], asked_for          # nobody has opened the flow yet
+    started = time.time()
+    tools.get_by_role("button", name="Flow").click()
+    flow = pg.locator(".flow")
+    flow.wait_for()
+    TIMINGS["the flow view, from the click to its first block (its file is fetched then)"] = (time.time() - started) * 1000
+    loaded = [u for u in asked_for if "/Flow-" in u]
+    assert len(loaded) == 1 and loaded[0].endswith(".js"), asked_for
+    with urllib.request.urlopen(loaded[0], timeout=30) as r:
+        assert r.headers["cache-control"] == "public, max-age=31536000, immutable", r.headers["cache-control"]
+    said = flow.inner_text()
+    for words in ("Start", "When you press Run now.", "The report", "No model rewrites it.", "End", "The report is delivered: Only me."):
+        assert words in said, f"the empty flow does not say {words!r}:\n{said}"
+
+    # -- blocks: financial data, an agent, a notification beside it, a communication on a condition --------------------
+    def add(row: int, kind: str) -> Any:
+        pg.get_by_role("button", name=f"Add a step here, after row {row}", exact=True).click()
+        menu = pg.locator(".flow-menu")
+        menu.wait_for()
+        menu.get_by_role("button", name=kind, exact=True).click()
+        return pg.locator(".flow-block.open")
+
+    pg.get_by_role("button", name="Add a step here, after row 0", exact=True).click()
+    offered = pg.locator(".flow-menu").get_by_role("button")
+    assert offered.all_inner_texts() == ["Add a step an agent does", "Add financial data", "Add an ability", "Add a reading by a person",
+                                         "Add an approval by a person", "Add a communication", "Add a notification"]
+    # a reading and a communication need something to read or send first
+    assert offered.nth(3).is_disabled() and offered.nth(5).is_disabled() and not offered.nth(1).is_disabled()
+    pg.get_by_role("button", name="Add a step here, after row 0", exact=True).click()
+    block = add(0, "Add financial data")
+    sources = [o.inner_text() for o in block.locator("label:has(> span:text-is('Financial data')) select option").all()]
+    assert sources[:2] == ["What customers owe, by age", "What is owed to suppliers, by age"] and "The KPI scorecard" in sources, sources
+    assert "No model is asked." in block.inner_text()
+    block.locator("label:has(> span:text-is('Financial data')) select").select_option(label="What customers owe, by age")
+    block = add(1, "Add a step an agent does")
+    block.locator("label:has(> span:text-is('Agent')) select").select_option(label="Collections writer")
+    assert block.get_by_label("1. What customers owe, by age", exact=True).is_checked()      # it waits for the row above it
+    block = add(1, "Add a notification")                                                       # beside the agent, not after it
+    assert block.get_by_label("1. What customers owe, by age", exact=True).is_checked()
+    block.locator("label:has(> span:text-is('What they are told')) textarea").fill("The receivables were read.")
+    assert pg.locator(".flow-row.many").count() == 1 and "At the same time" in pg.locator(".flow-row.many").inner_text()
+    block = add(2, "Add a communication")
+    # a new step waits for the last step of the row above it, which is the agent's here
+    assert block.get_by_label("3. Collections writer", exact=True).is_checked() and not block.get_by_label("2. Notification 2", exact=True).is_checked()
+    audiences = [o.inner_text() for o in block.locator("label:has(> span:text-is('Who it is for')) select option").all()]
+    assert audiences == ["Only me", "Admins and owners", "Editors and above", "Everyone in the workspace"], audiences   # nobody is named
+    block.locator("label:has(> span:text-is('Who it is for')) select").select_option(label="Admins and owners")
+    block.locator("label:has(> span:text-is('Covering words (optional)')) textarea").fill("For your reading before Thursday.")
+    assert "It is not sent until the team's owner or an admin has approved exactly what it says and whom it reaches." in block.inner_text()
+    # the condition: a figure the Desk read, compared with a number a person types
+    block.locator("label:has(> span:text-is('When it runs')) select").select_option(label="Only on a condition")
+    block.locator("label:has(> span:text-is('The step the condition is about')) select").select_option(label="1. What customers owe, by age")
+    asked = block.locator("label:has(> span:text-is('What must be true of it')) select")
+    figures = [o.inner_text() for o in asked.locator("optgroup[label='A figure it read'] option").all()]
+    assert figures == ["What customers owe in all", "What customers have owed for more than 30 days",
+                       "What customers have owed for more than 90 days", "What customers paid that matches no invoice"], figures
+    asked.select_option(label="What customers have owed for more than 30 days")
+    block.locator("label:has(> span:text-is('Compared how')) select").select_option(label="is more than")
+    number = block.locator("label:has(> span:text-is('The number, in SAR')) input")
+    assert number.input_value() == "0"
+    # a number that is still to be typed: the block says it is not finished, and the plan cannot be kept as it is
+    number.fill("")
+    pg.wait_for_selector(".flow-block.message.unfinished .tag.red:text-is('to finish')")
+    assert "is not finished: something it needs is still empty" in block.inner_text()
+    assert pg.get_by_role("button", name="Save draft").is_disabled()
+    number.fill("500000")
+    pg.wait_for_selector(".flow-block.unfinished", state="detached")
+    head = pg.locator("#flow-s4")
+    assert "Only if “What customers have owed for more than 30 days” is more than 500,000 SAR." in head.inner_text(), head.inner_text()
+    assert "waits for a person" in head.inner_text()
+    head.click()                                                                              # closed again: the flow as a picture
+    no_sideways_scroll(pg, "the flow")
+    every_control_is_named(pg, "the flow")
+    shot(pg, out / "studio-flow.png")
+
+    # -- what must be refused is said on the block it is about ----------------------------------------------------------
+    block = add(3, "Add an ability")
+    block.locator("label:has(> span:text-is('Ability')) select").select_option(label=catalogue["prepare_month_end_close"]["title"])
+    pg.wait_for_selector(".flow-block.ability.unfinished")
+    wrong = block.inner_text()
+    assert ("makes or changes something in the workspace. Put a reading or an approval by a person before it that every run "
+            "comes to, or have") in wrong, wrong
+    abilities = [o.inner_text() for o in block.locator("label:has(> span:text-is('Ability')) select option").all()]
+    assert not [a for a in abilities if "Send" in a or "Gmail" in a], abilities          # what sends is not offered as a step by itself
+    assert pg.locator(".wizard-steps .tag.amber").count() == 1
+    shot(pg, out / "studio-flow-refused.png")
+    # taken out with the keyboard, and brought back and taken out again with undo and redo
+    made = block.locator("button.flow-head")
+    made.focus()
+    pg.keyboard.press("Delete")
+    pg.wait_for_selector(".flow-block.ability", state="detached")
+    assert "Undo brings it back." in pg.locator(".flow [role=status]").inner_text()
+    assert pg.locator(".wizard-steps .tag.amber").count() == 0
+    tools.get_by_role("button", name="Undo").click()
+    pg.wait_for_selector(".flow-block.ability")
+    tools.get_by_role("button", name="Redo").click()
+    pg.wait_for_selector(".flow-block.ability", state="detached")
+    # a block is moved with Alt and an arrow, and the keyboard stays on it; Ctrl+Z takes the move back
+    order = lambda: pg.locator(".flow-block:not(.fixed) > button.flow-head").evaluate_all("els => els.map((e) => e.id)")   # noqa: E731
+    assert order() == ["flow-s1", "flow-s3", "flow-s2", "flow-s4"], order()               # the notification was put after the first row
+    pg.locator("#flow-s3").focus()
+    pg.keyboard.press("Alt+ArrowDown")
+    until(lambda: pg.evaluate("document.activeElement ? document.activeElement.id : ''") == "flow-s3", "the keyboard did not stay on the moved block")
+    assert "Moved to place 3 of 4." in pg.locator(".flow [role=status]").inner_text()
+    assert api(base, "GET", f"/api/w/{ws}/agents").__len__() == before                   # nothing of this is an agent yet
+    pg.keyboard.press("Control+z")
+    until(lambda: order() == ["flow-s1", "flow-s3", "flow-s2", "flow-s4"], "undo did not take the move back")
+
+    # -- the list shows the same plan, and what a run would do is told before anything runs -----------------------------
+    tools.get_by_role("button", name="List").click()
+    rows = pg.locator("ol.plan-steps > li")
+    assert rows.count() == 4
+    assert [r.locator("> .spread strong").inner_text() for r in rows.all()] == [
+        "Step 1 · The Desk reads financial data", "Step 2 · People are told", "Step 3 · An agent does it", "Step 4 · A communication is prepared"]
+    assert rows.nth(3).locator("label:has(> span:text-is('The number, in SAR')) input").input_value() == "500000"
+    pg.locator("details.plan-preview-box > summary:text-is('What a run will do')").click()
+    told = pg.locator(".plan-preview").inner_text()
+    for words in ("Nothing is run or sent by looking at it.", "It starts when you press Run now.", "At the same time, 3 at most:",
+                  "What customers owe, by age The Desk reads financial data.", "Collections writer An agent does it.",
+                  "Only if “What customers have owed for more than 30 days” is more than 500,000 SAR. Otherwise it is left out.",
+                  "At the end the Desk puts the report together and delivers it: Only me.", "A run of this plan waits for a person once at most."):
+        assert words in " ".join(told.split()), f"the preview does not say {words!r}:\n{told}"
+    shot(pg, out / "studio-flow-list-and-preview.png")
+
+    # -- what was typed is kept by the Desk, for this person, and is there when the page is loaded again -----------------
+    pg.wait_for_selector("text=What you typed is kept as you go, for you alone")
+    kept = api(base, "GET", f"/api/w/{ws}/agent-working-copies/new-team")
+    assert [s["kind"] for s in kept["config"]["team"]["steps"]] == ["data", "notify", "agent", "message"], kept
+    assert len(api(base, "GET", f"/api/w/{ws}/agents")) == before                         # a kept copy is not an agent and not a version
+    pg.reload()
+    pg.wait_for_selector("text=This is what you had typed and not saved.")
+    assert field(pg, "Name").input_value() == "Receivables watch"
+    pg.locator(".wizard-steps button").nth(1).click()
+    pg.wait_for_selector("ol.plan-steps > li")
+    assert pg.locator("ol.plan-steps > li").count() == 4
+    pg.locator(".plan-tools").get_by_role("button", name="Flow").click()
+    pg.locator(".flow").wait_for()
+    # the same flow on a phone
+    pg.set_viewport_size({"width": 390, "height": 844})
+    no_sideways_scroll(pg, "the flow on a phone")
+    pg.get_by_role("button", name="Add a step here, after row 1", exact=True).click()
+    pg.locator(".flow-menu").wait_for()
+    no_sideways_scroll(pg, "the flow's menu on a phone")
+    shot(pg, out / "studio-flow-phone.png")
+    pg.get_by_role("button", name="Add a step here, after row 1", exact=True).click()
+    pg.set_viewport_size({"width": 1360, "height": 900})
+
+    # -- saved, switched on, run: the Desk reads, the agent writes, the communication waits ------------------------------
+    pg.locator(".wizard-steps button").nth(3).click()
+    pg.wait_for_selector("text=Step 4 of 4: Check and save")
+    facts = " ".join(pg.locator(".facts").inner_text().split())
+    for words in ("What customers owe, by age", "The Desk reads this from the books by its own code. No model is asked.",
+                  "Told in the Desk: Only me.", "The receivables were read.", "Prepared for: Admins and owners. It is not sent before a person has approved it.",
+                  "For your reading before Thursday.", "Only if “What customers have owed for more than 30 days” is more than 500,000 SAR."):
+        assert words in facts, f"the flow in plain words does not say {words!r}:\n{facts}"
+    shot(pg, out / "studio-flow-check.png")
+    pg.get_by_role("button", name="Save and switch on").click()
+    pg.wait_for_selector("h1:text-is('Receivables watch')")
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+    tid = pg.url.rsplit("/", 1)[1].split("?")[0]
+    until(lambda: api(base, "GET", f"/api/w/{ws}/agent-working-copies/new-team")["config"] is None,
+          "the kept copy was not thrown away when the team was saved")
+    pg.get_by_role("button", name="Run now").click()
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator("ol.plan-run > li:has-text('Communication 4') .tag:text-is('waits for a person')").wait_for(timeout=60000)
+    run_id = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs")["runs"][0]["id"]
+    run = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")
+    assert [(s["id"], s["status"]) for s in run["team"]["steps"]] == [("s1", "done"), ("s3", "done"), ("s2", "done"), ("s4", "asking")], run["team"]["steps"]
+    seen = panel.inner_text()
+    for words in ("What customers owe, by age", "The Desk reads financial data.", "Open this step", "People are told.", "The run of Collections writer",
+                  "It waits for a person to approve what it says and whom it reaches.",
+                  "Only if “What customers have owed for more than 30 days” is more than 500,000 SAR."):
+        assert words in seen, f"the run of a flow does not say {words!r}:\n{seen}"
+    shot(pg, out / "studio-flow-run-waiting.png")
+    # the notification went out at once, in the app, as the sentence its owner wrote and nothing of any result
+    told = [n["title"] for n in api(base, "GET", f"/api/w/{ws}/notifications")["items"]]
+    assert "Receivables watch: The receivables were read." in told, told
+    assert not [t for t in told if "1,119,075.73" in t], told                           # and nothing has been sent of the note yet
+    panel.get_by_role("link", name="Open what it asks for").click()
+    card = pg.locator("section[aria-label='Approval request']").first
+    card.wait_for()
+    read = " ".join(card.inner_text().split())
+    for words in ("Receivables watch", "a communication waits for approval before it is sent",
+                  "Approving sends this, as it is written here, to the members named below: 1. The plan then goes on.",
+                  "For your reading before Thursday.", "Collections writer", "Collections note: customers owe 1,119,075.73 SAR in all.",
+                  "Rejecting sends nothing. The plan then stops there or goes on without this communication, as it says."):
+        assert words in read, f"the card of a communication does not say {words!r}:\n{read}"
+    assert card.get_by_role("button", name="Ask for changes").count() == 0
+    assert "In the app" in card.locator("h3:text-is('Who it reaches') + ul").inner_text()
+    card.locator("summary:has-text('What its steps did to get here')").wait_for()
+    shot(pg, out / "studio-flow-communication.png")
+    card.get_by_role("button", name="Approve", exact=True).click()
+    until(lambda: api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")["status"] == "done", "the flow's run did not finish")
+    run = api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs/{run_id}")
+    assert [s["status"] for s in run["team"]["steps"]] == ["done", "done", "done", "done"]
+    report = run["context"]["steps"]["work"]["output"]
+    # the report is what the agent made of the reading: the reading itself was handed to the agent, so it is not printed twice
+    assert report.startswith("Steps finished: 1 of 1.\n\n## Collections writer\n\nCollections note: customers owe 1,119,075.73 SAR"), report
+    assert run["figures"]["not_traced_count"] == 0 and run["figures"]["in_result"] >= 1, run["figures"]
+    pg.goto(f"{base}/#/agents/{tid}?run={run_id}")
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator("h4:text-is('What it produced')").wait_for()
+    assert panel.locator("ol.plan-run .tag.green:text-is('done')").count() == 4
+    told = panel.locator("ol.studio-events").inner_text()
+    for words in ("It asked for approval of a communication before sending it.", "approved it.", "Done."):
+        assert words in told, f"the account of a flow's run does not say {words!r}:\n{told}"
+    shot(pg, out / "studio-flow-run.png")
+    # a step the Desk did by itself is a run of the team with one step, and says so
+    panel.locator("ol.plan-run > li:has-text('What customers owe, by age')").get_by_role("link", name="Open this step").click()
+    part = pg.locator("section[aria-label='Run']")
+    part.locator("text=This run is a step of a run of the team Receivables watch.").wait_for()
+    said = part.inner_text()
+    for words in ("The Desk did it by its own code, and no model was asked. What it produced went to the steps of the plan that wait for it.",
+                  "The Desk reads or does this by its own code", "Owed by customers at 2026-11-30: 1,119,075.73 SAR"):
+        assert words in said, f"the run of a step the Desk did does not say {words!r}:\n{said}"
+    assert "The agent does the work" not in said
+    shot(pg, out / "studio-flow-own-step.png")
+    # the team's list of runs holds its one run, not the steps the Desk did for it
+    assert len(api(base, "GET", f"/api/w/{ws}/agents/{tid}/runs")["runs"]) == 1
+
+    # -- an earlier version's plan is brought into the editor, and undo takes that back too ------------------------------
+    pg.goto(f"{base}/#/agents/{tid}/edit")
+    pg.wait_for_selector("text=Step 1 of 4: The team")
+    pg.locator(".wizard-steps button").nth(1).click()
+    pg.wait_for_selector("ol.plan-steps > li")
+    steps_shown = lambda n: until(lambda: pg.locator("ol.plan-steps > li").count() == n, f"the list does not show {n} steps")   # noqa: E731
+    pg.get_by_role("button", name="Remove step 2", exact=True).click()
+    steps_shown(3)
+    pg.locator("details.plan-preview-box > summary:text-is('Version history')").click()
+    versions = pg.locator(".plan-versions > li")
+    versions.first.wait_for()
+    assert "Version 1" in versions.first.inner_text() and "switched on" in versions.first.inner_text()
+    pg.get_by_role("button", name="Start from version 1", exact=True).click()
+    steps_shown(4)
+    pg.locator(".plan-tools").get_by_role("button", name="Undo").click()
+    steps_shown(3)
+    pg.get_by_role("button", name="Cancel").click()
+    pg.wait_for_selector("h1:text-is('Receivables watch')")
+    assert api(base, "GET", f"/api/w/{ws}/agents/{tid}")["current_version"] == 1          # nothing of that was saved
+
+    # -- the flow in Arabic, right to left ----------------------------------------------------------------------------------
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{tid}/edit")
+    pg.wait_for_selector(".wizard-steps button")
+    pg.locator(".wizard-steps button").nth(1).click()
+    pg.locator(".plan-tools").get_by_role("button", name=table["Flow"], exact=True).click()
+    pg.locator(".flow").wait_for()
+    shown = pg.locator(".flow").inner_text()
+    for key in ("Start", "The report", "End", "The Desk reads financial data", "People are told", "A communication is prepared", "waits for a person",
+                "At the same time"):
+        assert table[key].strip() in shown, f"the flow in Arabic does not say {table[key]!r}"
+    for left in ("The report", "waits for a person", "At the same time", "The Desk reads", "Only if"):
+        assert left not in shown, f"English left in the Arabic flow: {left!r}"
+    no_sideways_scroll(pg, "the flow in Arabic")
+    every_control_is_named(pg, "the flow in Arabic")
+    shot(pg, out / "studio-ar-flow.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+    # -- the Desk was updated after the page was opened: the flow's file of the earlier build is gone -------------------
+    # (another window, so that this browser has never held the file)
+    other = browser.new_page(viewport={"width": 1360, "height": 900})
+    try:
+        other.goto(f"{base}/#token={TOKEN}")
+        other.wait_for_selector(".nav")
+        other.route("**/assets/Flow-*.js", lambda route: route.fulfill(status=404, content_type="text/plain", body="Not found."))
+        other.goto(f"{base}/#/agents/{tid}/edit")
+        other.wait_for_selector(".wizard-steps button")
+        other.locator(".wizard-steps button").nth(1).click()
+        other.locator(".plan-tools").get_by_role("button", name="Flow").click()
+        other.wait_for_selector("text=The flow could not be loaded.")
+        gone = other.locator(".notice.warn[role=alert]").inner_text()
+        assert "The list shows the same plan and still works." in gone and "reloading the page then brings the new one" in gone, gone
+        other.locator(".plan-tools").get_by_role("button", name="List").click()
+        other.wait_for_selector("ol.plan-steps > li")                                   # the list is there whatever happened to the flow
+        shot(other, out / "studio-flow-file-gone.png", full=False)
+        other.unroute("**/assets/Flow-*.js")
+        other.reload()
+        other.wait_for_selector(".wizard-steps button")
+        other.locator(".wizard-steps button").nth(1).click()
+        other.locator(".plan-tools").get_by_role("button", name="Flow").click()
+        other.locator(".flow").wait_for()                                               # loaded again, it is there
+    finally:
+        other.close()
+    # and the engine itself answers for a file that is gone with what it is: not found, and not the app's page
+    try:
+        urllib.request.urlopen(f"{base}/assets/Flow-OLDBUILD.js", timeout=30)
+        raise AssertionError("a file of the build that is gone was answered")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 404 and "<" not in exc.read().decode(), exc
+    assert writer
 
 
 if __name__ == "__main__":

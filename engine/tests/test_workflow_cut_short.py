@@ -54,9 +54,15 @@ class Case(unittest.TestCase):
         return self.h.api("POST", f"/api/w/{self.ws}/workflows/{wf['id']}/run", json={"input": ""})["run_id"]
 
     def until(self, what: Any, timeout: float = 10) -> None:
+        """Waits for something the engine does on its own loop, which is another thread than the test's. Once it
+        holds, the loop is let come round once more before the test goes on: what made it hold was written in the
+        middle of a function of the engine, and that function, with what it left to be done a moment later, has
+        then run to its end. A test that next reads what the same function writes after it reads it then, and not
+        in the moment before, which a busy machine makes long enough to fall into."""
         deadline = time.time() + timeout
         while time.time() < deadline:
             if what():
+                self.h.client.portal.call(asyncio.sleep, 0)
                 return
             time.sleep(0.02)
         raise AssertionError("it did not happen in time")

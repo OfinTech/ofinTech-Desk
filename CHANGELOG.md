@@ -146,12 +146,40 @@ migrations are applied automatically on start-up and are never rewritten once re
     stopped at the calls of abilities, the tokens of the model and the minutes its plan allows; and ending a run
     stops every step that is under way. The report is put together by code, a section for each step, and a
     figure found in nothing a step read holds the whole report for a person before it reaches others. **New
-    team** is on the Agents page, and the plan is written as a list. `docs/agent-studio/08-workflow-engine.md`,
-    "A team".
+    team** is on the Agents page. `docs/agent-studio/08-workflow-engine.md`, "A team".
+  - *The flow.* A team's plan can be looked at and changed as a flow as well as a list: **List** and **Flow**
+    above the plan show the same steps, drawn from where a run starts to where its report goes, with steps that
+    do not wait for each other in one row. It is drawn with the app's own parts and no library, its code is
+    fetched when somebody first opens it, and nobody has to. A plan has five more kinds of step, none of which
+    asks a model: the Desk reads one of seven financial data sources by its own code (what customers owe and
+    what is owed to suppliers by age, the bank against the ledger, cash, anomalies, the income statement, the
+    KPIs); the Desk calls one ability that needs no argument; a person approves before the plan goes on; a
+    communication of what earlier steps produced waits for approval of exactly what it says and whom it
+    reaches, and is then delivered to members of the workspace; and members are told a sentence a person wrote.
+    A condition can ask about a figure a data source read ("what customers have owed for more than 30 days is
+    more than 5,000"): one declared comparison of the number the Desk's own page shows with a number a person
+    typed, to two decimal places, and never of anything a model or a file wrote. A flow is refused before it is
+    switched on for a missing input, a figure the step does not read, a step no run could come to, an ability
+    that cannot be a step by itself, a step that makes something with no person before it in every run, and a
+    step that tells people something while a step it waits for may be passed over. A step that makes something
+    and a communication ask again at the moment they would start whether a person approved in that run. Undo
+    and redo, what a run will do told in order before anything runs, and the versions of a team to start again
+    from. `docs/agent-studio/08-workflow-engine.md`, "Steps that no agent does".
+  - *What is typed is kept.* The builder keeps what a person types with the Desk a moment after each change,
+    for an agent and for a team, and opens on it again after the window was closed, on any device. It is kept
+    for that person alone, an admin included, is never a version and runs nothing, holds no secret, and is
+    thrown away on saving or cancelling (`GET`, `PUT`, `DELETE /api/w/{ws}/agent-working-copies/{slot}`).
+  - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
+    not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
+    before anything is read as checked or sent.
+  - The interface is built in parts: the app's file, the code its parts share, and the flow view. Each carries
+    its content hash and is served as unchanging; a file of an earlier build that is gone is answered `404`
+    instead of with the app's page, and the page then says so and offers to reload
+    (`docs/agent-studio/14-deployment.md`).
   - Adds migrations 27 (`agents`, `agent_versions`), 28 (an agent's runs, `agent_ability_settings`), 29 (a
     run's place on its timetable), 30 (`agent_approvals`, `approval_notes`, and an index over the approvals
-    that wait) and 31 (which run of a team a step's own run belongs to). What is built and what is not is in
-    `docs/agent-studio/`.
+    that wait), 31 (which run of a team a step's own run belongs to) and 32 (`agent_working_copies`). What is
+    built and what is not is in `docs/agent-studio/`.
   - In a run's list of steps, a step that was in flight when its run was ended from outside is shown as stopped,
     not as still running. This is the workflow engine's own list, so a workflow's run reads the same way.
   - A bank statement added to a month-end close keeps, for each date that reads both ways where nothing settled

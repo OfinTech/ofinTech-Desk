@@ -22,9 +22,17 @@ export type Channel = "in_app" | "email" | "telegram" | "whatsapp";
 
 /** What the engine itself knows of a step that has ended, and so what a condition may be asked of. */
 export type Outcome = "done" | "failed" | "exceptions" | "no_exceptions" | "figures_not_traced";
-export type When = { step: string; is: Outcome };
-/** One step of a team's plan: an agent that does its work, or a person who reads what has been produced so far. */
-export type TeamStep = { id: string; kind: "agent" | "review"; agent_id: string | null; title: string; needs: string[];
+/** One declared comparison of a figure the Desk read from the books with a number a person wrote. */
+export type Comparison = "gt" | "gte" | "lt" | "lte";
+/** When a step runs: by how another step went, or by one figure a financial data source read. */
+export type When = { step: string; is: Outcome } | { step: string; figure: string; op: Comparison; value: number };
+/** What a step of a plan is: an agent's work, a reading of the books or an ability used by the Desk's own code, a
+ *  person's reading or approval, a communication that waits for approval, or a sentence people are told. */
+export type StepKind = "agent" | "data" | "ability" | "review" | "approval" | "message" | "notify";
+/** One step of a plan. Beside what every step has, it holds what its kind holds: the agent, the financial data
+ *  source, the ability, or who is told (an audience of the workspace, never an address) and in what words. */
+export type TeamStep = { id: string; kind: StepKind; agent_id: string | null; source?: string | null; ability?: string | null;
+  to?: Recipients | null; text?: string; title: string; needs: string[];
   when: When | null; on_error: "stop" | "continue"; retries: number };
 export type TeamLimits = { calls: number; tokens: number; minutes: number };
 export type TeamPlan = { steps: TeamStep[]; limits: TeamLimits };
@@ -60,10 +68,17 @@ export type Agent = AgentSummary & { config: unknown; problems: Problem[]; can: 
   in_teams?: { id: string; name: string }[] };   // the teams whose newest plan names this agent
 
 export type AbilityKind = "calculate" | "read" | "read_outside" | "create" | "write";
+/** What a figure of a financial data source is counted in (desk_engine/studio/sources.py UNITS). */
+export type Unit = "money" | "count" | "months" | "days" | "percent" | "ratio" | "number";
+/** A financial data source a plan can read by the Desk's own code, with the figures a condition may ask about. A
+ *  KPI goes by the name the KPIs page gives it (`name`); every other figure has its words here (`figureWords`). */
+export type Source = { id: string; title: string; order?: number; figures: { id: string; unit: Unit; name?: string }[] };
 export type Ability = {
   id: string; title: string; group: string; group_title: string; description: string; kind: AbilityKind;
   needs_approval: boolean; sends_out: boolean; min_role: string; enabled: boolean;
   state?: string | null;   // why the person asking could not switch an agent on with it now; null when they could
+  direct?: boolean;        // a plan may have the Desk call it by itself, as a step with no arguments
+  sources?: Source[];      // the financial data sources that stand on it
 };
 
 // ---- the engine's limits (desk_engine/studio/config.py; engine/tests keeps the two the same) -------------------
@@ -77,6 +92,14 @@ export const LIMITS = {
 export const TEAM_LIMITS = { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8, at_once: 3 } as const;
 export const TEAM_RUN_LIMITS = { calls: [1, 400, 120], tokens: [10000, 5000000, 1500000], minutes: [5, 1440, 240] } as const;
 export const OUTCOMES: Outcome[] = ["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"];
+/** The kinds of step, and which of them produce a result, wait for a person or tell people (config.py). */
+export const STEP_KINDS: StepKind[] = ["agent", "data", "ability", "review", "approval", "message", "notify"];
+export const RESULT_KINDS: StepKind[] = ["agent", "data", "ability"];
+export const CHECKPOINT_KINDS: StepKind[] = ["review", "approval"];
+export const TELLING_KINDS: StepKind[] = ["message", "notify"];
+export const COMPARISONS: Comparison[] = ["gt", "gte", "lt", "lte"];
+export const UNITS: Unit[] = ["money", "count", "months", "days", "percent", "ratio", "number"];
+export const MESSAGE_CHARS = 500;
 
 export const CHANNELS: Channel[] = ["in_app", "email", "telegram", "whatsapp"];
 export const RECIPIENTS: Recipients[] = ["me", "admins", "editors", "everyone"];
@@ -102,17 +125,47 @@ const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is s
 const within = (v: unknown, [least, most, usual]: readonly [number, number, number]): number =>
   (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.round(v))) : usual);
 
+/** A stored condition, of either kind, or null for anything else. */
+export function readWhen(w: any): When | null {
+  if (!w || typeof w.step !== "string") return null;
+  if (OUTCOMES.includes(w.is)) return { step: w.step, is: w.is };
+  if (typeof w.figure === "string" && COMPARISONS.includes(w.op)) {
+    // a number still to be typed (a working copy keeps it as nothing) is read as not a number, not as no condition
+    return { step: w.step, figure: w.figure, op: w.op, value: typeof w.value === "number" && Number.isFinite(w.value) ? w.value : NaN };
+  }
+  return null;
+}
+
+/** Whether a step holds what its kind must name, so that the engine would take it as a step at all. A plan with a
+ *  step that does not cannot be saved, also as a draft; the form says which. */
+export function stepFinished(s: TeamStep): boolean {
+  if (s.when && "figure" in s.when && !Number.isFinite(s.when.value)) return false;
+  switch (s.kind) {
+    case "agent": return Boolean(s.agent_id);
+    case "data": return Boolean(s.source);
+    case "ability": return Boolean(s.ability);
+    case "message": return Boolean(s.to);
+    case "notify": return Boolean(s.to) && Boolean((s.text || "").trim());
+    default: return true;
+  }
+}
+
 /** A stored plan as the pages can use it, read as carefully as the rest of a stored document; null for an agent. */
 export function readPlan(stored: unknown): TeamPlan | null {
   if (!stored || typeof stored !== "object" || !Array.isArray((stored as any).steps)) return null;
   const s = stored as Record<string, any>;
-  const steps: TeamStep[] = s.steps.filter((x: unknown) => x && typeof x === "object" && typeof (x as any).id === "string").map((x: any) => ({
-    id: x.id, kind: x.kind === "review" ? "review" : "agent", agent_id: x.kind !== "review" && typeof x.agent_id === "string" ? x.agent_id : null,
-    title: text(x.title), needs: names(x.needs),
-    when: x.when && typeof x.when.step === "string" && OUTCOMES.includes(x.when.is) ? { step: x.when.step, is: x.when.is } : null,
-    on_error: x.on_error === "continue" ? "continue" : "stop",
-    retries: within(x.retries, [0, TEAM_LIMITS.retries, 0]),
-  }));
+  const steps: TeamStep[] = s.steps.filter((x: unknown) => x && typeof x === "object" && typeof (x as any).id === "string").map((x: any) => {
+    const kind: StepKind = STEP_KINDS.includes(x.kind) ? x.kind : "agent";
+    return {
+      id: x.id, kind, agent_id: kind === "agent" && typeof x.agent_id === "string" ? x.agent_id : null,
+      ...(kind === "data" ? { source: typeof x.source === "string" ? x.source : null } : {}),
+      ...(kind === "ability" ? { ability: typeof x.ability === "string" ? x.ability : null } : {}),
+      ...(TELLING_KINDS.includes(kind) ? { to: RECIPIENTS.includes(x.to) ? x.to : null, text: text(x.text) } : {}),
+      title: text(x.title), needs: names(x.needs), when: readWhen(x.when),
+      on_error: x.on_error === "continue" ? "continue" : "stop",
+      retries: within(x.retries, [0, TEAM_LIMITS.retries, 0]),
+    };
+  });
   return { steps, limits: { calls: within(s.limits?.calls, TEAM_RUN_LIMITS.calls), tokens: within(s.limits?.tokens, TEAM_RUN_LIMITS.tokens),
     minutes: within(s.limits?.minutes, TEAM_RUN_LIMITS.minutes) } };
 }
@@ -159,11 +212,18 @@ export function toSave(draft: AgentConfig): AgentConfig {
   return {
     ...out, responsibilities: [], instructions: "", abilities: [], knowledge: [],
     team: {
+      // each step is sent with what its kind holds and nothing else: the engine refuses a field of another kind
       steps: team.steps.map((s) => ({
-        id: s.id, kind: s.kind, agent_id: s.kind === "agent" ? s.agent_id : null, title: s.title.trim().split(/\s+/).join(" "),
+        id: s.id, kind: s.kind, agent_id: s.kind === "agent" ? s.agent_id : null,
+        ...(s.kind === "data" ? { source: s.source ?? null } : {}),
+        ...(s.kind === "ability" ? { ability: s.ability ?? null } : {}),
+        ...(TELLING_KINDS.includes(s.kind) ? { to: s.to ?? null } : {}),
+        ...(TELLING_KINDS.includes(s.kind) && (s.text || "").trim() ? { text: (s.text || "").trim() } : {}),
+        title: s.title.trim().split(/\s+/).join(" "),
         needs: [...new Set(s.needs)].filter((n) => ids.has(n) && n !== s.id),
-        when: s.when && ids.has(s.when.step) ? { step: s.when.step, is: s.when.is } : null,
-        on_error: s.kind === "agent" ? s.on_error : "stop", retries: s.kind === "agent" ? s.retries : 0,
+        when: s.when && ids.has(s.when.step) ? { ...s.when } : null,
+        on_error: CHECKPOINT_KINDS.includes(s.kind) ? "stop" : s.on_error,
+        retries: CHECKPOINT_KINDS.includes(s.kind) ? 0 : s.retries,
       })),
       limits: { ...team.limits },
     },
@@ -403,8 +463,9 @@ export const PROBLEM_CODES = ["unreadable", "owner_cannot_act", "no_work", "no_a
   "ability_off", "sealed", "not_available", "skill_off", "no_name", "placeholder",
   // a team's plan (desk_engine/studio/teams.py PLAN_CODES and LIVE_CODES), and the one only the form gives
   "team_unknown_step", "team_cycle", "team_too_deep", "team_too_many_agents", "team_reading_needs_nothing",
-  "team_condition_not_before", "team_unreachable", "team_no_agent_step", "team_agent_missing", "team_agent_is_a_team",
-  "team_agent_not_active", "team_agent_not_yours", "team_step_no_agent"] as const;
+  "team_condition_not_before", "team_unreachable", "team_no_work", "team_missing_input", "team_unknown_source",
+  "team_incompatible", "team_missing_approval", "team_missing_error_handling", "team_agent_missing", "team_agent_is_a_team",
+  "team_agent_not_active", "team_agent_not_yours", "team_ability_not_direct", "team_step_no_agent", "team_step_unfinished"] as const;
 
 /** One thing that stands between an agent and being switched on, in the reader's language. `title` is the name
  *  the catalog gives the ability the problem is about. A code this page does not know keeps the engine's words. */
@@ -424,8 +485,15 @@ export function problemWords(p: Problem, title: string | undefined, tr: Tr): str
     case "not_available": return tr("“{name}” has nothing to work with here yet: a connection or the data it reads is missing.", { name });
     case "skill_off": return tr("The skill “{name}” is not switched on in this workspace.", { name });
     // a team's plan: `name` is the step the problem is about, by the name the plan shows it under
-    case "team_no_agent_step": return tr("Add at least one step that an agent does.");
+    case "team_no_work": return tr("Add at least one step that does work: an agent, a financial data source or an ability.");
     case "team_step_no_agent": return tr("Choose the agent that does “{name}”.", { name });
+    case "team_step_unfinished": return tr("“{name}” is not finished: something it needs is still empty.", { name });
+    case "team_missing_input": return tr("“{name}” has nothing to read or send: have it wait for a step that produces a result.", { name });
+    case "team_unknown_source": return tr("“{name}” reads financial data this Desk does not have.", { name });
+    case "team_incompatible": return tr("The condition of “{name}” asks about a figure that the step it is about does not read.", { name });
+    case "team_missing_approval": return tr("“{name}” makes or changes something in the workspace. Put a reading or an approval by a person before it that every run comes to, or have “{name}” run only if that reading or approval finished.", { name });
+    case "team_missing_error_handling": return tr("“{name}” waits for a step that the plan goes on without when it does not finish. Give “{name}” a condition about that step, or have the plan stop there.", { name });
+    case "team_ability_not_direct": return tr("“{name}” uses an ability that cannot be a step by itself: it needs a person's approval of exactly what it sends or changes, or it has to be told what to work on. Give it to an agent of the plan instead.", { name });
     case "team_unknown_step": return tr("“{name}” waits for a step that is not in this plan.", { name });
     case "team_cycle": return tr("The steps of this plan wait for each other in a circle, so none of them could start.");
     case "team_too_deep": return tr("The longest chain of steps that wait for each other is longer than {n}.", { n: TEAM_LIMITS.depth });
@@ -515,6 +583,8 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "approval_no_changes": return tr("Changes cannot be asked of a team's report: it is the work of several agents. Approve it or reject it; to have one agent do its part differently, change that agent.");
     case "team_not_ready": return tr("This team cannot run now. What stands in its way is listed on this page.");
     case "team_in_team": return tr("A team is not a step of a team.");
+    case "team_ability_not_direct": return tr("This ability cannot be a step by itself. Give it to an agent of the plan instead.");
+    case "team_not_approved": return tr("Nobody had read or approved what this step needs a person for in this run, so it did not start.");
     case "test_team": return tr("A team has no test of its own. Test each of its agents.");
     default:
       // an approval that no longer stands is refused with the reason its run ended for
@@ -560,11 +630,12 @@ export const STEP_WORDS: Record<string, string> = {
   work: N("The agent does the work"), review: N("A person reads the result first"), deliver: N("The result is delivered"),
 };
 /** The first step of a team's run, which is its plan. */
-export const PLAN_STEP_WORDS = N("Its agents carry out the plan");
+export const PLAN_STEP_WORDS = N("Its plan is carried out, step by step");
 
 // ---- a team's plan, and a run of it (desk_engine/studio/teams.py) -----------------------------------------------
 /** How a step of a plan stands in a run. No word of any result is part of it. */
-export type TeamStepRun = { id: string; kind: "agent" | "review"; title: string; agent_id: string | null; agent_name: string | null;
+export type TeamStepRun = { id: string; kind: StepKind; title: string; agent_id: string | null; agent_name: string | null;
+  source?: string | null; ability?: string | null; to?: Recipients | null;
   needs: string[]; when: When | null; status: string; reason: string | null; attempt: number; run_id: string | null;
   started_at: number | null; finished_at: number | null; waits_for_agent: boolean; not_before: number | null };
 export type TeamProgress = { steps: TeamStepRun[]; limits: TeamLimits; started_at: number | null;
@@ -578,7 +649,7 @@ export function teamStepWords(status: string, tr: Tr): string {
   switch (status) {
     case "pending": return tr("not started");
     case "running": return tr("running");
-    case "asking": return tr("waits to be read");
+    case "asking": return tr("waits for a person");
     case "done": return tr("done");
     case "failed": return tr("failed");
     case "stopped": return tr("stopped");
@@ -611,8 +682,27 @@ export function outcomeWords(outcome: Outcome, tr: Tr): string {
   }
 }
 
-/** A condition as a sentence. `{name}` is left for the page to fill with the step it is about. */
+/** A comparison as the choice in the form. */
+export function comparisonWords(op: Comparison, tr: Tr): string {
+  switch (op) {
+    case "gt": return tr("is more than");
+    case "gte": return tr("is at least");
+    case "lt": return tr("is less than");
+    default: return tr("is at most");
+  }
+}
+
+/** A condition as a sentence. `{name}` is left for the page to fill with the step it is about; for a condition on
+ *  a figure, `{figure}` and `{value}` with the figure's name and the number as a person reads it (`figureParts`). */
 export function whenWords(when: When, tr: Tr): string {
+  if ("figure" in when) {
+    switch (when.op) {
+      case "gt": return tr("Only if “{figure}” is more than {value}.");
+      case "gte": return tr("Only if “{figure}” is at least {value}.");
+      case "lt": return tr("Only if “{figure}” is less than {value}.");
+      default: return tr("Only if “{figure}” is at most {value}.");
+    }
+  }
   switch (when.is) {
     case "done": return tr("Only if “{name}” finished.");
     case "failed": return tr("Only if “{name}” did not finish.");
@@ -622,11 +712,97 @@ export function whenWords(when: When, tr: Tr): string {
   }
 }
 
-/** The name a step goes by: its own title, the name of its agent, or its place in the plan. */
-export function stepName(step: { id: string; kind: string; title: string; agent_id: string | null }, index: number,
-  agentNames: Map<string, string>, tr: Tr): string {
-  return step.title || (step.agent_id && agentNames.get(step.agent_id)) || (step.kind === "review"
-    ? tr("Reading {n}", { n: index + 1 }) : tr("Step {n}", { n: index + 1 }));
+/** The names of the figures a financial data source reads, by source and figure (desk_engine/studio/sources.py
+ *  SOURCES; engine/tests keeps the two the same). A KPI is not here: it goes by the name the KPIs page gives it. */
+export const FIGURE_WORDS: Record<string, Record<string, string>> = {
+  receivables: {
+    total: N("What customers owe in all"), over_30: N("What customers have owed for more than 30 days"),
+    over_90: N("What customers have owed for more than 90 days"), paid_ahead: N("What customers paid that matches no invoice"),
+  },
+  payables: {
+    total: N("What is owed to suppliers in all"), over_30: N("What has been owed to suppliers for more than 30 days"),
+    over_90: N("What has been owed to suppliers for more than 90 days"), paid_ahead: N("What was paid to suppliers that matches no bill"),
+  },
+  bank_reconciliation: {
+    difference: N("The difference between the bank statement and the ledger"),
+    unexplained: N("The part of that difference no unmatched line accounts for"),
+    only_in_books: N("Lines in the ledger that are not on the statement"),
+    only_at_bank: N("Lines on the statement that are not in the ledger"),
+  },
+  cash: { cash: N("Cash at the end of the month"), monthly_burn: N("Cash used in a month, on average"), months_left: N("Months the cash lasts") },
+  anomalies: { found: N("Postings that break the usual pattern") },
+  income: { revenue: N("Revenue of the month"), expenses: N("Expenses of the month"), net_profit: N("Net profit of the month") },
+};
+
+/** What a plan's steps are named from, and what its conditions may ask: the agents of the workspace, and the
+ *  catalogue of abilities with the financial data sources that stand on them. */
+export type PlanCatalog = { agents: Map<string, string>; sources: Map<string, Source>; abilities: Map<string, Ability> };
+
+export function planCatalog(agents: { id: string; name: string }[], abilities: Ability[]): PlanCatalog {
+  return {
+    agents: new Map(agents.map((a) => [a.id, a.name])),
+    // in the order the engine offers them, whichever ability each stands on
+    sources: new Map(abilities.flatMap((a) => (a.sources || []).map((s) => [s.id, s] as [string, Source]))
+      .sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))),
+    abilities: new Map(abilities.map((a) => [a.id, a])),
+  };
+}
+
+/** The name of a figure in the reader's language, or the figure's own id where this page has no words for it. */
+export function figureWords(source: Source | undefined, figure: string, tr: Tr): string {
+  const known = source?.figures.find((f) => f.id === figure);
+  if (known?.name) return tr(known.name);
+  const words = source ? FIGURE_WORDS[source.id]?.[figure] : undefined;
+  return words ? tr(words) : figure;
+}
+
+/** What a figure is counted in, as the word that stands after the number in the form; nothing for a plain count. */
+export function unitWords(unit: Unit | undefined, currency: string, tr: Tr): string {
+  switch (unit) {
+    case "money": return currency;
+    case "percent": return "%";
+    case "days": return tr("days");
+    case "months": return tr("months");
+    default: return "";
+  }
+}
+
+/** The step a condition is about reads this source, when it reads one. */
+export function sourceOf(steps: { id: string; kind: string; source?: string | null }[], stepId: string, catalog: PlanCatalog): Source | undefined {
+  const about = steps.find((s) => s.id === stepId);
+  return about && about.kind === "data" && about.source ? catalog.sources.get(about.source) : undefined;
+}
+
+/** The name a step goes by: its own title; or its agent, the financial data it reads or the ability it uses; or
+ *  what it is and its place in the plan. A map of the agents' names is enough for a plan that has only agents. */
+export function stepName(step: { id: string; kind: string; title: string; agent_id: string | null; source?: string | null; ability?: string | null },
+  index: number, names: Map<string, string> | PlanCatalog, tr: Tr): string {
+  const catalog = names instanceof Map ? null : names;
+  const agents = names instanceof Map ? names : names.agents;
+  if (step.title) return step.title;
+  const n = index + 1;
+  switch (step.kind) {
+    case "data": return (step.source && catalog?.sources.get(step.source)?.title) || tr("Financial data {n}", { n });
+    case "ability": return (step.ability && catalog?.abilities.get(step.ability)?.title) || tr("Ability {n}", { n });
+    case "review": return tr("Reading {n}", { n });
+    case "approval": return tr("Approval {n}", { n });
+    case "message": return tr("Communication {n}", { n });
+    case "notify": return tr("Notification {n}", { n });
+    default: return (step.agent_id && agents.get(step.agent_id)) || tr("Step {n}", { n });
+  }
+}
+
+/** What a step is, in a few words, for its heading in the list and its block in the flow. */
+export function kindWords(kind: StepKind, tr: Tr): string {
+  switch (kind) {
+    case "data": return tr("The Desk reads financial data");
+    case "ability": return tr("The Desk uses an ability");
+    case "review": return tr("A person reads");
+    case "approval": return tr("A person approves");
+    case "message": return tr("A communication is prepared");
+    case "notify": return tr("People are told");
+    default: return tr("An agent does it");
+  }
 }
 
 /** An id for a new step that no step of the plan has: the engine asks for a plain lower-case word. */
@@ -669,23 +845,141 @@ export function planDepth(steps: TeamStep[]): number {
   return all.some(Number.isNaN) ? 0 : Math.max(0, ...all);
 }
 
+/** The steps of a plan in the rows they would start in: a step is in the row after the last step it waits for, so
+ *  the steps of one row do not wait for each other. A plan that goes round in a circle, or that has a step wait for
+ *  one below it or one that is not there, has no rows. */
+export function planRows<T extends { id: string; needs: string[] }>(steps: T[]): T[][] {
+  const row = new Map<string, number>();
+  for (const s of steps) {
+    const known = s.needs.map((n) => row.get(n));
+    if (known.some((r) => r === undefined)) return [];
+    row.set(s.id, known.length ? Math.max(...(known as number[])) + 1 : 0);
+  }
+  const rows: T[][] = [];
+  for (const s of steps) (rows[row.get(s.id) as number] ||= []).push(s);
+  return rows;
+}
+
+/** The steps with every wait and every condition that points at a step which is not above its own taken out: what
+ *  the list and the flow do after a step was moved or removed, so that a plan written in the form cannot go round
+ *  in a circle and never asks about a step that does not end before the asking one. */
+export function tidySteps(list: TeamStep[]): TeamStep[] {
+  const out: TeamStep[] = [];
+  for (const s of list) {
+    const above = new Set(out.map((x) => x.id));
+    const needs = s.needs.filter((n) => above.has(n));
+    const reach = stepsBefore([...out, { ...s, needs }], s.id);
+    out.push({ ...s, needs, when: s.when && reach?.has(s.when.step) ? s.when : null });
+  }
+  return out;
+}
+
+/** How many times a run of a plan can wait for a person: once at each reading, approval and communication. */
+export function planWaits(steps: { kind: string }[]): number {
+  return steps.filter((s) => CHECKPOINT_KINDS.includes(s.kind as StepKind) || s.kind === "message").length;
+}
+
+/** Two conditions that cannot both hold (teams._against, sources.against): what makes a step one no run could come
+ *  to. On a figure: one says it is above a number and the other that it is below a number that is not higher, to
+ *  two decimal places as the engine compares. A step that did not finish read no figure. */
+export function conditionsAgainst(a: When, b: When): boolean {
+  if (a.step !== b.step) return false;
+  const fa = "figure" in a ? a : null;
+  const fb = "figure" in b ? b : null;
+  if (fa && fb) {
+    if (fa.figure !== fb.figure) return false;
+    const above = [fa, fb].filter((w) => w.op === "gt" || w.op === "gte");
+    const below = [fa, fb].filter((w) => w.op === "lt" || w.op === "lte");
+    if (above.length !== 1 || below.length !== 1) return false;
+    const cents = (n: number) => Math.round(n * 100);
+    const [low, high] = [cents(above[0].value), cents(below[0].value)];
+    return low > high || (low === high && (above[0].op === "gt" || below[0].op === "lt"));
+  }
+  const outcomes = [a, b].map((w) => ("figure" in w ? null : w.is));
+  if (fa || fb) return outcomes.includes("failed");
+  const has = (o: Outcome) => outcomes.includes(o);
+  return (has("done") && has("failed")) || (has("exceptions") && has("no_exceptions"))
+    || (has("failed") && (has("exceptions") || has("no_exceptions") || has("figures_not_traced")));
+}
+
+// ---- undo and redo of a plan ---------------------------------------------------------------------------------------
+/** What was before and what was undone, newest last, with when the last change was made and over which steps. */
+export type PlanHistory = { past: TeamPlan[]; future: TeamPlan[]; at: number; shape: string };
+export const HISTORY_KEPT = 100;          // changes that can be taken back
+export const HISTORY_TYPING_MS = 1000;    // changes to the same steps closer together than this are one change
+
+export function emptyHistory(): PlanHistory {
+  return { past: [], future: [], at: 0, shape: "" };
+}
+
+/** A change from `current` to `next` at the time `now`. What was typed into the same steps in one go (a heading, a
+ *  number) is one change to take back, not one for each letter; adding, removing or moving a step always is one. */
+export function historyChange(h: PlanHistory, current: TeamPlan, next: TeamPlan, now: number): PlanHistory {
+  const shape = next.steps.map((s) => `${s.id}:${s.kind}`).join(",");
+  const typing = h.past.length > 0 && shape === h.shape && now - h.at < HISTORY_TYPING_MS && h.future.length === 0;
+  return { past: typing ? h.past : [...h.past.slice(-(HISTORY_KEPT - 1)), current], future: [], at: now, shape };
+}
+
+/** One change back: the history after it and the plan to show, or null when there is nothing to take back. */
+export function historyUndo(h: PlanHistory, current: TeamPlan): [PlanHistory, TeamPlan] | null {
+  if (!h.past.length) return null;
+  return [{ past: h.past.slice(0, -1), future: [...h.future, current], at: 0, shape: "" }, h.past[h.past.length - 1]];
+}
+
+/** One undone change forth again, or null when there is none. */
+export function historyRedo(h: PlanHistory, current: TeamPlan): [PlanHistory, TeamPlan] | null {
+  if (!h.future.length) return null;
+  return [{ past: [...h.past, current], future: h.future.slice(0, -1), at: 0, shape: "" }, h.future[h.future.length - 1]];
+}
+
 /** What the form can already see is wrong with a team, before anything is sent: the same questions the engine asks
- *  of a plan and of the agents it names (teams.plan_problems, teams.live_problems). The engine's check is the one
- *  that counts. `agents` are the workspace's agents as the list gives them; `me` is who the team belongs to. */
-export function teamProblems(draft: AgentConfig, agents: AgentSummary[], me: string | undefined): Problem[] {
+ *  of a plan and of what it names (teams.plan_problems, teams.live_problems). The engine's check is the one that
+ *  counts. `agents` are the workspace's agents as the list gives them; `me` is who the team belongs to; `abilities`
+ *  is the catalogue, which says what a plan may have the Desk do by itself and what each data source reads. */
+export function teamProblems(draft: AgentConfig, agents: AgentSummary[], me: string | undefined, abilities: Ability[] = []): Problem[] {
   const out: Problem[] = [];
-  const add = (code: string, name?: string, field = "team") => out.push({ field, code, message: "", ...(name ? { name } : {}) });
+  const add = (code: string, name?: string, field = "team") => {
+    if (!out.some((p) => p.code === code && p.name === name)) out.push({ field, code, message: "", ...(name ? { name } : {}) });
+  };
   const c = toSave(draft);
   const steps = c.team?.steps || [];
   if (!c.name) add("no_name", undefined, "name");
-  if ([c.name, c.description, ...steps.map((s) => s.title)].some((w) => w.includes("{{"))) add("placeholder", undefined, "words");
-  if (!steps.some((s) => s.kind === "agent")) add("team_no_agent_step");
+  if ([c.name, c.description, ...steps.map((s) => s.title), ...steps.map((s) => s.text || "")].some((w) => w.includes("{{"))) {
+    add("placeholder", undefined, "words");
+  }
+  if (!steps.some((s) => RESULT_KINDS.includes(s.kind))) add("team_no_work");
   const known = new Map(agents.map((a) => [a.id, a]));
-  const ids = new Set(steps.map((s) => s.id));
-  for (const s of draft.team?.steps || []) {
+  const catalog = planCatalog(agents, abilities);
+  const listed = abilities.length > 0;              // until the catalogue has come, nothing is said about what it holds
+  const typed = draft.team?.steps || [];
+  const byId = new Map(typed.map((s) => [s.id, s]));
+  const ids = new Set(typed.map((s) => s.id));
+  for (const s of typed) {
     // asked of the draft as it is typed: what `toSave` would drop (a step that is gone) is said, not dropped in silence
     if (s.needs.some((n) => !ids.has(n) || n === s.id) || (s.when && !ids.has(s.when.step))) add("team_unknown_step", s.id);
-    if (s.kind === "review") { if (!s.needs.length) add("team_reading_needs_nothing", s.id); continue; }
+    const gives = s.needs.filter((n) => RESULT_KINDS.includes(byId.get(n)?.kind as StepKind));
+    if (s.kind === "review" && !s.needs.length) add("team_reading_needs_nothing", s.id);
+    else if ((s.kind === "review" || s.kind === "message") && !gives.length) add("team_missing_input", s.id);
+    if (s.when && "figure" in s.when) {
+      const source = sourceOf(typed, s.when.step, catalog);
+      const figure = s.when.figure;
+      if (!Number.isFinite(s.when.value)) add("team_step_unfinished", s.id);
+      else if (listed && !source?.figures.some((f) => f.id === figure)) add("team_incompatible", s.id);
+    }
+    if (s.kind === "data") {
+      if (!s.source) add("team_step_unfinished", s.id);
+      else if (listed && !catalog.sources.has(s.source)) add("team_unknown_source", s.id);
+    }
+    const called = s.kind === "ability" ? s.ability : s.kind === "data" && s.source ? abilities.find((a) => (a.sources || []).some((x) => x.id === s.source))?.id : null;
+    if (s.kind === "ability" && !s.ability) add("team_step_unfinished", s.id);
+    else if (called && listed) {
+      const ability = catalog.abilities.get(called);
+      if (!ability) add("unknown_ability", s.id);
+      else if (s.kind === "ability" && !ability.direct) add("team_ability_not_direct", s.id);
+      else if (ability.state) add(ability.state, s.id);
+    }
+    if (TELLING_KINDS.includes(s.kind) && (!s.to || (s.kind === "notify" && !(s.text || "").trim()))) add("team_step_unfinished", s.id);
+    if (s.kind !== "agent") continue;
     const agent = s.agent_id ? known.get(s.agent_id) : undefined;
     if (!s.agent_id) add("team_step_no_agent", s.id);
     else if (!agent) { if (agents.length) add("team_agent_missing", s.id); }
@@ -698,7 +992,29 @@ export function teamProblems(draft: AgentConfig, agents: AgentSummary[], me: str
   const depth = planDepth(steps);
   if (steps.length && depth === 0) add("team_cycle");
   else if (depth > TEAM_LIMITS.depth) add("team_too_deep");
-  else for (const s of steps) if (s.when && !stepsBefore(steps, s.id)?.has(s.when.step)) add("team_condition_not_before", s.id);
+  else {
+    for (const s of steps) {
+      const before = stepsBefore(steps, s.id);
+      if (s.when && !before?.has(s.when.step)) add("team_condition_not_before", s.id);
+      // every condition that must hold for this step to run: its own, and those of every step it waits for
+      const held = [s, ...steps.filter((x) => before?.has(x.id))].map((x) => x.when).filter((w): w is When => Boolean(w));
+      if (held.some((a, i) => held.slice(i + 1).some((b) => conditionsAgainst(a, b)))) add("team_unreachable", s.id);
+      // a step that makes or changes something by itself has a person's reading or approval before it in every run:
+      // one that is asked whatever happened, or one this step runs only after (teams.agreed_before)
+      const makes = s.kind === "ability" && catalog.abilities.get(s.ability || "")?.kind === "create";
+      const agreed = [...(before || [])].map((id) => byId.get(id)).some((c) => c && CHECKPOINT_KINDS.includes(c.kind)
+        && (!c.when || (s.when && !("figure" in s.when) && s.when.step === c.id && s.when.is === "done")));
+      if (makes && !agreed) add("team_missing_approval", s.id);
+      // and one that makes something or tells people says what happens when a step it waits for is passed over
+      if (!makes && !TELLING_KINDS.includes(s.kind)) continue;
+      for (const n of s.needs) {
+        const need = byId.get(n);
+        if (need && need.on_error === "continue" && !CHECKPOINT_KINDS.includes(need.kind) && !(s.when && s.when.step === n)) {
+          add("team_missing_error_handling", s.id);
+        }
+      }
+    }
+  }
   return out;
 }
 
@@ -816,6 +1132,10 @@ export type ApprovalCard = {
   figures?: Figures | null;
   /** Whether it is a team's report; and for a reading in the middle of a team's plan, the step of the plan it is. */
   team?: boolean; checkpoint?: string | null;
+  // for a decision in the middle of a plan: which of the three it asks for, and the steps that wait for it
+  asks?: StepKind | null;
+  next?: { id: string; kind: StepKind; title: string; name?: string; agent_id: string | null; source?: string | null; ability?: string | null;
+    to?: Recipients | null }[];
 };
 export type Section = { approvals: boolean; waiting: number; for_me: number; activity: boolean };
 
@@ -854,13 +1174,14 @@ export function roleWord(role: string, tr: Tr): string {
 
 /** Every code for what approving does (review.CONSEQUENCE_CODES). */
 export const CONSEQUENCE_CODES = ["acts", "adds_dataset", "adds_document", "changes_file", "continues", "delivers",
-  "messages_member", "prepares_draft", "sends_email"] as const;
+  "messages_member", "prepares_draft", "sends", "sends_email"] as const;
 
 /** What happens when this is approved. `n` is how many people or addresses it reaches. */
 export function consequenceWords(does: string, n: number, tr: Tr): string {
   switch (does) {
     case "delivers": return tr("Approving delivers the result to the members named below: {n}.", { n });
-    case "continues": return tr("Approving lets the plan go on to the steps that wait for this reading. Nothing is delivered by it.");
+    case "continues": return tr("Approving lets the plan go on to the steps that wait for this decision. Nothing is delivered by it.");
+    case "sends": return tr("Approving sends this, as it is written here, to the members named below: {n}. The plan then goes on.", { n });
     case "sends_email": return tr("Approving sends an e-mail from the connected Gmail account to addresses outside the Desk: {n}. It cannot be taken back.", { n });
     case "prepares_draft": return tr("Approving puts a draft in the connected Gmail account. Nothing is sent.");
     case "messages_member": return tr("Approving sends a message to one member of this workspace.");
@@ -916,7 +1237,7 @@ export type FeedItem = { at: number; kind: "run" | "approval" | "agent"; agent: 
 
 /** What an approval was asked for, as a run's account and the feed tell it (activity.ASKED): a result read before
  *  it is delivered, a reading in the middle of a team's plan, or an action the agent proposed. */
-export const ASKED_FOR = ["review", "reading", "action"] as const;
+export const ASKED_FOR = ["review", "reading", "go_ahead", "sending", "action"] as const;
 
 /** Every kind of event in a run's activity (activity.EVENTS). */
 export const RUN_EVENTS = ["started", "called", "asked", "approved", "rejected", "changes", "closed", "result", "held",
@@ -943,10 +1264,10 @@ export function figuresWords(found: Figures | null | undefined, tr: Tr): { text:
   if (found === null) return { text: tr("The figures of this result could not be checked against what the agent read."), warn: true, list: "" };
   if (found.in_result <= 0) return null;
   if (found.not_traced.length === 0) {
-    return { text: tr("Figures in the result: {n}. Each was found in what its abilities answered.", { n: found.in_result }), warn: false, list: "" };
+    return { text: tr("Figures in the result: {n}. Each was found in what was read to produce it.", { n: found.in_result }), warn: false, list: "" };
   }
   const more = (found.not_traced_count ?? found.not_traced.length) - found.not_traced.length;
-  return { text: tr("Figures in the result: {n}. Not found in anything its abilities answered: {list}.", { n: found.in_result }), warn: true,
+  return { text: tr("Figures in the result: {n}. Not found in anything that was read to produce it: {list}.", { n: found.in_result }), warn: true,
     list: found.not_traced.join(", ") + (more > 0 ? ` (+${more})` : "") };
 }
 
@@ -964,7 +1285,9 @@ export function runEventWords(e: RunEvent, tr: Tr): string {
         : e.status === "rejected" ? tr("{title}: not done.") : tr("{title}: it failed.");
     case "asked": return e.what === "review" ? tr("It asked for its result to be read before delivery.")
       : e.what === "reading" ? tr("It asked for what its plan had produced so far to be read before it went on.")
-        : tr("Asked for approval: {title}.");
+        : e.what === "go_ahead" ? tr("It asked for a person's approval before its plan went on.")
+          : e.what === "sending" ? tr("It asked for approval of a communication before sending it.")
+            : tr("Asked for approval: {title}.");
     case "approved": return tr("{name} approved it.");
     case "rejected": return tr("{name} rejected it.");
     case "changes": return tr("{name} asked for changes.");
@@ -1002,7 +1325,9 @@ export function feedWords(i: FeedItem, tr: Tr): string {
   if (i.kind === "approval") {
     return i.what === "review" ? tr("{agent} asked for its result to be read before delivery.")
       : i.what === "reading" ? tr("{agent} asked for what its plan had produced so far to be read before it went on.")
-        : tr("{agent} asked for approval: {title}.");
+        : i.what === "go_ahead" ? tr("{agent} asked for a person's approval before its plan went on.")
+          : i.what === "sending" ? tr("{agent} asked for approval of a communication before sending it.")
+            : tr("{agent} asked for approval: {title}.");
   }
   switch (i.did) {
     case "created": return tr("{name} created {agent}.");

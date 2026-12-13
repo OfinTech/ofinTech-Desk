@@ -15,11 +15,21 @@ from pathlib import Path
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import abilities, activity, config, figures, propose, review, schedule, service, teams, templates, trial
+from desk_engine.studio import (abilities, activity, config, figures, propose, review, schedule, service, sources, teams, templates,
+                                trial, working)
 from desk_engine.studio.config import Output
+from desk_engine.workflows.engine import StepBase
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "ui" / "src" / "lib" / "studio.ts"
+PAGES = SOURCE.parent.parent / "pages" / "studio"
+
+
+def choices(annotation: object) -> tuple[str, ...]:
+    """The words a field may hold, also where the field may be left out (``Literal[...] | None``)."""
+    args = get_args(annotation)
+    inner = next((a for a in args if a is not type(None) and get_args(a)), None)
+    return get_args(inner) if inner is not None and type(None) in args else args
 
 
 @unittest.skipUnless(SOURCE.exists(), "the interface's source is not in this checkout")
@@ -155,7 +165,18 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual((given, live), (set(teams.PLAN_CODES), set(teams.LIVE_CODES)))
         listed = set(re.findall(r'"([a-z_]+)"', self.block("export const PROBLEM_CODES = [", "]")))
         self.assertEqual((given | live) - listed, set())
-        self.assertEqual({c for c in listed if c.startswith("team_")} - given - live, {"team_step_no_agent"})    # the form's own
+        # the form's own two: a step with no agent chosen yet, and a step that does not hold what its kind must name
+        self.assertEqual({c for c in listed if c.startswith("team_")} - given - live, {"team_step_no_agent", "team_step_unfinished"})
+        # what can stand in the way of an ability a plan calls by itself is what stands in the way of an agent's own
+        source = inspect.getsource(teams.Teams.live_problems)
+        self.assertEqual(set(re.findall(r'add\("([a-z_]+)"', source)) - live | set(re.findall(r'why == "([a-z_]+)"', source)),
+                         set(teams.ABILITY_CODES))
+        self.assertLessEqual(set(teams.ABILITY_CODES), set(service.PROBLEM_CODES))
+        # and the form asks what the plan's own check asks, each by its code
+        form = self.block("export function teamProblems(", "\n}\n")
+        asked_by_form = set(re.findall(r'add\("(team_[a-z_]+)"', form))
+        self.assertEqual(given - asked_by_form, set())
+        self.assertEqual(live - asked_by_form, set())
         # what a plan may hold and what a run of it may use
         shown = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", self.block("export const TEAM_LIMITS = {", "}"))}
         self.assertEqual(shown, {"steps": config.MAX_TEAM_STEPS, "needs": config.MAX_NEEDS, "title": config.TITLE_CHARS,
@@ -170,7 +191,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(set(run), {"calls", "tokens", "minutes"})
         # what a condition may be asked of a step, how a step of a run stands, and why it was not run
         outcomes = re.findall(r'"([a-z_]+)"', self.block("export const OUTCOMES: Outcome[] = [", "]"))
-        self.assertEqual(tuple(outcomes), get_args(config.When.model_fields["outcome"].annotation))
+        self.assertEqual(tuple(outcomes), choices(config.When.model_fields["outcome"].annotation))
         self.assertEqual(set(re.findall(r'"([a-z_]+)"', self.block("export type Outcome = ", ";"))), set(outcomes))
         states = re.findall(r'"([a-z_]+)"', self.block("export const TEAM_STEP_STATES = [", "]"))
         self.assertEqual(tuple(states), (teams.PENDING, teams.RUNNING, teams.ASKING, teams.DONE, teams.FAILED, teams.STOPPED,
@@ -179,7 +200,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         reasons = re.findall(r'"([a-z_]+)"', self.block("export const TEAM_STEP_REASONS = [", "]"))
         self.assertEqual(tuple(reasons), (*teams.SKIPS, teams.RUN_MISSING))
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function teamStepReasonWords(", "\n}\n"))), set(reasons))
-        # what an approval was asked for, as the feed and a run's account tell it: the engine's three, each with words
+        # what an approval was asked for, as the feed and a run's account tell it: the engine's five, each with words
         asked = re.findall(r'"([a-z_]+)"', self.block("export const ASKED_FOR = [", "]"))
         self.assertEqual(tuple(asked), activity.ASKED)
         for told in ("runEventWords", "feedWords"):
@@ -194,11 +215,63 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # the kinds of record, and of step
         self.assertEqual((service.AGENT, service.TEAM), ("agent", "team"))
         self.assertIn('kind: "agent" | "team";', self.ts)
-        self.assertEqual(set(get_args(config.TeamStep.model_fields["kind"].annotation)), {"agent", "review"})
         # the limits the pages put into words
-        page = (SOURCE.parent.parent / "pages" / "studio" / "Plan.tsx").read_text(encoding="utf-8")
+        page = (PAGES / "Plan.tsx").read_text(encoding="utf-8")
         self.assertIn("TEAM_LIMITS.at_once", page)
         self.assertEqual((teams.RETRY_AFTER, schedule.RETRY_AFTER), ((300, 1800), (300, 1800)))
+
+    def test_what_a_flow_may_hold_is_the_engines(self) -> None:
+        def listed(name: str, of: str) -> tuple[str, ...]:
+            return tuple(re.findall(r'"([a-z_]+)"', self.block(f"export const {name}: {of}[] = [", "]")))
+
+        # the kinds of step, and which of them produce a result, wait for a person or tell people
+        self.assertEqual(choices(config.TeamStep.model_fields["kind"].annotation), config.STEP_KINDS)
+        self.assertEqual((listed("STEP_KINDS", "StepKind"), listed("RESULT_KINDS", "StepKind"), listed("CHECKPOINT_KINDS", "StepKind"),
+                          listed("TELLING_KINDS", "StepKind")),
+                         (config.STEP_KINDS, config.RESULT_KINDS, config.CHECKPOINT_KINDS, config.TELLING_KINDS))
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', self.block("export type StepKind = ", ";"))), set(config.STEP_KINDS))
+        self.assertEqual(set(config.DIRECT_KINDS), set(config.RESULT_KINDS) - {"agent"})
+        worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function kindWords(", "\n}\n")))
+        self.assertEqual(worded | {"agent"}, set(config.STEP_KINDS))                    # an agent's step is the rest
+        named = set(re.findall(r'case "([a-z_]+)":', self.block("export function stepName(", "\n}\n")))
+        self.assertEqual(named | {"agent"}, set(config.STEP_KINDS))
+        self.assertEqual(set(teams.KIND_NAMES), set(config.CHECKPOINT_KINDS) | set(config.TELLING_KINDS))
+        # what a step of each kind must name: the form's own check of a step is the model's
+        finished = self.block("export function stepFinished(", "\n}\n")
+        for kind, field in (("agent", "agent_id"), ("data", "source"), ("ability", "ability"), ("message", "to"), ("notify", "to")):
+            self.assertRegex(finished, rf'case "{kind}": return Boolean\(s\.{field}\)')
+        # who is told: the audiences of the workspace and nobody by name
+        self.assertEqual(choices(config.TeamStep.model_fields["to"].annotation), config.AUDIENCES)
+        self.assertEqual(listed("RECIPIENTS", "Recipients"), config.AUDIENCES)
+        self.assertEqual(int(re.search(r"export const MESSAGE_CHARS = (\d+);", self.ts).group(1)), config.MESSAGE_CHARS)
+        # a condition on a figure: the four comparisons, each a choice and a sentence
+        self.assertEqual(choices(config.When.model_fields["op"].annotation), config.COMPARISONS)
+        self.assertEqual(listed("COMPARISONS", "Comparison"), config.COMPARISONS)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', self.block("export type Comparison = ", ";"))), set(config.COMPARISONS))
+        for words in ("comparisonWords", "whenWords"):
+            cases = set(re.findall(r'case "(gt|gte|lt|lte)":', self.block(f"export function {words}(", "\n}\n")))
+            self.assertEqual(len(cases), len(config.COMPARISONS) - 1, words)             # the last one is the rest
+        # the financial data sources: every figure but a KPI has its words here, and a KPI has none (the KPIs page names it)
+        self.assertEqual(listed("UNITS", "Unit"), sources.UNITS)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', self.block("export type Unit = ", ";"))), set(sources.UNITS))
+        self.assertLessEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function unitWords(", "\n}\n"))), set(sources.UNITS))
+        figures_block = self.block("export const FIGURE_WORDS: Record<string, Record<string, string>> = {", "\n};")
+        worded_figures = {source: set(re.findall(r"(\w+): N\(", body))
+                          for source, body in re.findall(r"^  (\w+): \{(.*?)\},$", figures_block, re.M | re.S)}
+        self.assertEqual(worded_figures, {s.id: set(s.figures) for s in sources.SOURCES.values() if s.id != "kpis"})
+        # what a decision in the middle of a plan is, on the card and in a run's account
+        approvals = (PAGES / "Approvals.tsx").read_text(encoding="utf-8")
+        agent = (PAGES / "Agent.tsx").read_text(encoding="utf-8")
+        self.assertIn(f'a.action.does === "{review.SENDS}"', approvals)
+        self.assertIn('a.asks === "approval"', approvals)
+        for what in activity.ASKED:
+            if what not in ("review", "action"):
+                self.assertIn(f'x.what === "{what}"', agent, what)
+        # a working copy is kept under the names the engine knows, and a failed try of a step the Desk does waits as the page says
+        builder = (PAGES / "Builder.tsx").read_text(encoding="utf-8")
+        self.assertIn(f'/agent-working-copies/${{id || (team ? "{working.NEW_TEAM}" : "{working.NEW}")}}', builder)
+        plan = (PAGES / "Plan.tsx").read_text(encoding="utf-8")
+        self.assertEqual((StepBase.model_fields["retry_delay"].default, "After half a minute, and then after a minute." in plan), (30, True))
 
     def test_what_a_test_reports_in_codes_has_words(self) -> None:
         limits = set(re.findall(r'"([a-z_]+)"', self.block("export const TEST_LIMITS = [", "]")))

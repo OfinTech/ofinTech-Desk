@@ -6,8 +6,8 @@ which tests that existed before were changed and why, where the product itself n
 was not run on this machine. It says what was measured, with the run. It is written by the people who wrote the
 code and is not an independent review.
 
-State: step T1 (teams), on top of commit `57eaa2b` (12 December 2026). It was first written at S9, the end of phase
-1, and every number in it was measured again for this step.
+State: step T2 (the flow), on top of commit `57eaa2b` (13 December 2026). It was first written at S9, the end of
+phase 1, and every number in it was measured again for this step.
 
 ## What "as before" is measured against
 
@@ -28,23 +28,30 @@ belongs to:
 | Permissions, approvals, the audit log and the security boundaries | `rbac`, `approvals_and_audit`, `guard_audit`, `security_boundaries`, `adversarial`, `audit_regressions`, `skill_authorization`, `production_readiness`, `conversations` | 130 | 130 |
 | Workflows and the scheduler | `workflows`, `workflow_blocks`, `workflow_more`, `workflow_cut_short`, `cron_clock_changes`, `loop_reads` | 50 | 50 |
 | Documents, search, memory and skills | `knowledge`, `knowledge_cache`, `search`, `memory` | 28 | 28 |
-| The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 13 | 13 |
+| The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 14 | 14 |
 | Running a server: health, metrics, shutdown | `health`, `observability`, `shutdown_race` | 30 | 30 |
-| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 259 | 259 |
-| **All** | | **1,206** | **1,206** |
+| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_flow`, `agent_studio_interface`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 286 | 286 |
+| **All** | | **1,234** | **1,234** |
 
-947 of these are outside the Studio's own ten files and 259 are in them. At S9 the two numbers were 947 and 219: teams added 40 tests to the Studio's files and none to any other. The 947 are the 922 of the starting commit and 25 added since to the areas above by the corrections listed below. None failed, none was skipped, and none is marked as expected to fail.
+948 of these are outside the Studio's own eleven files and 286 are in them. At T1 the two numbers were 947 and
+259: the flow added 27 tests to the Studio's files (26 in a new file, `test_agent_studio_flow.py`, and one in
+`test_agent_studio_interface.py`) and one to `test_ui_cache.py`. The 948 are the 922 of the starting commit and 26
+added since to the areas above by the corrections and the changes listed below. None failed, none was skipped, and
+none is marked as expected to fail.
 
 ## Tests that existed before and were changed
 
-Seven test files that were in the starting commit differ from it. Three lines in them were changed; everything else
+Nine files of tests and checks that were in the starting commit differ from it. Eight lines in them were changed:
+one in each of the first four below, and four lines of what the fifth says of itself and prints. Everything else
 is added.
 
 | File | What changed | Why |
 |---|---|---|
-| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 31 | The Studio added migrations 27 to 31 |
-| `engine/tests/test_tenant_isolation.py` | `version` was added to the path parameters that are not a resource of their own, and three families of routes were registered (`agents/{aid}`, a run of an agent, `agent-approvals/{approval}`) | The sweep refuses a route it does not know; every Studio route had to be put in it |
+| `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 32 | The Studio added migrations 27 to 32 |
+| `engine/tests/test_tenant_isolation.py` | `version` and `slot` were added to the path parameters that are not a resource of their own, and three families of routes were registered (`agents/{aid}`, a run of an agent, `agent-approvals/{approval}`) | The sweep refuses a route it does not know; every Studio route had to be put in it. A working copy's `slot` is found by the workspace and the person of the session as well, and `test_agent_studio_flow.py` asks for it as somebody else |
 | `e2e/ui_smoke.py` | The number of entries in the navigation rail: 19 + 2 became 20 + 2 | The rail has one more entry, Agent Studio |
+| `engine/tests/test_ui_cache.py` | Two names were added to the files that may be kept for a year: a part of the app that is loaded later and the code the parts share. Added: a file under `assets/` that the build does not have is answered as not found, in plain text, and is not kept | The interface is built in more than one file since the flow (below) |
+| `e2e/bundle_cache.py` | Added: every file the app's own files ask for by name was built, carries its content hash and is served as unchanging, and the page preloads what the app's first file imports. The sentences it ends with say so | The same |
 | `engine/tests/test_data.py` | Added: a quote written twice inside a CSV field is one quote and does not move the row's columns; a query that asks for nothing is refused | Two defects found while building the Studio, each corrected with its test (below) |
 | `engine/tests/test_knowledge.py` | Added: the same quote, when the first such field comes late in a file | The same defect, in the reader of documents |
 | `engine/tests/test_workflows.py` | Added: a schedule with no zone of its own follows the workspace when its time zone is changed | A defect found while building the timetable |
@@ -74,6 +81,8 @@ so that it can be merged without the Studio.
 | A message the assistant sends to a colleague from a private conversation no longer carries a link the colleague cannot open | `test_approvals_and_audit.py` |
 | A dataset query with nothing to select is refused with the reason instead of answering with a server error | `test_data.py` |
 | An approval **an agent** asked for shows its content to the agent's owner and to admins only. Approvals of conversations and of workflows are as they were, decided by any editor | `test_agent_studio_approvals.py`; the product's own `test_approvals_and_audit.py` is unchanged in what it asserts |
+| The interface is built as three files of script where it was one: the app, the code the app shares with its parts, and the flow view of Agent Studio, which a browser fetches when that view is first opened. The page names the first two, and every file still carries its content hash | `e2e/bundle_cache.py` |
+| A request for a file under `/assets/` that the build does not have is answered 404 in plain text and is not kept by the browser. It used to be answered with the app's page, like any address of the app. Every other address is as it was | `test_ui_cache.py`: `test_a_file_of_the_build_that_is_gone_is_not_answered_with_the_app` |
 
 Nothing else of the existing product was changed on purpose. The workflow engine gained calls into the Studio at
 the points where a run of an agent differs from a workflow's run (its abilities, its owner, its approvals, its
@@ -81,7 +90,12 @@ delivery); each of those is behind `run.get("agent_id")`, and a workflow's run t
 kind of step to the engine, `team`, which a workflow a person writes is refused and which a run that is not a
 team's does not carry out (`test_agent_studio_teams.py`: `test_a_workflow_cannot_hold_a_plan`), and one more
 question to the scheduler's round, asked from the read pool like the others (`test_loop_reads.py` is unchanged and
-passes).
+passes). The flow added no kind of step to the engine: a step of a plan that the Desk does by itself is a run with
+one `tool` step or one `notify` step, which the engine had. One thing was changed where a run starts
+(`Workflows.start`): the stored trigger of a run that is a step of a team's plan keeps where the run came from and
+nothing else, whatever it was started with (`test_agent_studio_flow.py`:
+`test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`). That branch is behind
+`team_run_id`, which no workflow's run has.
 
 ## In a browser
 
@@ -91,7 +105,7 @@ The checks of the existing product that CI runs, run here against the built inte
 |---|---|---|
 | `e2e/multi_tenant.py` | Two organisations on one real server process, over HTTP: every scenario with its status, its audit entry and a fingerprint of both workspaces' tables | 41 of 41 checks passed |
 | `e2e/ui_smoke.py` | The interface in Chromium against an engine in desktop mode and a fake model: the rail, a question over the books, a workbook, the pages | passed |
-| `e2e/bundle_cache.py` | A change to the interface reaches a browser that had already loaded it | passed: 2 assets referenced, each named by its content and served as unchanging |
+| `e2e/bundle_cache.py` | A change to the interface reaches a browser that had already loaded it, and every part of the app that is loaded later was built | passed: 3 assets referenced, each named by its content and served as unchanging, and 1 file loaded later, built and named by its content |
 | `e2e/installable.py` | The app can be installed from the browser | passed |
 | `e2e/install_sh.py` | The one-line installer for a self-hosted server does what it says | 21 of 21 checks passed |
 | `e2e/figures_fit.py` | Money figures stay inside their cells | passed at 8 widths, left to right and right to left |
@@ -110,7 +124,9 @@ their result.
 - **The secret scan** (gitleaks), **the dependency audits** (pip-audit, npm audit) and **the image scan** (Trivy).
 - **The desktop app**: its type check, its tests and its packaging on three systems. No file of the desktop app
   was changed by the Studio. What the desktop app serves was run: the engine in desktop mode with the built
-  interface, in `e2e/ui_smoke.py`, `e2e/agent_studio.py`, `e2e/bundle_cache.py` and `e2e/installable.py`.
+  interface, in `e2e/ui_smoke.py`, `e2e/agent_studio.py`, `e2e/bundle_cache.py` and `e2e/installable.py`. The
+  package and the server image each take the whole of `ui/dist`, so the files the build now writes go with it;
+  that was read in `desktop/electron-builder.yml` and `server/Dockerfile`, and neither was built here.
 - **The SDK's tests** (`sdk/embedded-agent`). No file of the SDK was changed.
 - **The server image**: its build for two platforms and its tests. The engine was run in server mode from source,
   in `e2e/multi_tenant.py`, `e2e/session_browser.py` and `e2e/agent_studio_members.py`.
@@ -119,20 +135,22 @@ their result.
 
 ## The runs
 
-Every number in this file is from these runs and from no other, all of 12 December 2026 on one machine (Python
+Every number in this file is from these runs and from no other, all of 13 December 2026 on one machine (Python
 3.13.18 with library versions older than the pins; Node for the interface; headless Chromium through Playwright),
-on commit `f18d949` with the changes of T1 on top. CI has not run on any commit of this branch.
+on commit `4db336f` with the changes of T2 on top. CI has not run on any commit of this branch.
 
-- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,206 tests passed and 400 subtests, in 243 s. The table
+- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,234 tests passed and 418 subtests, in 236 s. The table
   by area is counted from that file's test cases.
-- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,206 tests, none
-  failed, in 238 s. The two are both run since T1, because a test that asserted something the engine does a moment
+- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,234 tests, none
+  failed, in 241 s. The two are both run since T1, because a test that asserted something the engine does a moment
   later passed under the first and failed under the second.
 - `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine`, and `ruff check --select F` over `engine`,
   `e2e` and `fixtures`: clean.
-- In `ui/`: translations 2,711 of 2,711 in each of three languages; `npm test`: 42 passed; the build: `app.js`
-  1,771,868 bytes (452,402 with `gzip -9`) and `app.css` 54,756 (10,813). At the starting commit the Studio's pages
-  did not exist; what they add to the bundle is in `20-implementation-progress.md`, step by step.
+- In `ui/`: translations 2,863 of 2,863 in each of three languages; `npm test`: 48 passed; the build: three files
+  of script, `app-….js` 743,669 bytes (200,979 with `gzip -9`), the shared `chunk-….js` 1,137,950 (277,811) and
+  `Flow-….js` 6,123 (2,450), and `app-….css` 58,532 (11,432). A browser fetches the first two and the stylesheet
+  when the app opens, which is 1,881,619 bytes of script where T1 had 1,771,868 in one file; the third is fetched
+  when the flow view is first opened. What each step added is in `20-implementation-progress.md`.
 - The eleven checks of the table above, one after another, each with exit code 0: `multi_tenant` (41 of 41),
   `ui_smoke`, `agent_studio`, `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` (21 of 21),
   `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified).

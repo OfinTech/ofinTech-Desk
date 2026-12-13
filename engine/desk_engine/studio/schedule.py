@@ -265,10 +265,15 @@ def admit(engine: Engine, values: dict[str, Any], *, waiting: str | None = None,
             if values["mode"] == REAL:
                 marks = ", ".join("?" for _ in OPEN)
                 rows = c.execute(
-                    f"SELECT id, status FROM workflow_runs INDEXED BY ix_runs_open WHERE finished_at IS NULL AND "  # noqa: S608
-                    f"status IN ({marks}) AND agent_id = ? AND workspace_id = ? AND mode = ?",
+                    f"SELECT id, status, team_run_id FROM workflow_runs INDEXED BY ix_runs_open WHERE finished_at IS NULL "  # noqa: S608
+                    f"AND status IN ({marks}) AND agent_id = ? AND workspace_id = ? AND mode = ?",
                     (*OPEN, values["agent_id"], values["workspace_id"], REAL)).fetchall()
-                if any(r["status"] in UNDER_WAY for r in rows):
+                # A step of a team's plan that the Desk does by itself is a run of the team, started while the
+                # team's own run is under way: that run, and the other such steps of it, are not another run of the
+                # team. Told by the run it names being one of this agent's own, which no step of an agent's is.
+                part_of = values.get("team_run_id")
+                own_step = bool(part_of) and any(r["id"] == part_of for r in rows)
+                if any(r["status"] in UNDER_WAY and not (own_step and part_of in (r["id"], r["team_run_id"])) for r in rows):
                     raise Conflict("This agent is already running. Wait for that run to end, or stop it.",
                                    code="agent_running")
                 for r in rows:

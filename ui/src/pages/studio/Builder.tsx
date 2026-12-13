@@ -2,31 +2,130 @@
 // anything is saved. The same pages open an agent again to change it; every save is a new version, and saving never
 // switches anything on by itself. A team is built the same way in four steps: its plan takes the place of the
 // agent's own work.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { get, post, put } from "../../lib/api";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { ApiError, del, get, post, put } from "../../lib/api";
 import { can, useApp, wsPath } from "../../lib/app";
-import { formatLocale } from "../../lib/format";
+import { fmtDateTime, formatLocale } from "../../lib/format";
 import { N, lang, tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad } from "../../components/ui";
 import {
   CHANNELS, EVERY, KINDS, KIND_WORDS, LIMITS, MINUTES, MONTH_DAYS, RECIPIENTS, SENTENCE_CHARS, channelWord, choiceOf, clock, cronOf,
   draftProblems, emptyConfig, emptyTeam, grouped, matches, questionWords, readConfig, reasonWords, recipientsWords, reviewedFirst,
-  rulesWords, sameConfig, scheduleWords, teamProblems, toSave, weekdayName,
-  type Ability, type AbilityKind, type Agent, type AgentConfig, type Choice, type Every, type Missed, type Proposal, type Recipients,
-  type Schedule, type Template,
+  rulesWords, sameConfig, scheduleWords, stepFinished, teamProblems, toSave, weekdayName,
+  type Ability, type AbilityKind, type Agent, type AgentConfig, type AgentSummary, type Choice, type Every, type Missed, type Problem,
+  type Proposal, type Recipients, type Schedule, type TeamPlan, type Template,
 } from "../../lib/studio";
-import { PlanEditor, limitsFit, planNames } from "./Plan";
-import { Facts, Problems, translated, useAgents, useCatalog } from "./parts";
+import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
+import { Facts, Problems, said, translated, useAgents, useCatalog } from "./parts";
+
+// The flow is another way to look at the plan and change it. Nobody has to open it, and its code is fetched only
+// when somebody does: it is a file of its own that the app's first load does not carry.
+type FlowProps = Parameters<typeof import("./Flow").default>[0];
+type Loaded = { Flow: ComponentType<FlowProps> | null; failed: boolean };
+
+/** The flow's own file, asked for when `wanted` first is true. It can fail to come: the connection, or a Desk that
+ *  was updated after this page was opened, whose old files are gone. Then the page says so and the list still
+ *  works; `again` asks once more. */
+function useFlow(wanted: boolean): Loaded & { again: () => void } {
+  const [got, setGot] = useState<Loaded>({ Flow: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!wanted || got.Flow) return undefined;
+    let alive = true;
+    import("./Flow").then((m) => { if (alive) setGot({ Flow: m.default, failed: false }); })
+      .catch(() => { if (alive) setGot({ Flow: null, failed: true }); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, attempt]);
+  return { ...got, again: () => { setGot({ Flow: null, failed: false }); setAttempt((n) => n + 1); } };
+}
 
 type StepKey = "job" | "how" | "abilities" | "plan" | "when" | "check";
+type WorkingCopy = { slot: string; config: unknown; base_version: number | null; updated_at: number | null };
+type Kept = { config: AgentConfig; base_version: number | null };
+
+/** What is in the builder, kept with the Desk a moment after each change, so that closing the window loses nothing.
+ *  It is this person's own scratch copy (the engine gives it to nobody else, and it is never a version).
+ *
+ *  `stored` is what was kept before this page opened (undefined until asked, null when there is none). Nothing is
+ *  written or thrown away before the page has decided what the form opens on (`settled`). `keptAt` is when the Desk
+ *  last took it, `behind` whether something typed has not reached the Desk yet, `error` why it could not be kept,
+ *  and `forget` throws it away. Writes go one after another, so an older one never lands on a newer one. */
+function useWorkingCopy(path: string, enabled: boolean, settled: boolean, draft: AgentConfig | null, dirty: boolean, baseVersion: number | null): {
+  stored: WorkingCopy | null | undefined; keptAt: number | null; behind: boolean; error: string | null; forget: () => void } {
+  const [stored, setStored] = useState<WorkingCopy | null | undefined>(enabled ? undefined : null);
+  const [keptAt, setKeptAt] = useState<number | null>(null);
+  const [behind, setBehind] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const held = useRef<string | null>(null);                    // what the Desk holds now, as it was sent; null for nothing
+  const waiting = useRef<Kept | null>(null);                   // typed, and not sent yet
+  const flight = useRef<Promise<unknown>>(Promise.resolve());  // the write that is under way, for the next to come after
+  const after = (work: () => Promise<unknown>) => { flight.current = flight.current.then(work, work); };
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let alive = true;
+    get<WorkingCopy>(path).then((copy) => {
+      if (!alive) return;
+      if (copy.config === null) { setStored(null); return; }    // asked, and nothing is kept
+      held.current = JSON.stringify({ config: readConfig(copy.config), base_version: copy.base_version });
+      setKeptAt(copy.updated_at);
+      setStored(copy);
+    }).catch(() => { if (alive) setStored(null); });           // it is not this person's to keep, or the Desk did not answer
+    return () => { alive = false; };
+  }, [path, enabled]);
+  useEffect(() => {
+    if (!enabled || !settled || !draft) return undefined;
+    if (!dirty) {
+      // back to what is saved: there is nothing to keep, so what was kept goes
+      waiting.current = null;
+      setBehind(false);
+      if (held.current !== null) { held.current = null; setKeptAt(null); after(() => del(path).catch(() => undefined)); }
+      return undefined;
+    }
+    const body: Kept = { config: draft, base_version: baseVersion };
+    const text = JSON.stringify(body);
+    if (text === held.current) { waiting.current = null; setBehind(false); return undefined; }
+    waiting.current = body;
+    setBehind(true);
+    const timer = window.setTimeout(() => {
+      waiting.current = null;
+      after(() => put<{ updated_at: number }>(path, body).then((kept) => {
+        held.current = text;
+        setKeptAt(kept.updated_at);
+        setError(null);
+        if (!waiting.current) setBehind(false);                // unless something newer has been typed meanwhile
+      }).catch((e: unknown) => setError(said(e))));
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [draft, dirty, settled, baseVersion, path, enabled]);     // eslint-disable-line react-hooks/exhaustive-deps
+  // leaving the page before the moment has passed: what was typed last is sent on the way out
+  useEffect(() => () => {
+    const body = waiting.current;
+    if (body) put(path, body).catch(() => undefined);
+  }, [path]);
+  const forget = () => {
+    waiting.current = null;
+    held.current = null;
+    setBehind(false);
+    setKeptAt(null);
+    setStored(null);
+    after(() => del(path).catch(() => undefined));
+  };
+  return { stored, keptAt, behind, error, forget };
+}
 const AGENT_STEPS: [StepKey, string][] = [["job", N("The job")], ["how", N("How it works")], ["abilities", N("What it may read and do")],
   ["when", N("When it runs and who hears")], ["check", N("Check and save")]];
 const TEAM_STEPS: [StepKey, string][] = [["job", N("The team")], ["plan", N("The plan")], ["when", N("When it runs and who hears")],
   ["check", N("Check and save")]];
 
-// What a person had typed when they left the builder without saving, so that coming back does not lose it. It is
-// kept in this tab's memory only: an agent's words are the workspace's business and are not written to the browser.
+// What a person had typed when they left the builder without saving, so that coming back does not lose it, with the
+// version it was started from. It is kept in this tab's memory, and a moment later with the Desk (`useWorkingCopy`):
+// an agent's words are the workspace's business and are not written to the browser's own storage.
 const unsaved = new Map<string, AgentConfig>();
+const unsavedBase = new Map<string, number | null>();
+const dropUnsaved = (key: string) => { unsaved.delete(key); unsavedBase.delete(key); };
+/** A stored document as the form opens it: an agent with no responsibility yet has one empty row to type into. */
+const withARow = (c: AgentConfig): AgentConfig => ({ ...c, responsibilities: c.responsibilities.length || c.team ? c.responsibilities : [""] });
 
 type Skill = { name: string; description: string; enabled: boolean };
 type Show = "all" | "chosen" | AbilityKind;
@@ -49,26 +148,49 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   const [chosen, setChosen] = useState("");                               // the name of the template it came from
   const { busy, run } = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    if (!id || !loaded.data) return;
-    const stored = readConfig(loaded.data.config);
-    const kept = unsaved.get(key);
-    setBrought(Boolean(kept) && !sameConfig(kept as AgentConfig, stored));
-    setDraft(kept || { ...stored, responsibilities: stored.responsibilities.length ? stored.responsibilities : [""] });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded.data]);
+  const [settled, setSettled] = useState(false);                         // whether it is decided what the form opens on
+  const [base, setBase] = useState<number | null | undefined>(undefined); // the version what is in the form was started from
 
   const original = id ? (loaded.data ? readConfig(loaded.data.config) : null) : blank();
   const isTeam = Boolean(draft?.team);
   const agents = useAgents(isTeam);                 // a plan names agents of the workspace
   const dirty = Boolean(draft && original && !sameConfig(draft, original));
+  const newest = loaded.data?.current_version ?? null;
+  // what was typed and not saved is kept in this tab at once, and with the Desk a moment later
+  const working = useWorkingCopy(wsPath(ws, `/agent-working-copies/${id || (team ? "new-team" : "new")}`), can(ws, "editor"), settled,
+    draft, dirty, base === undefined ? newest : base);
+  // undo and redo of a team's plan, kept here so that going to another step of the builder and back does not lose it
+  const writePlan = useRef<(plan: TeamPlan) => void>(() => undefined);
+  const history = usePlanHistory(draft?.team, useCallback((plan: TeamPlan) => writePlan.current(plan), []));
+
   useEffect(() => {
-    if (!dirty) return undefined;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };     // closing the tab would lose what was typed
+    // The form opens on what was left unsaved, when there is any: what this tab still holds, or else what the Desk
+    // kept. Decided once, when both the record and the kept copy have answered.
+    if (settled || working.stored === undefined || (id && !loaded.data)) return;
+    const saved = id && loaded.data ? readConfig(loaded.data.config) : blank();
+    const inTab = unsaved.get(key);
+    const kept = inTab || (working.stored ? readConfig(working.stored.config) : undefined);
+    const typed = draft !== null && !sameConfig(draft, saved);          // somebody has started typing meanwhile
+    // a team stays a team: what was kept for a new team is not opened as an agent, nor the reverse
+    if (kept && !sameConfig(kept, saved) && Boolean(kept.team) === Boolean(saved.team) && (inTab || !typed)) {
+      setBrought(true);
+      setDraft(kept);
+      setBase(inTab ? (unsavedBase.has(key) ? unsavedBase.get(key) : undefined) : working.stored?.base_version ?? null);
+    } else if (id && !typed) {
+      setBrought(false);
+      setDraft(withARow(saved));
+    }
+    setSettled(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded.data, working.stored]);
+  // closing the tab is asked about only while something typed has not reached the Desk
+  const atRisk = dirty && (working.behind || Boolean(working.error) || !settled);
+  useEffect(() => {
+    if (!atRisk) return undefined;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [atRisk]);
   useEffect(() => { heading.current?.focus(); }, [step]);
 
   if (!can(ws, "editor")) return <div className="page"><div className="panel"><Empty title={tr("Editors create and change agents")}>
@@ -84,7 +206,7 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
   const abilities = catalog.data || [];
   const STEPS = isTeam ? TEAM_STEPS : AGENT_STEPS;
   const at = STEPS[Math.min(step, STEPS.length - 1)][0];
-  const issues = isTeam ? teamProblems(draft, agents.data || [], session.user?.id) : draftProblems(draft, abilities);
+  const issues = isTeam ? teamProblems(draft, agents.data || [], session.user?.id, abilities) : draftProblems(draft, abilities);
   const has = (field: string) => issues.some((p) => p.field === field);
   const braces = (...words: string[]) => words.some((w) => w.includes("{{"));
   // which steps still have something to finish, so the list of steps can say so
@@ -92,15 +214,20 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
     job: has("name") || has("responsibilities") || braces(draft.name, draft.description, ...draft.responsibilities),
     how: braces(draft.instructions), abilities: has("abilities"), plan: has("team") || !limitsFit(draft.team?.limits || { calls: 1, tokens: 10000, minutes: 5 }),
     when: false, check: false };
-  // what the engine would not keep even as a draft: a team with no step, a step with no agent, a limit out of its range
-  const keepable = !draft.team || (draft.team.steps.length > 0 && limitsFit(draft.team.limits)
-    && draft.team.steps.every((s) => s.kind === "review" || Boolean(s.agent_id)));
-  const stepNames = planNames(draft.team, agents.data || []);
+  // what the engine would not keep even as a draft: a team with no step, a step that does not hold what its kind
+  // must name (an agent, what to read, who is told), a limit out of its range
+  const keepable = !draft.team || (draft.team.steps.length > 0 && limitsFit(draft.team.limits) && draft.team.steps.every(stepFinished));
+  const stepNames = planNames(draft.team, agents.data || [], abilities);
   const set = (patch: Partial<AgentConfig>) => {
     const next = { ...draft, ...patch };
     unsaved.set(key, next);
+    if (!unsavedBase.has(key)) unsavedBase.set(key, base === undefined ? newest : base);
     setDraft(next);
   };
+  writePlan.current = (plan) => set({ team: plan });
+  // what is in the form was started from an older version than the newest one: saving it would stand above that one
+  const startedFrom = base === undefined ? newest : base;
+  const overtaken = Boolean(agent) && brought && startedFrom !== null && newest !== null && startedFrom < newest;
   const back = () => go(agent ? `agents/${agent.id}` : "agents");
 
   /** A draft from the sentence. It replaces what is in the form and saves nothing: the person reads every step. */
@@ -130,7 +257,8 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
     const saved = await run(() => translated(agent ? put<Agent>(`${path}/${agent.id}`, { config, note: note.trim() }) : post<Agent>(path, { config })),
       switchOn ? undefined : tr("Saved"));
     if (!saved) return;
-    unsaved.delete(key);
+    dropUnsaved(key);
+    working.forget();
     if (switchOn) await run(() => translated(post<Agent>(`${path}/${saved.id}/activate`)), tr("Saved and switched on"));
     go(`agents/${saved.id}`);   // if switching on was refused, its page says what is left to finish
   }
@@ -146,19 +274,21 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
       <PageHead title={agent ? tr("Edit “{name}”", { name: agent.name }) : isTeam ? tr("New team") : tr("New agent")}
         sub={agent ? (isTeam ? tr("Saving makes a new version. The team goes on working as before until you switch the new version on.")
           : tr("Saving makes a new version. The agent goes on working as before until you switch the new version on."))
-          : isTeam ? tr("Four short steps. A team is a plan of steps, each done by one of your own agents, with one report at the end. Nothing runs until you switch the team on.")
+          : isTeam ? tr("Four short steps. A team is a plan of steps with one report at the end: your own agents do some, the Desk reads the books by itself for others, and a person reads or approves where you say. Nothing runs until you switch the team on.")
             : tr("Five short steps. Nothing runs until you switch the agent on, and you can save a draft at any step.")}
         actions={<>
-          <button className="btn" onClick={() => { unsaved.delete(key); back(); }}>{tr("Cancel")}</button>
+          <button className="btn" onClick={() => { dropUnsaved(key); working.forget(); back(); }}>{tr("Cancel")}</button>
           <button className="btn" disabled={busy || !draft.name.trim() || !keepable || (Boolean(agent) && !dirty)} onClick={() => save(false)}>
             {agent ? tr("Save") : tr("Save draft")}</button>
         </>} />
       {brought && (
         <div className="notice spread studio-notice" style={{ marginBottom: 12 }}>
-          <span>{tr("This is what you had typed and not saved.")}</span>
+          <span>{tr("This is what you had typed and not saved.")}
+            {overtaken && <>{" "}{tr("You typed it when version {n} was the newest, and version {newest} has been saved since. Saving this makes a version from what you typed, without what version {newest} changed.",
+              { n: startedFrom as number, newest: newest as number })}</>}</span>
           <button className="btn small" onClick={() => {
-            unsaved.delete(key); setBrought(false);
-            setDraft(original ? { ...original, responsibilities: original.responsibilities.length || original.team ? original.responsibilities : [""] } : blank());
+            dropUnsaved(key); working.forget(); setBrought(false); setBase(undefined);
+            setDraft(original ? withARow(original) : blank());
           }}>{agent ? tr("Go back to what is saved") : tr("Start again")}</button>
         </div>
       )}
@@ -200,7 +330,7 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
           <div className="spread">
             <strong id="proposal-heading">{proposal.source === "template"
               ? tr("From the template “{name}”. Nothing is saved yet.", { name: chosen }) : tr("Proposed from your sentence. Nothing is saved yet.")}</strong>
-            <button className="btn small" onClick={() => { unsaved.delete(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
+            <button className="btn small" onClick={() => { dropUnsaved(key); setProposal(null); setDraft(emptyConfig()); setStep(0); }}>
               {proposal.source === "template" ? tr("Discard the template") : tr("Discard the proposal")}</button>
           </div>
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
@@ -216,6 +346,11 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
             })}
           </ul>
         </section>
+      )}
+      {(working.error || (dirty && working.keptAt)) && (
+        <p className={`small ${working.error ? "neg" : "muted"}`} role="status" style={{ margin: "0 0 8px" }}>
+          {working.error ? tr("What you typed is not being kept: {why}", { why: working.error })
+            : tr("What you typed is kept as you go, for you alone ({when}). It is not a version until you save.", { when: fmtDateTime(working.keptAt) })}</p>
       )}
       <div className="wizard">
         <ol className="wizard-steps" aria-label={tr("Steps")}>
@@ -236,14 +371,22 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
             {at === "how" && <HowItWorks draft={draft} set={set} skills={(skills.data || []).filter((s) => s.enabled || draft.knowledge.includes(s.name))} />}
             {at === "abilities" && (catalog.loading ? <Loading /> : <><ErrorBox error={catalog.error} /><Abilities draft={draft} set={set} abilities={abilities} /></>)}
             {at === "plan" && draft.team && (agents.loading && !agents.data ? <Loading /> : <><ErrorBox error={agents.error} />
-              <PlanEditor plan={draft.team} set={(plan) => set({ team: plan })} agents={agents.data || []} me={session.user?.id} /></>)}
+              <ThePlan plan={draft.team} history={history} agents={agents.data || []} abilities={abilities}
+                me={session.user?.id} problems={issues} draft={draft} agent={agent} /></>)}
             {at === "when" && <WhenAndWho draft={draft} set={set} />}
             {at === "check" && (
               <>
-                <p className="muted">{isTeam ? tr("Read it as a colleague would. This is everything the team does: each step is one of your agents, and no step can do more than its agent may.")
+                <p className="muted">{isTeam ? tr("Read it as a colleague would. This is everything the team does. A step an agent does can do no more than that agent may, and a step the Desk does by itself does only what is written here.")
                   : tr("Read it as a colleague would. This is everything the agent is, and it cannot do more than this says.")}</p>
                 <Problems items={issues} abilities={abilities} steps={stepNames} />
                 <Facts config={toSave(draft)} abilities={abilities} mine agents={agents.data || []} />
+                {draft.team && (
+                  <details className="plan-preview-box" open>
+                    <summary>{tr("What a run will do")}</summary>
+                    <PlanPreview plan={toSave(draft).team as TeamPlan} agents={agents.data || []} abilities={abilities}
+                      recipients={draft.output.recipients} reviewed={reviewedFirst(draft)} scheduled={draft.schedule.type === "schedule"} />
+                  </details>
+                )}
                 {agent && <Field label={tr("What changed (optional)")} hint={tr("Kept with the version, so that later you know why it was saved.")}>
                   <input className="input" maxLength={LIMITS.note} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" /></Field>}
                 {agent?.state === "active" && <p className="small muted">{isTeam
@@ -276,6 +419,105 @@ function Room({ used, max }: { used: number; max: number }): ReactNode {
 }
 
 // ---- 1. the job --------------------------------------------------------------------------------------------
+type VersionRow = { version: number; note: string | null; created_by_name: string | null; created_at: number; current: boolean; active: boolean };
+
+/** The plan of a team as the builder shows it: written as a list or looked at as a flow, with undo and redo over
+ *  both, what a run of it would do, and, for a team that was saved before, its earlier versions to start again from. */
+function ThePlan({ plan, history, agents, abilities, me, problems, draft, agent }: { plan: TeamPlan; history: PlanUndo;
+  agents: AgentSummary[]; abilities: Ability[]; me: string | undefined; problems: Problem[]; draft: AgentConfig; agent: Agent | null }): ReactNode {
+  const { ws } = useApp();
+  const [view, setView] = useState<"list" | "flow">("list");
+  const flow = useFlow(view === "flow");
+  const [versions, setVersions] = useState<VersionRow[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [took, setTook] = useState("");                         // what undo, redo or a version just did, for a screen reader
+  const zone = draft.schedule.type === "schedule" ? scheduleWords(draft.schedule, tr, formatLocale()) : null;
+  const undo = () => { history.undo(); setTook(tr("Taken back.")); };
+  const redo = () => { history.redo(); setTook(tr("Done again.")); };
+  /** Ctrl or ⌘ with Z goes back and with Shift, or Ctrl with Y, forth; inside a field the keys keep their own meaning. */
+  const onKey = (e: KeyboardEvent) => {
+    const field = (e.target as HTMLElement).closest("input, textarea, select");
+    if (field || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === "z" && !e.shiftKey && history.canUndo) { e.preventDefault(); undo(); }
+    else if (((key === "z" && e.shiftKey) || key === "y") && history.canRedo) { e.preventDefault(); redo(); }
+  };
+  const openVersions = async () => {
+    if (!agent || versions) return;
+    try {
+      setVersions((await get<{ versions: VersionRow[] }>(wsPath(ws, `/agents/${agent.id}/versions?limit=20`))).versions);
+    } catch (e) { setFailed(said(e)); }
+  };
+  const startFrom = async (version: number) => {
+    if (!agent) return;
+    try {
+      const kept = readConfig((await get<{ config: unknown }>(wsPath(ws, `/agents/${agent.id}/versions/${version}`))).config);
+      if (!kept.team) return;
+      history.set(kept.team);                                   // through the same door as any change, so undo brings back what was there
+      setTook(tr("The plan of version {n} is in the editor. Nothing is saved.", { n: version }));
+    } catch (e) { setFailed(e instanceof ApiError ? said(e) : String(e)); }
+  };
+  const Flow = flow.Flow;
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div className="stack" onKeyDown={onKey}>
+      <div className="spread wrap plan-tools">
+        <div className="seg" role="group" aria-label={tr("How the plan is shown")}>
+          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>{tr("List")}</button>
+          <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}>{tr("Flow")}</button>
+        </div>
+        <span className="row">
+          <button type="button" className="btn small" disabled={!history.canUndo} onClick={undo}>{tr("Undo")}</button>
+          <button type="button" className="btn small" disabled={!history.canRedo} onClick={redo}>{tr("Redo")}</button>
+        </span>
+      </div>
+      <span className="sr" role="status" aria-live="polite">{took}</span>
+      {view === "list" ? <PlanEditor plan={plan} set={history.set} agents={agents} abilities={abilities} me={me} />
+        : Flow ? (
+          <>
+            <Flow plan={plan} set={history.set} agents={agents} abilities={abilities} me={me} problems={problems} scheduled={zone}
+              recipients={draft.output.recipients} reviewed={reviewedFirst(draft)} />
+            <PlanLimits plan={plan} set={history.set} />
+          </>
+        ) : flow.failed ? (
+          <div className="notice warn" role="alert">
+            <p>{tr("The flow could not be loaded. The connection may have dropped, or the Desk was updated after you opened this page: reloading the page then brings the new one. The list shows the same plan and still works.")}</p>
+            <div className="row wrap">
+              <button type="button" className="btn small" onClick={flow.again}>{tr("Try again")}</button>
+              <button type="button" className="btn small" onClick={() => window.location.reload()}>{tr("Reload the page")}</button>
+            </div>
+          </div>
+        ) : <Loading />}
+      <details className="plan-preview-box">
+        <summary>{tr("What a run will do")}</summary>
+        <PlanPreview plan={plan} agents={agents} abilities={abilities} recipients={draft.output.recipients} reviewed={reviewedFirst(draft)}
+          scheduled={draft.schedule.type === "schedule"} />
+      </details>
+      {agent && (
+        <details className="plan-preview-box" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) void openVersions(); }}>
+          <summary>{tr("Version history")}</summary>
+          <p className="small muted">{tr("Every save is a version, and none is changed afterwards. Starting from one puts its plan into the editor; nothing is saved until you save.")}</p>
+          <ErrorBox error={failed} />
+          {!versions ? !failed && <Loading /> : (
+            <ul className="plan-versions">
+              {versions.map((v) => (
+                <li key={v.version} className="spread">
+                  <span className="small">{tr("Version {n}", { n: v.version })}{" · "}{fmtDateTime(v.created_at)}
+                    {v.created_by_name && <>{" · "}<bdi>{v.created_by_name}</bdi></>}
+                    {v.active && <>{" "}<span className="tag green">{tr("switched on")}</span></>}
+                    {v.note && <span className="muted">{" · "}<bdi>{v.note}</bdi></span>}</span>
+                  <button type="button" className="btn small" onClick={() => void startFrom(v.version)}
+                    aria-label={tr("Start from version {n}", { n: v.version })}>{tr("Start from this one")}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function TheJob({ draft, set }: StepProps): ReactNode {
   const rows = draft.responsibilities.length ? draft.responsibilities : [""];
   const setRow = (i: number, value: string) => set({ responsibilities: rows.map((r, j) => (j === i ? value : r)) });

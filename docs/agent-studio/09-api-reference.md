@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T1. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T2. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -41,7 +41,7 @@ translates from.
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
 | `GET agent-templates/{id}` | editor | | | One template as a draft for the caller in this workspace, with the questions it leaves open. Nothing is saved |
-| `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language |
+| `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
 | `PUT agent-abilities/{id}` | admin | | `{"enabled": true}` or `false` | `{"id", "enabled"}` |
 | `GET agent-section` | viewer | | | `{"approvals", "activity", "waiting", "for_me"}`: whether any agent has asked for an approval or run, how many approvals wait, and how many of them this person may decide |
 | `GET agent-approvals` | viewer | | | `{"approvals", "next_before"}`: the approvals agents asked for, newest first, as short cards (below). `?status=waiting` (the default), `decided` or `all`; `?limit=` (1 to 100, 30) and `?before=` |
@@ -49,6 +49,9 @@ translates from.
 | `POST agent-approvals/{id}/changes` | editor | owner of the agent or admin; the approval waits; fewer than three requests in the run | `{"text": "…"}` | `{"id", "status": "rejected", "changes": true}`. The agent does it again with these words |
 | `POST agent-approvals/{id}/comments` | editor | owner of the agent or admin | `{"text": "…"}` | `{"id"}`. Decides nothing |
 | `GET agent-activity` | viewer | | | `{"items", "next_before"}`: what the workspace's agents did and what was done to them, newest first; `?limit=` (1 to 100, 50) and `?before=`. No words of a run or of an approval |
+| `GET agent-working-copies/{slot}` | editor | for a record's slot: its owner | | `{"slot", "config", "base_version", "updated_at"}`: what the caller kept in the slot. `config` is `null` when nothing is kept, which is an answer and not an error |
+| `PUT agent-working-copies/{slot}` | editor | for a record's slot: its owner | `{"config": {...}, "base_version": 3}` | `{"slot", "updated_at"}` |
+| `DELETE agent-working-copies/{slot}` | editor | | | `204`, whether or not anything was kept |
 
 An agent's approval is decided through the workspace's one route, `POST approvals/{id}/decide` with
 `{"approve": true|false, "note": "…"}`; for an agent's it needs the agent's owner or an admin
@@ -115,10 +118,11 @@ through the routes above, and its record is an agent's with these differences:
 |---|---|
 | A summary | `kind` is `team`; it is `agent` for every other record |
 | `config` | Holds `team`, the plan, and no responsibilities, instructions, abilities or skills (`07-agent-configuration-schema.md`, "A team's plan") |
-| `problems` | Each one that is about a step has that step's id in `name`. The codes are the twelve of a plan, beside `unreadable` and `owner_cannot_act` |
+| `problems` | Each one that is about a step has that step's id in `name`. The codes are those of a plan (`07-agent-configuration-schema.md` lists them), beside `unreadable` and `owner_cannot_act` |
 | `can.test` | Always false: `POST agents/{id}/tests` is refused with `409 test_team` |
 | `GET agents/{id}/compiled` | A definition whose first step is of the type `team` and holds the plan |
-| `POST agents/{id}/run` | Refused with `409 team_not_ready` while a step of the plan could not run; `details` is the list of problems |
+| `POST agents/{id}/run` | Refused with `409 team_not_ready` while a step of the plan could not run; `details` is the list of problems. When the only thing wrong is that what a step reads is gone, the code is `agent_missing_data`, as for an agent |
+| `GET agents/{id}/runs`, `last_run`, `GET agent-activity` | Hold the team's own runs. A step the Desk did by itself is a run of the team too (below) and is in none of the three |
 
 An agent, team or not, says in `in_teams` which teams of the workspace name it in their newest plan, as
 `[{"id", "name"}]`. Every member is given it.
@@ -128,9 +132,10 @@ that every member is given and that holds no word of any result:
 
 | Field | Meaning |
 |---|---|
-| `team.steps` | The plan's steps in its order, each `{"id", "kind", "title", "agent_id", "agent_name", "needs", "when", "status", "reason", "attempt", "run_id", "started_at", "finished_at", "waits_for_agent", "not_before"}` |
-| `…status` | `pending`, `running`, `asking` (a reading that waits for a person), `done`, `failed`, `stopped`, `skipped` |
-| `…reason` | For `failed` and `stopped`: the reason of the step's own run, as in the table of reasons, or `run_missing`. For `skipped`: `condition_not_met` or `condition_not_asked` |
+| `team.steps` | The plan's steps in its order, each `{"id", "kind", "title", "agent_id", "agent_name", "source", "ability", "to", "needs", "when", "status", "reason", "attempt", "run_id", "started_at", "finished_at", "waits_for_agent", "not_before"}` |
+| `…title` | The heading a person gave the step, or its agent's name as it was when the run began; empty for a step that has neither, which an interface names from `kind`, `source` and `ability` in the reader's language |
+| `…status` | `pending`, `running`, `asking` (a reading, an approval or a communication that waits for a person), `done`, `failed`, `stopped`, `skipped` |
+| `…reason` | For `failed` and `stopped`: the reason of the step's own run, as in the table of reasons, or `run_missing`, or `rejected` for a communication that was rejected where the plan goes on without it, or a refusal's code such as `team_not_approved`. For `skipped`: `condition_not_met` or `condition_not_asked` |
 | `…run_id`, `…attempt` | The step's own run, the newest when it was made again, and which try that is. The run is read at its own agent's address |
 | `…waits_for_agent`, `…not_before` | The step could start but its agent has a run under way; and for a step that will be made again, when |
 | `team.limits` | What the plan allows: `{"calls", "tokens", "minutes"}` |
@@ -143,6 +148,12 @@ that every member is given and that holds no word of any result:
 `team_run_id`, and the run itself carries `part_of`, which every member is given:
 `{"run_id", "step", "team": {"id", "name"}}`. `part_of` is `null` for any other run. Such a run has one step, the
 agent's work; it asks for no reading of its own and delivers nothing.
+
+**A step the Desk did by itself** (`data`, `ability`, `notify`, and a `message` once it was approved) is a run too,
+with `part_of` like any step's. It is a run of the team: it is read at the team's own address,
+`GET agents/{team}/runs/{run}`, under the rules of any run, and `part_of.team.id` is the team it is read under. Its
+one step is of the type `tool` (the ability the plan names) or `notify` (the people the plan names). What a `data`
+step read is not part of `team.steps`: it is the result of the step's own run, for those who may read a result.
 
 ## A run and the timetable
 
@@ -185,26 +196,29 @@ A card. Every member gets the first group of fields; the second only those who d
 | `kind` | `review`: the result waits to be read before it is delivered, or, in a team's plan, what has been produced so far waits to be read before the plan goes on; `action`: a call that writes or sends |
 | `agent` | `{"id", "name", "version", "owner", "deleted"}` |
 | `run_id`, `run` | The run it was asked in, and how that run stands (`{"status", "reason"}`) |
-| `action` | `{"name", "title", "does"}`: the ability and what approving it does, as a code: `delivers`, `continues` (a reading in the middle of a team's plan: the plan goes on and nothing is delivered), `sends_email`, `prepares_draft`, `messages_member`, `changes_file`, `adds_document`, `adds_dataset`, or `acts` for anything else |
+| `action` | `{"name", "title", "does"}`: the ability and what approving it does, as a code: `delivers`, `continues` (a reading or an approval in the middle of a team's plan: the plan goes on and nothing is delivered), `sends` (a communication in a team's plan: it is delivered to the members named in `recipients`, and the plan goes on), `sends_email`, `prepares_draft`, `messages_member`, `changes_file`, `adds_document`, `adds_dataset`, or `acts` for anything else |
 | `needs` | `{"who": "owner_or_admin", "fresh"}`: `fresh` when approving may ask for the password again, as for anything that leaves the Desk |
 | `round`, `rounds`, `sent_back` | How many times changes were asked for in the run, out of 3; and whether this one was closed by asking for changes |
 | `void` | Why it no longer stands, once it does not (`agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable`) |
 | `can` | `{"read", "decide", "changes", "comment"}` for this person. `changes` is false for a team's run: its report is several agents' work |
 | `content`, `content_cut` | What it says: the whole result, or every argument of the action, the ability's own first |
-| `recipients` | Who it reaches, as it would now: members with their role and how each is told, or the addresses of an e-mail with `outside: true` |
+| `recipients` | Who it reaches, as it would now: members with their role and how each is told, or the addresses of an e-mail with `outside: true`. For a communication in a team's plan: the members of its audience; for a reading or an approval there: nobody |
 | `context` | `{"today", "asked_at", "datasets"}`: the day the run was told it is, and the workspace's datasets with their rows and when each was last written |
 | `still` | For one that waits: why it can no longer be approved as things are now, or empty |
 | `history` | What happened to it, oldest first: `asked`, `comment`, `changes`, `approved`, `rejected`, `closed`, each with who and their words |
-| `evidence` | On the single card: the calls the agent made before it asked (as in a run's activity) and, for a result, how many of its figures were found in what its abilities answered |
+| `evidence` | On the single card: the calls the agent made before it asked (as in a run's activity) and, for a result, how many of its figures were found in what was read to produce it |
 | `figures` | On a result that waits (`kind: review`, `pending`), also in the list: what the check of its figures found, as on a run, so that it is said where the result is read and before anybody decides. `null` when no check is kept with the result. Absent once the approval is decided |
 | `held` | Why this result is read first although its agent delivers without a reading: `figures_not_traced`, `figures_not_checked`, or empty |
-| `team`, `checkpoint` | Whether the run is a team's; and for a reading in the middle of its plan, the id of the plan's step. For a team, `content` is the report as it stands (for such a reading: what the steps it waits for produced) and each call under `evidence` names the step it was made in (`step`) |
+| `team`, `checkpoint` | Whether the run is a team's; and for a decision in the middle of its plan, the id of the plan's step. For a team, `content` is the report as it stands (for such a decision: what the steps it waits for produced, under the covering words of a communication) and each call under `evidence` names the step it was made in (`step`) |
+| `asks`, `next` | For a decision in the middle of a plan: which it is (`review`, `approval` or `message`), and the steps that wait for it, each `{"id", "kind", "title", "name", "agent_id", "source", "ability", "to"}`. `name` is what the step goes by in `?lang=` where it has a name of its own, and empty otherwise. Nothing of any result is in it |
+| `figures`, `evidence` for such a decision | Taken from every step that ends before it in the plan, directly or through others, not only from the steps whose results are shown: a figure an earlier agent wrote with nothing behind it is named although the step that is shown found it in what it was handed, and a call the Desk made by itself two steps back is listed |
 
 A decision on an approval that no longer stands is refused with `409 approval_<reason>` and the reason's sentence,
 and the run is ended with that reason. The interface has words for each code in its four languages.
 
-In a run's activity and in the workspace's feed an approval says which of three it was (`what`): `review`,
-`action`, or `reading` for one in the middle of a team's plan.
+In a run's activity and in the workspace's feed an approval says which of five it was (`what`): `review`,
+`action`, or in the middle of a team's plan `reading`, `go_ahead` (an approval before the plan goes on) or `sending`
+(a communication before it is sent).
 
 ## What a run did
 
@@ -217,7 +231,7 @@ In a run's activity and in the workspace's feed an approval says which of three 
 | `decisions` | Each approval of the run, with who decided, the words they wrote and the comments |
 | `inputs` | The version, the day the run was told it is, and the abilities the version names |
 | `exceptions` | The calls that failed or were refused |
-| `figures`, `duration`, `usage` | How many figures of the result were found in what its abilities answered; how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
+| `figures`, `duration`, `usage` | How many figures of the result were found in what was read to produce it; how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
 
 Nothing in it was written by a model: not its words between calls, not its instructions, not a key or an address.
 Any other member gets `{"hidden": true, "events": [...]}` with only `started` and `ended`. A time that was passed
@@ -297,6 +311,37 @@ An agent's `can` has three more entries: `test` (the caller may start one), `tes
 is the admin's switch for the workspace. `state` is empty when the caller could switch an agent on with the ability
 right now, and otherwise why not: `role_too_low`, `ability_off`, `sealed` or `not_available`.
 
+Two more fields say what a team's plan may have the Desk do by itself (`07-agent-configuration-schema.md`):
+
+| Field | Meaning |
+|---|---|
+| `direct` | Whether a step of the kind `ability` may name it: it reads, calculates or makes a record of the workspace, and has no required argument |
+| `sources` | The financial data sources that stand on this ability, each `{"id", "title", "order", "figures": [{"id", "unit"}]}`. `title` is in `?lang=`; `order` is its place among all sources; `unit` is `money`, `count`, `months`, `days`, `percent`, `ratio` or `number`. A KPI also has `name`, the name the KPIs page gives it; every other figure is named by the interface. Empty for an ability no source stands on |
+
+For the entry above: `"direct": false` (it has to be told which of the two to read) and two sources, `receivables`
+and `payables`.
+
+## A working copy
+
+What a person has in the builder and has not saved, kept by the Desk a moment after each change so that closing
+the window loses nothing (`studio/working.py`, migration 32). It is scratch work:
+
+- **Its author's alone.** It is kept under the workspace, the person and a slot, and given back to that person
+  only. An admin is no exception.
+- **Never a version.** Nothing validates it as a configuration, compiles it, switches it on or shows it to
+  anybody, and nothing is written to the audit log. Saving goes through `POST agents` or `PUT agents/{id}`, where
+  every rule on a configuration is applied.
+- **A slot** is `new` (a new agent), `new-team`, or the id of a record of this workspace that the caller owns.
+  Anything else is `404`; a record that is somebody else's is `403 not_agent_owner`.
+- **What it may hold:** one JSON object of at most 64,000 bytes, and nothing that looks like a secret (`422`, and the
+  refusal does not repeat it). `base_version` is the version the person started from, so that an interface can say
+  when a newer one has been saved since.
+- **How many:** forty for one person in one workspace; the one written longest ago gives way. A record that is
+  deleted takes the working copies of it along.
+
+`test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`, `test_what_it_may_hold`
+(`engine/tests/test_agent_studio_flow.py`).
+
 ## A version
 
 ```json
@@ -325,8 +370,10 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
 | 409 | `agent_running` | `run` while a run of the agent is under way. One run of an agent at a time |
 | 409 | `agent_missing_data` | `run` while an ability of the agent has nothing to work with: a dataset or a connection it reads is gone. `details` names each such ability. A time of the timetable in the same state is passed over with the reason `missing_data` |
-| 409 | `team_not_ready` | `run` of a team while a step of its plan could not run: an agent of it is gone, is not switched on, is itself a team or is not the team's owner's own. `details` is the list. A time of the timetable in the same state is passed over with the reason `cannot_start` |
+| 409 | `team_not_ready` | `run` of a team while a step of its plan could not run: an agent of it is gone, is not switched on, is itself a team or is not the team's owner's own, or an ability the plan calls by itself cannot be used by the team's owner now. `details` is the list. A time of the timetable in the same state is passed over with the reason `cannot_start` |
 | 409 | `team_in_team` | A team was to run as a step of a team's plan |
+| 409 | `team_ability_not_direct` | A step of a plan was to call an ability that cannot be a step by itself. No route of a person's gets it: the plan is refused before, with a problem of the same code |
+| 409 | `team_not_approved` | A communication was to be sent, or a step that makes or changes something was to start, and no person had approved in that run. No route of a person's gets it: it is the reason such a step is recorded with when the engine itself is asked to start it |
 | 409 | `test_team` | A test of a team. Each of its agents has its own |
 | 409 | `approval_no_changes` | Changes were asked of a team's report or of a reading in its plan |
 | 409 | `run_ended` | `stop` for a run or a test that has already ended |

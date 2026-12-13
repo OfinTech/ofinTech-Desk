@@ -22,8 +22,9 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 
 class HashedNames(unittest.TestCase):
     def test_a_content_hashed_asset_may_be_pinned(self) -> None:
+        # the app, its stylesheet, a font, and the files the app loads later by the names the build gave them
         for rel in ("assets/app-2O3PPUM7.js", "assets/app-XLWWT4PU.css",
-                    "assets/IBMPlexSansArabic-Regular-UP6WURK5.woff"):
+                    "assets/IBMPlexSansArabic-Regular-UP6WURK5.woff", "assets/Flow-BQEUBXGL.js", "assets/chunk-N45JNOWD.js"):
             with self.subTest(rel=rel):
                 self.assertTrue(_is_hashed_asset(rel))
 
@@ -68,6 +69,29 @@ class ServedHeaders(unittest.TestCase):
         for path in ("/", "/index.html", "/dashboard"):
             with self.subTest(path=path):
                 self.assertEqual("no-cache", self.client.get(path).headers["cache-control"])
+
+    def test_a_file_of_the_build_that_is_gone_is_not_answered_with_the_app(self) -> None:
+        """A part of the app that is loaded when it is first opened asks for its file by the name an earlier build
+        gave it. After an update that file is gone: the browser asked for a script and must not be handed a page,
+        nor keep the answer."""
+        for path in ("/assets/Flow-OLDBUILD.js", "/assets/chunk-OLDBUILD.js", "/assets/app-OLDBUILD.css", "/assets/nothing.woff2",
+                     "/assets/deeper/Flow-OLDBUILD.js", "/assets/"):
+            with self.subTest(path=path):
+                r = self.client.get(path)
+                self.assertEqual((r.status_code, r.headers["cache-control"]), (404, "no-store"))
+                self.assertNotIn("<", r.text)
+                self.assertTrue(r.headers["content-type"].startswith("text/plain"))
+        # a page of the app is still the app, whatever it is called, and a file that is there is still served
+        for path in ("/agents/new-team", "/assetsmanagement", "/assets"):
+            with self.subTest(path=path):
+                r = self.client.get(path)
+                self.assertEqual((r.status_code, r.headers["cache-control"]), (200, "no-cache"))
+                self.assertIn("app-2O3PPUM7.js", r.text)
+        self.assertEqual(200, self.client.get("/assets/app-2O3PPUM7.js").status_code)
+        # and nothing outside the build is reached through it
+        for path in ("/assets/../../etc/passwd", "/assets/%2e%2e/%2e%2e/etc/passwd"):
+            with self.subTest(path=path):
+                self.assertNotIn("root:", self.client.get(path).text)
 
 
 if __name__ == "__main__":

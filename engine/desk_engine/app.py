@@ -461,6 +461,12 @@ def _ui_handler(ui_dir: Path) -> Any:
         if rel and candidate.is_file() and root in candidate.parents:
             cache = "public, max-age=31536000, immutable" if _is_hashed_asset(rel) else "no-cache"
             return FileResponse(candidate, headers={"cache-control": cache})
+        if rel.startswith("assets/"):
+            # A file of the build that is not there is not a page of the app. A part of the app that is loaded when
+            # it is first opened asks for its file by the name the build gave it; after an update that file is gone,
+            # and answering with index.html would hand the browser a page where it asked for a script. It is told
+            # the truth, and the app says what to do (ui/src/pages/studio/Builder.tsx).
+            return PlainTextResponse("Not found.", status_code=404, headers={"cache-control": "no-store"})
         return FileResponse(root / "index.html", headers={"cache-control": "no-cache"})
 
     return serve

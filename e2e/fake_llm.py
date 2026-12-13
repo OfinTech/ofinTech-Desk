@@ -112,6 +112,13 @@ async def chat(request):
         handed = "The bank statement and the ledger agree" in task
         return sse(text("Closing note: the bank is reconciled, so the month can be closed." if handed
                         else "Closing note: nothing was handed to me."))
+    # An agent that is a step of a flow (Agent Studio, the flow editor): it is handed what the Desk itself read from
+    # the books, and repeats one figure of it. What it says shows whether that reading reached it.
+    if "Write the collections note" in task:
+        import re
+        owed = re.search(r"Owed by customers at \S+: ([\d,]+\.\d\d) (\w+)", task)
+        return sse(text(f"Collections note: customers owe {owed.group(1)} {owed.group(2)} in all. Chase the oldest first." if owed
+                        else "Collections note: nothing was handed to me."))
     # An agent that writes to a named member of a Team Server (the same journeys): the message waits for a person.
     if "Write to Ada" in task and last["role"] == "user":
         return sse(call("message_colleague", {"member": "ada@alpha.test", "message": "The accruals are due on Friday."}))

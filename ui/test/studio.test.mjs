@@ -15,6 +15,9 @@ import {
   HELD_REASONS, figuresWords, heldWords,
   OUTCOMES, PLAN_STEP_WORDS, TEAM_LIMITS, TEAM_RUN_LIMITS, TEAM_STEP_REASONS, TEAM_STEP_STATES, emptyTeam, newStepId, outcomeWords,
   planDepth, readPlan, stepName, stepsBefore, teamProblems, teamStepReasonWords, teamStepWords, usualLimits, whenWords,
+  ASKED_FOR, CHECKPOINT_KINDS, COMPARISONS, FIGURE_WORDS, HISTORY_KEPT, HISTORY_TYPING_MS, MESSAGE_CHARS, RESULT_KINDS, STEP_KINDS,
+  TELLING_KINDS, UNITS, comparisonWords, conditionsAgainst, emptyHistory, figureWords, historyChange, historyRedo, historyUndo, kindWords,
+  planCatalog, planRows, planWaits, readWhen, sourceOf, stepFinished, tidySteps, unitWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -398,7 +401,7 @@ test("a figure found in nothing the agent read is named wherever the result is r
   assert.equal(figuresWords({ in_result: 0, not_traced: [], not_traced_count: 0 }, tr), null);
   // every figure was found: a quiet line, not a warning
   assert.deepEqual(figuresWords({ in_result: 3, not_traced: [], not_traced_count: 0 }, tr),
-    { text: "Figures in the result: 3. Each was found in what its abilities answered.", warn: false, list: "" });
+    { text: "Figures in the result: 3. Each was found in what was read to produce it.", warn: false, list: "" });
   // some were not: a warning that names them, and says how many more there are than it names
   const some = figuresWords({ in_result: 4, not_traced: ["999,999.99", "12%"], not_traced_count: 2 }, tr);
   assert.deepEqual([some.warn, some.list], [true, "999,999.99, 12%"]);
@@ -459,7 +462,7 @@ test("the form says what is wrong with a plan before anything is sent, by the st
   const agents = [listed_(AG(1)), listed_(AG(2), { state: "paused" }), listed_(AG(3), { owner: { id: "u_other", name: "Other" } }),
     listed_(AG(4), { kind: "team" })];
   const found = (draft, known = agents) => teamProblems(draft, known, "u_me").map((p) => [p.code, p.name]);
-  assert.deepEqual(found({ ...emptyTeam() }), [["no_name", undefined], ["team_no_agent_step", undefined]]);
+  assert.deepEqual(found({ ...emptyTeam() }), [["no_name", undefined], ["team_no_work", undefined]]);
   assert.deepEqual(found(team([step("a", AG(1)), step("b", AG(1), { needs: ["a"] })])), []);
   // the agents a plan names, as the workspace has them now
   assert.deepEqual(found(team([step("a", AG(1)), step("b", null, { kind: "agent" }), step("c", AG(2)), step("d", AG(3)), step("e", AG(4)),
@@ -469,7 +472,8 @@ test("the form says what is wrong with a plan before anything is sent, by the st
   // the plan as a plan
   assert.deepEqual(found(team([step("a", AG(1), { needs: ["z"] })])), [["team_unknown_step", "a"]]);
   assert.deepEqual(found(team([step("a", AG(1)), step("r", null)])), [["team_reading_needs_nothing", "r"]]);
-  assert.deepEqual(found(team([step("r", null, { needs: ["r"] })])), [["team_no_agent_step", undefined], ["team_unknown_step", "r"]]);
+  assert.deepEqual(found(team([step("r", null, { needs: ["r"] })])), [["team_no_work", undefined], ["team_unknown_step", "r"],
+    ["team_missing_input", "r"]]);
   assert.deepEqual(found(team([step("a", AG(1), { needs: ["b"] }), step("b", AG(1), { needs: ["a"] })])), [["team_cycle", undefined]]);
   const chain = (n) => Array.from({ length: n }, (_, i) => step(`s${i}`, AG(1), { needs: i ? [`s${i - 1}`] : [] }));
   assert.deepEqual(found(team(chain(TEAM_LIMITS.depth))), []);
@@ -506,10 +510,264 @@ test("a plan, a condition, a step of a run and why it did not finish are said in
   for (const code of ["team_not_ready", "team_in_team", "test_team", "approval_no_changes"]) assert.ok(refusalWords(code, tr), code);
   assert.ok(consequenceWords("continues", 0, tr).includes("Nothing is delivered"));
   assert.equal(runEventWords({ at: 1, kind: "started", how: "team", by: "Sara" }, tr), "Started as a step of a team's plan.");
-  assert.equal(tr(PLAN_STEP_WORDS), "Its agents carry out the plan");
+  assert.equal(tr(PLAN_STEP_WORDS), "Its plan is carried out, step by step");
   // the name a step goes by: its own, its agent's, or its place
   const known = new Map([[AG(1), "Bank agent"]]);
   assert.deepEqual([stepName(step("a", AG(1), { title: "Reconcile" }), 0, known, tr), stepName(step("a", AG(1)), 0, known, tr),
     stepName(step("a", AG(2)), 2, known, tr), stepName(step("r", null), 3, known, tr)], ["Reconcile", "Bank agent", "Step 3", "Reading 4"]);
   assert.deepEqual(TEAM_LIMITS, { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8, at_once: 3 });
+});
+
+// ---- a flow: steps the Desk does by its own code, a person's approval, a communication, a notification ------------
+const reads = (id, source, over = {}) => step(id, null, { kind: "data", source, ...over });
+const uses = (id, name, over = {}) => step(id, null, { kind: "ability", ability: name, ...over });
+const agrees = (id, over = {}) => step(id, null, { kind: "approval", ...over });
+const tellsThem = (id, over = {}) => step(id, null, { kind: "notify", to: "me", text: "The books were read.", ...over });
+const sendsThem = (id, needs, over = {}) => step(id, null, { kind: "message", to: "admins", text: "", needs, ...over });
+const figure = (about, name, op, value) => ({ step: about, figure: name, op, value });
+const RECEIVABLES = { id: "receivables", title: "What customers owe, by age", figures: [{ id: "total", unit: "money" },
+  { id: "over_30", unit: "money" }, { id: "over_90", unit: "money" }, { id: "paid_ahead", unit: "money" }] };
+const KPI_SOURCE = { id: "kpis", title: "The KPI scorecard", figures: [{ id: "dso", unit: "days", name: "Days sales outstanding" },
+  { id: "gross_margin", unit: "percent", name: "Gross margin" }, { id: "current_ratio", unit: "ratio", name: "Current ratio" }] };
+// the catalogue as the engine gives it: what may be a step by itself, and the data sources that stand on an ability
+const CATALOGUE = [
+  ability("ageing_report", { direct: false, sources: [RECEIVABLES] }),
+  ability("financial_kpis", { kind: "calculate", direct: true, sources: [KPI_SOURCE] }),
+  ability("month_end_close", { direct: true }), ability("prepare_month_end_close", { kind: "create", direct: true }),
+  ability("cash_runway", { kind: "calculate", direct: true, state: "ability_off" }),
+  ability("gmail_send", { kind: "write", needs_approval: true, sends_out: true, direct: false }),
+];
+
+test("a step of each kind is read, checked and sent with what its kind holds and nothing else", () => {
+  assert.deepEqual([...STEP_KINDS], ["agent", "data", "ability", "review", "approval", "message", "notify"]);
+  assert.deepEqual([[...RESULT_KINDS], [...CHECKPOINT_KINDS], [...TELLING_KINDS]], [["agent", "data", "ability"], ["review", "approval"],
+    ["message", "notify"]]);
+  assert.deepEqual([[...COMPARISONS], MESSAGE_CHARS], [["gt", "gte", "lt", "lte"], 500]);
+  const read = readPlan({ steps: [
+    { id: "d", kind: "data", source: "receivables", agent_id: AG(1), ability: "gmail_send", to: "everyone", text: "x" },
+    { id: "c", kind: "ability", ability: "month_end_close", source: "kpis" },
+    { id: "ok", kind: "approval", needs: ["d"], text: "Go on." },
+    { id: "m", kind: "message", to: "admins", text: "For your reading.", needs: ["d"], when: figure("d", "over_30", "gt", 5000) },
+    { id: "n", kind: "notify", to: "the whole company", text: 7, when: { step: "d", figure: "over_30", op: "about", value: 1 } },
+    { id: "x", kind: "send_email", to: "me" }] });
+  // each keeps what its kind holds: no agent beside a data source, no address a person could have typed
+  assert.deepEqual(read.steps.map((s) => Object.keys(s).filter((k) => ["agent_id", "source", "ability", "to", "text"].includes(k) && s[k] !== null).sort()),
+    [["source"], ["ability"], [], ["text", "to"], ["text"], []]);
+  assert.deepEqual([read.steps[3].when, read.steps[4].when, read.steps[4].to, read.steps[5].kind],
+    [figure("d", "over_30", "gt", 5000), null, null, "agent"]);
+  // a number still to be typed is kept as a condition that is not finished, not dropped
+  const typing = readWhen({ step: "d", figure: "over_30", op: "gt", value: null });
+  assert.ok(typing && Number.isNaN(typing.value));
+  assert.deepEqual([readWhen({ step: "d", is: "done" }), readWhen({ step: "d" }), readWhen({ figure: "x", op: "gt", value: 1 }), readWhen(null)],
+    [{ step: "d", is: "done" }, null, null, null]);
+  // whether the engine would take a step as a step at all
+  assert.deepEqual([reads("d", "receivables"), reads("d", null), uses("c", "month_end_close"), uses("c", null), tellsThem("n"),
+    tellsThem("n", { text: "  " }), tellsThem("n", { to: null }), sendsThem("m", ["d"]), sendsThem("m", ["d"], { to: null }), agrees("ok"),
+    step("a", AG(1)), step("a", null, { kind: "agent" }), tellsThem("n", { when: figure("d", "over_30", "gt", NaN) })].map(stepFinished),
+  [true, false, true, false, true, false, false, true, false, true, true, false, false]);
+  // what is sent: each kind with its own fields, the words trimmed, an empty covering text left out
+  const sent = toSave(team([reads("d", "receivables", { agent_id: AG(1) }), agrees("ok", { needs: ["d"], on_error: "continue", retries: 2 }),
+    uses("c", "prepare_month_end_close", { needs: ["ok"] }), sendsThem("m", ["d"], { text: "   " }),
+    tellsThem("n", { text: "  Done.  ", needs: ["m"], on_error: "continue", retries: 1 })])).team.steps;
+  assert.deepEqual(sent.map((s) => Object.keys(s).filter((k) => !["id", "kind", "title", "needs", "when", "on_error", "retries"].includes(k)).sort()),
+    [["agent_id", "source"], ["agent_id"], ["ability", "agent_id"], ["agent_id", "to"], ["agent_id", "text", "to"]]);
+  assert.deepEqual([sent.map((s) => s.agent_id), sent[4].text, [sent[1].on_error, sent[1].retries], [sent[4].on_error, sent[4].retries]],
+    [[null, null, null, null, null], "Done.", ["stop", 0], ["continue", 1]]);
+  assert.ok(sameConfig(readConfig(JSON.parse(JSON.stringify(toSave(team([reads("d", "receivables"), tellsThem("n", { needs: ["d"],
+    when: figure("d", "over_30", "gte", 5000.5) })]))))), team([reads("d", "receivables"), tellsThem("n", { needs: ["d"], when: figure("d", "over_30", "gte", 5000.5) })])));
+  // a working copy is read with the same care: half a plan opens as half a plan
+  const half = readConfig({ name: "Month", team: { steps: [{ id: "a", kind: "agent", agent_id: null }, { kind: "data" }, 7] }, half: "written" });
+  assert.deepEqual([half.name, half.team.steps.map((s) => [s.id, s.kind, s.agent_id])], ["Month", [["a", "agent", null]]]);
+  assert.deepEqual(readConfig([]).name, "");
+});
+
+test("a flow is refused in the form for what the engine refuses it for", () => {
+  const agents = [listed_(AG(1))];
+  const found = (steps, catalogue = CATALOGUE) => teamProblems(team(steps), agents, "u_me", catalogue).map((p) => [p.code, p.name]);
+  const d = reads("d", "receivables");
+  assert.deepEqual(found([d]), []);                                                    // reading the books is work
+  assert.deepEqual(found([agrees("ok"), tellsThem("n", { needs: ["ok"] })]), [["team_no_work", undefined]]);
+  // a missing input: a reading or a communication of steps none of which produces anything
+  assert.deepEqual(found([d, sendsThem("m", [])]), [["team_missing_input", "m"]]);
+  assert.deepEqual(found([d, agrees("ok", { needs: ["d"] }), sendsThem("m", ["ok"])]), [["team_missing_input", "m"]]);
+  assert.deepEqual(found([d, step("r", null, { needs: ["d"] }), sendsThem("m", ["d"])]), []);
+  // data that does not fit, data this Desk does not have, and a step that is not finished
+  assert.deepEqual(found([step("a", AG(1)), tellsThem("n", { needs: ["a"], when: figure("a", "over_30", "gt", 1) })]), [["team_incompatible", "n"]]);
+  assert.deepEqual(found([d, tellsThem("n", { needs: ["d"], when: figure("d", "months_left", "lt", 3) })]), [["team_incompatible", "n"]]);
+  assert.deepEqual(found([d, tellsThem("n", { needs: ["d"], when: figure("d", "over_30", "gt", 1) })]), []);
+  assert.deepEqual(found([reads("k", "kpis"), tellsThem("n", { needs: ["k"], when: figure("k", "dso", "gt", 60) })]), []);
+  assert.deepEqual(found([reads("x", "the_ledger_of_another_company")]), [["team_unknown_source", "x"]]);
+  assert.deepEqual(found([reads("x", null), uses("y", null), tellsThem("n", { text: "" }), tellsThem("o", { needs: ["x"], when: figure("x", "total", "gt", NaN) })]),
+    [["team_step_unfinished", "x"], ["team_step_unfinished", "y"], ["team_step_unfinished", "n"], ["team_step_unfinished", "o"]]);
+  // an unauthorised action: an ability that cannot be a step by itself, one nobody knows, one that cannot be used now
+  assert.deepEqual(found([uses("x", "gmail_send")]), [["team_ability_not_direct", "x"]]);
+  assert.deepEqual(found([uses("x", "ageing_report")]), [["team_ability_not_direct", "x"]]);   // it has to be told what to work on
+  assert.deepEqual(found([uses("x", "wire_transfer")]), [["unknown_ability", "x"]]);
+  assert.deepEqual(found([uses("x", "cash_runway")]), [["ability_off", "x"]]);
+  assert.deepEqual(found([reads("d", "receivables")], CATALOGUE.map((a) => (a.id === "ageing_report" ? { ...a, state: "not_available" } : a))),
+    [["not_available", "d"]]);
+  assert.deepEqual(found([uses("x", "gmail_send"), reads("y", "nowhere")], []), []);    // the catalogue has not come: nothing is said of it
+  // a missing approval: a step that makes something by itself has a person's reading or approval before it
+  const makes = (over = {}) => uses("close", "prepare_month_end_close", over);
+  assert.deepEqual(found([makes()]), [["team_missing_approval", "close"]]);
+  assert.deepEqual(found([reads("k", "kpis"), makes({ needs: ["k"] })]), [["team_missing_approval", "close"]]);
+  assert.deepEqual(found([agrees("ok"), makes()]), [["team_missing_approval", "close"]]);          // beside it is not before it
+  assert.deepEqual(found([agrees("ok"), makes({ needs: ["ok"] })]), []);
+  assert.deepEqual(found([reads("k", "kpis"), step("r", null, { needs: ["k"] }), tellsThem("n", { needs: ["r"] }), makes({ needs: ["n"] })]), []);
+  assert.deepEqual(found([uses("c", "month_end_close")]), []);                                    // what only reads needs none
+  // an approval asked only on a condition is not before it in every run, unless the step runs only if that approval finished
+  const big = figure("k", "dso", "gt", 60);
+  const late = agrees("ok", { needs: ["k"], when: big });
+  assert.deepEqual(found([reads("k", "kpis"), late, makes({ needs: ["ok"] })]), [["team_missing_approval", "close"]]);
+  assert.deepEqual(found([reads("k", "kpis"), late, makes({ needs: ["ok"], when: big })]), [["team_missing_approval", "close"]]);
+  assert.deepEqual(found([reads("k", "kpis"), late, makes({ needs: ["ok"], when: { step: "ok", is: "done" } })]), []);
+  assert.deepEqual(found([reads("k", "kpis"), late, makes({ needs: ["ok"], when: { step: "ok", is: "failed" } })]), [["team_missing_approval", "close"]]);
+  assert.deepEqual(found([reads("k", "kpis"), agrees("first", { needs: ["k"] }), agrees("ok", { needs: ["first"], when: big }),
+    makes({ needs: ["ok"] })]), []);                                                               // another one every run comes to
+  // error handling where it matters
+  const shaky = reads("d", "receivables", { on_error: "continue" });
+  assert.deepEqual(found([shaky, tellsThem("n", { needs: ["d"] })]), [["team_missing_error_handling", "n"]]);
+  assert.deepEqual(found([shaky, agrees("ok", { needs: ["d"] }), makes({ needs: ["ok", "d"] })]), [["team_missing_error_handling", "close"]]);
+  for (const when of [{ step: "d", is: "done" }, { step: "d", is: "failed" }, figure("d", "over_30", "gt", 1)]) {
+    assert.deepEqual(found([shaky, tellsThem("n", { needs: ["d"], when })]), []);
+  }
+  assert.deepEqual(found([shaky, step("a", AG(1), { needs: ["d"] })]), []);            // a step others only read may go on without one
+  // a step no run could come to
+  const low = figure("d", "over_30", "lt", 1000);
+  const high = figure("d", "over_30", "gt", 5000);
+  assert.deepEqual(found([d, tellsThem("n", { needs: ["d"], when: low }), tellsThem("o", { needs: ["n"], when: high })]), [["team_unreachable", "o"]]);
+  assert.deepEqual(found([d, tellsThem("n", { needs: ["d"], when: figure("d", "over_30", "gte", 1000) }),
+    tellsThem("o", { needs: ["n"], when: figure("d", "over_30", "lte", 1000) })]), []);                 // both hold at 1,000
+  assert.deepEqual(found([shaky, tellsThem("n", { needs: ["d"], when: { step: "d", is: "failed" } }), tellsThem("o", { needs: ["n"], when: low })]),
+    [["team_unreachable", "o"]]);                                                                     // a step that failed read no figure
+});
+
+test("two conditions that cannot both hold are told apart from two that can", () => {
+  const f = (op, value, name = "over_30", about = "d") => figure(about, name, op, value);
+  const is = (outcome, about = "d") => ({ step: about, is: outcome });
+  const against = [
+    [f("gt", 5000), f("lt", 1000)], [f("gt", 1000), f("lte", 1000)], [f("gte", 1000), f("lt", 1000)], [f("gt", 1000), f("lt", 1000)],
+    [f("gte", 1000.01), f("lte", 1000)],
+    [is("done"), is("failed")], [is("exceptions"), is("no_exceptions")], [is("failed"), is("exceptions")], [is("failed"), is("no_exceptions")],
+    [is("failed"), is("figures_not_traced")], [is("failed"), f("gt", 1)],
+  ];
+  const together = [
+    [f("gte", 1000), f("lte", 1000)], [f("gt", 1000), f("gt", 5000)], [f("lt", 1000), f("lte", 5)], [f("gt", 1000), f("lt", 1000.01)],
+    [f("gte", 1000.004), f("lte", 1000)],                           // to the cent, as the engine compares: the same number twice
+    [f("gt", 5000), f("lt", 1000, "over_90")], [f("gt", 5000), f("lt", 1000, "over_30", "other")], [is("done"), is("exceptions")],
+    [is("done"), is("done")], [is("failed"), is("failed")], [is("done"), f("gt", 1)], [is("exceptions"), is("figures_not_traced")],
+    [is("done"), is("failed", "other")],
+  ];
+  // asked either way round, the answer is the same
+  assert.deepEqual(against.map(([a, b]) => [conditionsAgainst(a, b), conditionsAgainst(b, a)]), against.map(() => [true, true]));
+  assert.deepEqual(together.map(([a, b]) => [conditionsAgainst(a, b), conditionsAgainst(b, a)]), together.map(() => [false, false]));
+});
+
+test("the rows a plan runs in, what moving a step tidies away, and how often a run waits for a person", () => {
+  const plan = [reads("d", "receivables"), reads("k", "kpis"), step("a", AG(1), { needs: ["d"] }), agrees("ok", { needs: ["a", "k"] }),
+    tellsThem("n", { needs: ["ok"] }), tellsThem("o")];
+  assert.deepEqual(planRows(plan).map((row) => row.map((s) => s.id)), [["d", "k", "o"], ["a"], ["ok"], ["n"]]);
+  assert.deepEqual(planRows([]), []);
+  // a plan that goes round, waits for a step below it or names one that is not there has no rows: there is nothing to draw
+  assert.deepEqual(planRows([step("a", AG(1), { needs: ["b"] }), step("b", AG(1), { needs: ["a"] })]), []);
+  assert.deepEqual(planRows([step("a", AG(1), { needs: ["gone"] })]), []);
+  assert.equal(planWaits(plan), 1);
+  assert.equal(planWaits([...plan, sendsThem("m", ["a"]), step("r", null, { needs: ["a"] })]), 3);
+  // moved above the step it waited for: the wait goes, and so does a condition that is no longer about an earlier step
+  const moved = tidySteps([tellsThem("n", { needs: ["d"], when: figure("d", "over_30", "gt", 1) }), reads("d", "receivables"),
+    tellsThem("o", { needs: ["d", "n", "o", "gone"], when: { step: "n", is: "done" } }),
+    tellsThem("p", { needs: ["o"], when: figure("d", "over_30", "lt", 9) }), tellsThem("q", { needs: ["d"], when: { step: "o", is: "done" } })]);
+  assert.deepEqual(moved.map((s) => [s.id, s.needs, s.when && s.when.step]),
+    [["n", [], null], ["d", [], null], ["o", ["d", "n"], "n"], ["p", ["o"], "d"], ["q", ["d"], null]]);
+  assert.deepEqual(planRows(moved).map((row) => row.map((s) => s.id)), [["n", "d"], ["o", "q"], ["p"]]);
+  assert.deepEqual(tidySteps(plan), plan);                                             // a plan in order is left as it is
+});
+
+test("undo and redo: what was typed in one go is one change, and adding, moving or removing a step always is one", () => {
+  const p = (...ids) => ({ steps: ids.map((id) => tellsThem(id)), limits: usualLimits() });
+  const titled = (plan, title) => ({ ...plan, steps: plan.steps.map((s, i) => (i === 0 ? { ...s, title } : s)) });
+  const a = p("a");
+  let h = emptyHistory();
+  assert.deepEqual([historyUndo(h, a), historyRedo(h, a)], [null, null]);
+  // typing a heading, a letter at a time: one change to take back
+  let now = 1000;
+  let current = a;
+  for (const title of ["R", "Re", "Rea", "Read"]) {
+    const next = titled(a, title);
+    h = historyChange(h, current, next, now);
+    current = next;
+    now += 150;
+  }
+  assert.deepEqual([h.past.length, h.past[0].steps[0].title, current.steps[0].title], [1, "", "Read"]);
+  // after a pause it is another change; and a step added at once is one too, however soon
+  h = historyChange(h, current, titled(a, "Read it"), now + HISTORY_TYPING_MS);
+  current = titled(a, "Read it");
+  const added = { ...current, steps: [...current.steps, tellsThem("b")] };
+  h = historyChange(h, current, added, now + HISTORY_TYPING_MS + 1);
+  assert.equal(h.past.length, 3);
+  // back, back, forth: the plans come in the order they were
+  let back = historyUndo(h, added);
+  assert.deepEqual(back[1].steps.map((s) => [s.id, s.title]), [["a", "Read it"]]);
+  back = historyUndo(back[0], back[1]);
+  assert.equal(back[1].steps[0].title, "Read");
+  const forth = historyRedo(back[0], back[1]);
+  assert.deepEqual([forth[1].steps[0].title, forth[0].future.length, forth[0].past.length], ["Read it", 1, 2]);
+  // a change made after going back is a change of its own, and what was undone is gone
+  const other = historyChange(back[0], back[1], titled(a, "Other"), now + 5 * HISTORY_TYPING_MS + 1);
+  assert.deepEqual([other.future.length, other.past.length, historyRedo(other, titled(a, "Other"))], [0, 2, null]);
+  const again = historyChange(other, titled(a, "Other"), titled(a, "Other!"), now + 5 * HISTORY_TYPING_MS + 2);
+  assert.equal(again.past.length, 2);                                                  // typed on at once: still that one change
+  // a kind that changes is not typing, and neither is a step in another place
+  const swapped = historyChange(again, titled(a, "Other!"), { ...a, steps: [reads("a", "receivables")] }, now + 5 * HISTORY_TYPING_MS + 3);
+  assert.equal(swapped.past.length, 3);
+  // what can be taken back has an end
+  let long = emptyHistory();
+  let at = p("a");
+  for (let i = 0; i < HISTORY_KEPT + 20; i += 1) {
+    const next = p("a", ...Array.from({ length: (i % 3) + 1 }, (_, k) => `s${k}`));
+    long = historyChange(long, at, next, i * 10 * HISTORY_TYPING_MS);
+    at = next;
+  }
+  assert.equal(long.past.length, HISTORY_KEPT);
+});
+
+test("a flow's steps, figures and conditions are said in the reader's words", () => {
+  const catalog = planCatalog([{ id: AG(1), name: "Bank agent" }], CATALOGUE);
+  assert.deepEqual([[...catalog.sources.keys()], catalog.abilities.get("month_end_close").direct, catalog.agents.get(AG(1))],
+    [["receivables", "kpis"], true, "Bank agent"]);
+  // what a step goes by: its own heading, or what it reads or uses, or what it is and its place
+  assert.deepEqual([reads("d", "receivables"), reads("d", "nowhere"), uses("c", "month_end_close"), uses("c", "gone"), agrees("ok"),
+    sendsThem("m", []), tellsThem("n"), tellsThem("n", { title: "Tell finance" }), step("a", AG(1))].map((s, i) => stepName(s, i, catalog, tr)),
+  ["What customers owe, by age", "Financial data 2", "Title of month_end_close", "Ability 4", "Approval 5", "Communication 6", "Notification 7",
+    "Tell finance", "Bank agent"]);
+  assert.equal(new Set(STEP_KINDS.map((k) => kindWords(k, tr))).size, STEP_KINDS.length);
+  // a figure: the page's own words, the KPIs page's name for a KPI, or its id where there are none
+  assert.deepEqual([figureWords(RECEIVABLES, "over_30", tr), figureWords(KPI_SOURCE, "dso", tr), figureWords(RECEIVABLES, "new_figure", tr),
+    figureWords(undefined, "over_30", tr)], ["What customers have owed for more than 30 days", "Days sales outstanding", "new_figure", "over_30"]);
+  for (const [source, figures] of Object.entries(FIGURE_WORDS)) {
+    assert.equal(new Set(Object.values(figures)).size, Object.keys(figures).length, source);
+  }
+  assert.deepEqual([...UNITS], ["money", "count", "months", "days", "percent", "ratio", "number"]);
+  assert.deepEqual(UNITS.map((u) => unitWords(u, "SAR", tr)), ["SAR", "", "months", "days", "%", "", ""]);
+  const plan = [reads("d", "receivables"), step("a", AG(1))];
+  assert.deepEqual([sourceOf(plan, "d", catalog)?.id, sourceOf(plan, "a", catalog), sourceOf(plan, "gone", catalog)], ["receivables", undefined, undefined]);
+  // a comparison as a choice and a condition as a sentence the page fills in
+  assert.equal(new Set(COMPARISONS.map((op) => comparisonWords(op, tr))).size, COMPARISONS.length);
+  const sentences = COMPARISONS.map((op) => whenWords(figure("d", "over_30", op, 5000), tr));
+  assert.equal(new Set(sentences).size, COMPARISONS.length);
+  assert.ok(sentences.every((s) => s.startsWith("Only if “{figure}”") && s.includes("{value}") && !s.includes("{name}")));
+  // what a person was asked for in the middle of a plan, in a run's account and in the feed
+  assert.deepEqual([...ASKED_FOR], ["review", "reading", "go_ahead", "sending", "action"]);
+  const asked = ASKED_FOR.map((what) => runEventWords({ at: 1, kind: "asked", what, title: "Send an email" }, tr));
+  assert.equal(new Set(asked).size, ASKED_FOR.length);
+  const fed = ASKED_FOR.map((what) => feedWords({ at: 1, kind: "approval", event: "asked", what, agent: { id: "a", name: "Month end", deleted: false },
+    title: "Send an email" }, tr));
+  assert.equal(new Set(fed).size, ASKED_FOR.length);
+  assert.ok(consequenceWords("sends", 2, tr).includes("2") && consequenceWords("continues", 0, tr).includes("this decision"));
+  for (const code of ["team_no_work", "team_missing_input", "team_unknown_source", "team_incompatible", "team_missing_approval",
+    "team_missing_error_handling", "team_ability_not_direct", "team_step_unfinished", "team_unreachable"]) {
+    const words = problemWords({ field: "team", code, message: "the engine's own words", name: "s1" }, "Read the books", tr);
+    assert.ok(words && words !== "the engine's own words", code);
+  }
+  assert.ok(refusalWords("team_ability_not_direct", tr));
 });

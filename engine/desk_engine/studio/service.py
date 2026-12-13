@@ -46,11 +46,11 @@ from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
 from . import activity, figures, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
-from .compile import DELIVER, WORK, compile_agent
-from .config import NAME_CHARS, AgentConfig, Timetable
+from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
+from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, Timetable
 from .schedule import SCHEDULED, SKIPPED, UNDER_WAY
 from .scope import REAL, TEST, AgentScope
-from . import teams
+from . import teams, working
 from .teams import Teams
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ class Studio:
         skills = frozenset(s["name"] for s in enabled_index(engine, workspace["id"]))
         # an agent needs what a workflow needs of its creator: an active member with the editor role or higher
         return Live(owner_acts=member is not None and role != "viewer", abilities=abilities, skills=skills,
-                    team=lambda plan: self.teams.problems(workspace["id"], owner_id, plan))
+                    team=lambda plan: self.teams.problems(workspace["id"], owner_id, plan, abilities))
 
     # -- reading ----------------------------------------------------------------------------------------
     def _row(self, ws_id: str, agent_id: str) -> dict[str, Any]:
@@ -192,7 +192,8 @@ class Studio:
         rows = self.engine.db.all(
             "SELECT r.agent_id, r.id, r.status, r.started_at, r.finished_at FROM agents a JOIN workflow_runs r ON r.id = "
             "(SELECT x.id FROM workflow_runs x WHERE x.agent_id = a.id AND x.workspace_id = a.workspace_id AND "
-            "x.mode = ? ORDER BY x.started_at DESC LIMIT 1) WHERE a.workspace_id = ? AND (? IS NULL OR a.id = ?)",
+            f"x.mode = ? AND {teams.not_an_own_step('x')} ORDER BY x.started_at DESC LIMIT 1) "       # noqa: S608
+            "WHERE a.workspace_id = ? AND (? IS NULL OR a.id = ?)",
             (REAL, ws_id, agent_id, agent_id))
         return {r["agent_id"]: {"id": r["id"], "status": r["status"], "started_at": r["started_at"],
                                 "finished_at": r["finished_at"]} for r in rows}
@@ -616,6 +617,7 @@ class Studio:
                              (agent_id, ws_id)).fetchone()[0]
             if not c.execute("DELETE FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id)).rowcount:
                 raise NotFound("Agent not found.")
+            working.forget_all_of(c, ws_id, agent_id)       # what anybody had typed and not saved goes with it
             if runs:
                 c.execute("UPDATE workflows SET enabled = 0, next_run_at = NULL, description = '', definition = ?, "
                           "updated_at = ? WHERE workspace_id = ? AND agent_id = ?",
@@ -653,10 +655,15 @@ class Studio:
         step_of = trigger if (trigger or {}).get("type") == "team" else None
         if config.team is not None:
             if step_of is not None:
-                raise Conflict("A team is not a step of a team.", code="team_in_team")
+                return self._own_step(workspace, row, step_of, mode)
             # a team runs only while every step of its plan could run: the same question as at switching on,
             # asked of the workspace as it is now
-            wrong = self.teams.problems(ws_id, row["owner_id"], config.team)
+            wrong = self.teams.problems(ws_id, row["owner_id"], config.team, self.live(workspace, row["owner_id"]).abilities)
+            if wrong and all(p["code"] == "not_available" for p in wrong):
+                # what a step reads is gone: said as for an agent, so that a time of the timetable is passed over
+                # with the same reason and its owner is told once
+                raise Conflict("This team cannot run now. What these steps read or connect to is missing: "
+                               + ", ".join(p["name"] for p in wrong[:10]) + ".", code="agent_missing_data", details=wrong)
             if wrong:
                 raise Conflict("This team cannot run now. " + " ".join(p["message"] for p in wrong[:3]),
                                code="team_not_ready", details=wrong)
@@ -686,9 +693,57 @@ class Studio:
                              "team_run_id": step_of.get("team_run_id"), "team_step": step_of.get("step")}
         return header | {"definition": definition}
 
+    def _own_step(self, workspace: dict[str, Any], row: dict[str, Any], step_of: dict[str, Any], mode: str) -> dict[str, Any]:
+        """What a step of a team's plan that the Desk does by itself starts with: a run of the team with one step.
+
+        The step is read from the plan the team's run started with, by its id, and from nothing the caller hands
+        over: one call of the ability it names, with the arguments its data source has and no others; or one
+        telling of people, of a sentence the plan holds or of the communication a person approved. A run that is
+        not this team's own, or a step that is not of these kinds, is refused: a team is not a step of a team.
+
+        This is the last door before such a step does anything, so what must be true is asked here again, of the
+        team's run as it stands: a communication is sent only if it was approved in this run, as it was approved;
+        and a step that makes or changes something starts only if a person read or approved before it in this run
+        (``teams.may_start``). Whoever asks for the step to start decides neither."""
+        ws_id = workspace["id"]
+        parent = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ? AND workspace_id = ?",
+                                    (step_of.get("team_run_id"), ws_id))
+        if parent is None or parent["agent_id"] != row["id"] or parent["finished_at"] is not None:
+            raise Conflict("A team is not a step of a team.", code="team_in_team")
+        config = self._config(ws_id, row["id"], parent["agent_version"])
+        step = next((s for s in (config.team.steps if config.team is not None else []) if s.id == step_of.get("step")), None)
+        call = self.teams.called(step) if step is not None else None
+        work = None
+        # where a person must have agreed first, that is asked here of the team's run as it stands
+        refused = self.teams.may_start(parent, step) if step is not None else None
+        if refused:
+            raise Conflict(refused, code="team_not_approved")
+        if step is not None and call is not None:
+            if call[0] not in self.teams.direct():
+                raise Conflict(f"“{call[0]}” cannot be a step by itself.", code="team_ability_not_direct")
+            steps = [{"id": WORK, "type": "tool", "name": self.teams.title(step)[:120], "tool": call[0],
+                      "arguments": call[1], "retries": step.retries}]
+        elif step is not None and step.kind in TELLING_KINDS:
+            # A communication is what a person approved, as it was read, with what the check of its figures
+            # found; a notification is the sentence its plan holds. Either is written into the run as the result
+            # its one step delivers, to members of the workspace only.
+            sends = step.kind == "message"
+            content, found = self.teams.approved_content(parent, step) if sends else (step.text, None)
+            work = {"output": content, "checked": True,
+                    "figures": found if sends else {"in_result": 0, "not_traced": [], "not_traced_count": 0}}
+            steps = [{"id": DELIVER, "type": "notify", "name": self.teams.title(step)[:120], "recipients": step.to,
+                      "channels": list(config.output.channels) if sends else ["in_app"], "message": DELIVER_MESSAGE,
+                      "retries": step.retries}]
+        else:
+            raise Conflict("A team is not a step of a team.", code="team_in_team")
+        return {"agent_id": row["id"], "agent_version": parent["agent_version"], "mode": mode,
+                "today": self._today(workspace).isoformat(), "definition": {"trigger": {"type": "manual"}, "steps": steps},
+                "team_run_id": step_of.get("team_run_id"), "team_step": step.id, "work": work}
+
     def scope_for(self, run: dict[str, Any]) -> AgentScope:
         """What this run may call: the abilities of the version it started with, as long as each is still an
-        ability of this Desk and the workspace's admin has not switched it off. A version that cannot be read
+        ability of this Desk and the workspace's admin has not switched it off. A team has no list of its own:
+        what a run of it may call by itself is what the steps of its plan name. A version that cannot be read
         allows nothing."""
         ws_id = run["workspace_id"]
         try:
@@ -696,8 +751,9 @@ class Studio:
         except Invalid:
             return AgentScope.nothing()
         known, off = ability_tools(self.engine), switched_off(self.engine, ws_id)
+        named = self.teams.allowed(config.team) if config.team is not None else config.abilities
         return AgentScope(run["agent_id"], run["agent_version"],
-                          frozenset(n for n in config.abilities if n in known and n not in off),
+                          frozenset(n for n in named if n in known and n not in off),
                           TEST if run.get("mode") == TEST else REAL, run.get("team_run_id") or None)
 
     def narrowed(self, ws_id: str, scope: AgentScope) -> AgentScope:
@@ -1045,7 +1101,7 @@ class Studio:
         rows = self.engine.db.all(
             "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at, slot, attempt, "
             "retry_of, start_after, reason, team_run_id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
-            "started_at < ? ORDER BY started_at DESC LIMIT ?",
+            f"started_at < ? AND {teams.not_an_own_step()} ORDER BY started_at DESC LIMIT ?",       # noqa: S608
             (agent_id, ws_id, REAL, before if before is not None else now() + 1, limit + 1))
         overseen = self._oversees(agent, user_id, role)
         for r in rows:

@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, and T1, the first step of phase 2. S0 read the repository, recorded the tests of the starting commit and wrote three
+Steps S0 to S9 are done, which is phase 1, and T1 and T2, the first two steps of phase 2. S0 read the repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
 engine: an agent that is switched on runs on its timetable or when its owner starts it, and a run may call only the
@@ -28,8 +28,12 @@ before it reaches anybody but its owner and its readers are told which figures; 
 its abilities work on is gone; and who is given what of a run was narrowed. T1 added teams: a record like an agent
 whose configuration is a plan, carried out as one run whose steps are ordinary runs of its owner's own agents, each
 with its own agent's abilities and approvals, under limits the plan sets and with one report put together by code.
-The rest of phase 2 (the flow editor, turning saved things into an agent, a policy into rules, memory, performance)
-is not started.
+T2 added the flow: a plan can hold steps that no agent does (the Desk reads a financial data source or calls one
+ability by its own code, a person approves, a communication waits for approval and is then delivered, members are
+told a sentence), a condition can ask about a figure a source read, a plan that is unfit is refused before it is
+switched on with the reason on the step, and the builder shows the plan as a list or as a flow, with undo and redo,
+a working copy kept for its author, the plans of earlier versions and what a run will do, in words. The rest of
+phase 2 (turning saved things into an agent, a policy into rules, memory, performance) is not started.
 
 ## The steps
 
@@ -55,7 +59,7 @@ Each step is one pull request. It carries its tests, its documents and this file
 | Step | Delivers | Status | Files | Tests | Threats it closes | Result, risks and limits |
 |---|---|---|---|---|---|---|
 | T1 | Teams: a plan of steps, each done by one of its owner's own agents or read by a person, carried out as one run whose steps are runs of those agents; what a step waits for, conditions on what the engine recorded of a step, what happens when a step does not finish, tries; limits on calls, tokens and minutes; one report put together by code | Implemented | `engine/desk_engine/studio/teams.py` (new), `config.py`, `compile.py`, `scope.py`, `schedule.py`, `service.py`, `review.py`, `activity.py`, `figures.py`; `workflows/engine.py`, `agent/harness.py`, `db.py` (migration 31); `ui/src/pages/studio/Plan.tsx` (new), `Builder.tsx`, `Agent.tsx`, `List.tsx`, `Approvals.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`; `e2e/agent_studio.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_teams.py` (39): the plan as a plan (6); no unauthorised path (11); no endless plan (14); carrying out (8). One more in `test_agent_studio_interface.py`: every code a plan and a run of it say has words in four languages. In a browser: the journey `a_team` | 13, 14, 15, 33, 34 and 35; added to 4, 6, 18, 19, 21, 32, 38, 39 and 40; two threats the list did not name | Two more of the plan's 28 lines are carried: 21 now (`15-security-test-report.md`). **Decided:** a team is made of its owner's own agents, an admin's too. **Limits:** a plan is written as a list, and a condition is about how a step went, not about a figure of the books (T2); changes cannot be asked of a team's report; a team has no test of its own; limits are for a team's run, an agent that runs alone has none of its own; the budget is in tokens, not in money; every model is scripted; migration 31 |
-| T2 | The editor: a vertical flow with the list editor, no library; validation before switching on; undo, autosave, versions | Not started | | An invalid flow is refused with the reason; the keyboard and a phone can do everything | 24 | Loaded only when opened |
+| T2 | The flow: steps of a plan that no agent does (a financial data source, one ability, an approval, a communication, a notification); conditions on a figure a source read; the checks that refuse an unfit plan before it is switched on; and the builder's flow view beside the list, drawn with no library, with undo and redo, a working copy kept for its author, the plans of earlier versions and what a run will do, in words | Implemented | `engine/desk_engine/studio/sources.py` and `working.py` (new), `config.py`, `teams.py`, `service.py`, `review.py`, `activity.py`, `schedule.py`; `routes/studio.py`, `workflows/engine.py`, `app.py`, `db.py` (migration 32); `ui/src/pages/studio/Flow.tsx` (new), `Plan.tsx`, `Builder.tsx`, `Agent.tsx`, `Approvals.tsx`, `parts.tsx`, `ui/src/lib/studio.ts`, `ui/src/styles.css`, `ui/build.mjs`; `e2e/agent_studio.py`, `e2e/bundle_cache.py`, `e2e/fake_llm.py` | `tests/test_agent_studio_flow.py` (26): the flow as a plan (7); by the Desk's own code (9); a person first (7); a working copy (3). One more in `test_agent_studio_interface.py` (what a flow may hold is the engine's) and one in `test_ui_cache.py`. `ui/test/studio.test.mjs`: 6 more, 34 in all. In a browser: the journey `a_flow` | 24; added to 1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 15, 18, 19, 20, 22, 31, 32, 33, 35 and 39; three threats the list did not name | No new line of the plan's 28 is carried: 21 still (`15-security-test-report.md`). An invalid flow is refused with the reason on its step: a missing input, a step that is not there, a cycle, an ability that may not be a step by itself, a missing approval, a figure a step does not read, too deep or too many agents, a step no run could come to, and missing error handling where a step tells people something or makes something. **Decided:** below. **Limits:** seven sources and their figures, for the latest month of the ledger, and no argument, query or comparison of two figures; a plan sends nothing to an address outside the workspace; a step the Desk does is tried again by the workflow engine's rule for a plain step, and is done again from its start after a restart, so a notification, a communication or an ability that makes a record can be made twice then; of the script only the flow view's own 6,123 bytes are loaded when it is opened, the rest at the start; blocks are moved with buttons and the keyboard, not dragged; every model is scripted; migration 32 |
 | T3 | Turn this into an agent, from things the Desk already saves and repeats | Not started | | Nothing is recorded but the saved thing itself | | No recording of the person |
 | T4 | A policy into rules, each approved by a person | Not started | | A document cannot grant an ability; a description cannot override a policy | 9, 29 | |
 | T5 | Agent memory: a view for one agent, a switch to run without it, how long it is kept | Not started | | A secret is not stored; a test run writes nothing | 16 | |
@@ -314,6 +318,74 @@ Numbers in this file come from these runs and from no other.
   `app.css` 54,756 (10,813); 99,896 bytes of script more than at S9. The three dictionaries grew by 54,802 bytes
   of source for the 142 sentences.
 
+- **T2, local run of 13 December 2026**, same machine (Python 3.13.18 with library versions older than the pins; CI
+  has not run on any commit of this branch), on commit `4db336f` with the step's changes on top. Engine suite as
+  CI runs it (`python -m unittest discover -s tests -t .`): 1,234 tests, none failed, in 241 s. The same under
+  pytest: 1,234 passed and 418 subtests in 236 s (1,206 at T1; 26 in the new file, 1 more in
+  `test_agent_studio_interface.py`, 1 more in `test_ui_cache.py`), counted by area in
+  `18-regression-test-report.md`. ruff S (`desk_engine`) and F (`engine`, `e2e`, `fixtures`) clean. Translations:
+  2,863 of 2,863 in each language, none missing and none unused (166 written, 14 that nothing used any more taken
+  out). `npm test` in `ui/`: 48 passed (6 new). All eleven browser and server checks CI runs passed, one after
+  another: `multi_tenant` 41 of 41, `ui_smoke`, `agent_studio` (with the new journey `a_flow`, eleven screenshots of
+  it), `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21, `figures_fit`, `site_check`,
+  `site_serving`, `session_browser` 22 passed and 4 recorded as not verified, as on every run.
+  `python fixtures/validate.py`: 6 of 6. Not run here: the type check with React's own types,
+  the secret scan, the dependency audits, the desktop app's tests and builds, the SDK's tests and the server image.
+- **T2, each control removed in turn** (same day, same machine): 93 single changes that each break one rule the
+  flow added, with `test_agent_studio_flow`, `test_agent_studio_interface` and `test_ui_cache` run for each as CI
+  runs them; and the 73 changes of T1 made again on this step's code, their places brought up to it, with
+  `test_agent_studio_teams`. All 93 and all 73 made a test fail, each one a test written for that rule. **This was
+  the fourth pass, and the first three are not counted.** The first reported 89 of 92: three changes went unnoticed (a condition about any step counting as error
+  handling; a notification going out by e-mail too; a working copy that is not a configuration at all), each of
+  which got a test, and one test of the file failed by itself now and then, because it asserted what a step had
+  kept while that step could still be at work, so it was made to wait for both steps. The second and the third
+  each reported every change caught, and reading which test had caught what showed changes of T1 "caught" also by
+  tests that had nothing to do with them. The passes for the two steps ran side by side and kept both processors
+  busy, and under that load two tests of teams failed by themselves:
+  `test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle` in 3 of 14 runs made to see it, and
+  `test_stopping_a_run_reaches_every_step` in 1 of 6 runs of the whole file. Both read the database from the
+  test's own thread at a moment the engine, on its thread, had not reached: the first wrote into a step's row as
+  soon as the plan said the step was running, which the plan says while the step is still on its way to the model;
+  the second read an approval in the moment between two statements of the function that ends a run. Two helpers
+  of the tests were changed and no rule of the engine: `under_way` waits until the step's own run has come to its
+  assistant and the model has heard from it, and `until` lets the engine's loop come round once more before the
+  test reads on, so that the function which made the awaited thing true has run to its end. After the first
+  change the first test passed 24 of 24 runs and the two files 8 of 8 with every processor kept busy; after the
+  second, the fourth pass ran the tests of teams 75 times and those of the flow 95 times side by side, and no
+  change was caught by a test that had nothing to do with it. On the engine's one thread neither pair of moments
+  can fall apart: nothing but a test writes a run's row from another thread, and a decision on an approval is made
+  on the engine's thread. The script is not in the repository.
+- **T2, found while it was built** (each with its test in `test_agent_studio_flow.py`, and told in
+  `15-security-test-report.md`, "What the flow added"): a step that delivers a communication was first handed its
+  content by the code that starts it, and now reads what was kept with the team's run when the approval was asked
+  for; a plan could ask for an approval on a condition and go on to a step that makes something with nobody asked
+  where the condition did not hold; a figure one agent made up and the next repeated was shown as found at a
+  decision in the middle of the plan; a KPI answered in a shape the reader of figures did not expect ended the
+  reading with an error of the wrong kind instead of leaving the figure out; and a file of the build that is gone
+  was answered with the app's page.
+- **T2, a rule that was there and had no test**: a step the Desk does by itself is tried again after a wait inside
+  its own run. That a run which ends in that wait takes the step with it (the engine cancels the step's task where
+  it halts a run, `schedule.halt`) was shown by no test until this step, where such waits first exist; with the
+  cancelling taken out, the new test fails.
+- **T2, tests of earlier steps that were changed**: `test_backup.py` (the schema number, 31 became 32);
+  `test_tenant_isolation.py` (`slot` is not a resource of its own); `test_ui_cache.py` (two more names that may be
+  kept for a year, and the test of a file that is gone); `test_agent_studio_teams.py` (the code of a plan with no
+  work in it is `team_no_work`, where it was `team_no_agent_step`; a condition has five fields where it had two,
+  and what a comparison refuses was added beside them; a step with no heading and no agent is named by the
+  interface, so the engine gives it no title; an approval in a plan says which kind it is, `as`; and the helper
+  above); `test_agent_studio_interface.py` (the kinds of step, the sources and their figures, the audiences, the
+  comparisons, the codes of a plan and the words for each are held to the engine's); `test_agent_studio_security.py`
+  (the journey `a_flow` is among those the report must name); and the helper `until` of
+  `test_agent_studio_approvals.py`, `test_agent_studio_timetable.py` and `test_workflow_cut_short.py`, which the
+  tests of teams and of the flow use too (above). No assertion was loosened.
+- **T2, the size of the interface**, same build. Three files of script where there was one: `app-….js` 743,669
+  bytes (200,979 with `gzip -9`), `chunk-….js` 1,137,950 (277,811), which holds what the app shares with the part
+  that is loaded later, and `Flow-….js` 6,123 (2,450); `app-….css` 58,532 (11,432). Together 1,887,742 bytes of
+  script, 115,874 more than at T1, of which a browser fetches 1,881,619 when the app opens and 6,123 when the flow
+  view is first opened. The three dictionaries grew by 58,395 bytes of source for the 166 sentences. In the one run
+  of the journey on this machine, the flow view stood 65 ms after the click that first opened it, its file
+  fetched from the same machine; that is one measurement and no study.
+
 ## Notes from S1 that S2 acted on
 
 Found while reading for S1; they decided how an agent is connected to the engine. All five were dealt with in S2
@@ -393,6 +465,26 @@ Found while reading for S1; they decided how an agent is connected to the engine
   that does not exist.
 - A new reason for a result to be read although its agent delivers unread is a code in `figures.REASONS` with a
   sentence in `figures.WORDS`, and in `heldWords` and `runEventWords` of `ui/src/lib/studio.ts`.
+- A new kind of step is a name in `config.STEP_KINDS` and in one of the four groups beside it, with what it must
+  and may hold (`TeamStep`); `Teams.advance`, `_settle`, `reported`, `progress` and `Studio._own_step` each decide
+  what it is; and `ui/src/lib/studio.ts` holds the same lists, or `test_what_a_flow_may_hold_is_the_engines` fails.
+- A new financial data source is an entry of `sources.SOURCES` with its ability, its arguments, its figures with
+  their units and where each is found in the ability's structured answer, and a title in four languages. Its
+  figures are held to answers worked out apart from the engine on the synthetic books
+  (`test_what_a_data_source_reads_is_what_was_worked_out_apart_from_the_engine`). A figure is read from `data`,
+  never from the ability's words.
+- A step the Desk does by itself reads what it does from the plan of its team's run and from that run's state,
+  never from its trigger (`Studio._own_step`, `Teams.may_start`, `Teams.approved_content`). Anything new such a
+  step needs to know is kept with the team's run before the step is started.
+- A new ability that makes or changes something with no approval of its own is one a plan may call only after a
+  person (`Teams.creating` reads that from the registry; nothing is listed by hand).
+- A test reads the database from its own thread while the engine works on another. `until` waits for something
+  the engine does and then lets its loop come round once, so that the function which did it has run to its end;
+  `under_way` waits for a step's own run to have come to the model. A test that asserts something the engine
+  does a moment later without one of the two passes on a quiet machine and fails on a busy one.
+- The interface is built in parts (`ui/build.mjs`). A part that is loaded later is imported with `import()` behind
+  a state that says when it could not be loaded (`useFlow` in `Builder.tsx`); `e2e/bundle_cache.py` fails when a
+  file the app asks for was not built or is not named by its content.
 
 ## Decided
 
@@ -536,6 +628,33 @@ Decided in the security pass, S9 (each is in `06-financial-integrity.md`, `08-wo
 - A message an agent sends says that an agent wrote it, with its owner's name beside the agent's.
 - "A posted entry", in a product that does not post, is a row of a dataset a person imported.
 
+Decided while building T2 (each is in `08-workflow-engine.md`, "Steps that no agent does", or in
+`07-agent-configuration-schema.md`, with its test):
+
+- The flow is the same record and the same plan as the list. There is no second format, and no position of a block
+  is kept: the picture is drawn from what the steps wait for.
+- The plan's blocks "start", "schedule" and "end" are the team's own timetable and delivery, shown at the two ends
+  of the flow and set where they always were. "Generate a report" is the report every run of a team ends with.
+- A step the Desk does by itself is a run of the team with one step, so it is stopped, counted, read and audited
+  like any step. It asks no model.
+- What may be such a step is read from the registry: an ability that reads, calculates or makes a record of the
+  workspace, and needs no argument. One that sends, changes a file or reads an outside account stays with an
+  agent, and keeps its approval.
+- A plan asks the books through a list of sources with named figures, not through a query, an argument or an
+  expression. A condition is one comparison of one such figure with a number a person typed.
+- A step that makes or changes something comes after a person in every run that reaches it, and asks again when
+  it starts. An approval that is only sometimes asked does not count unless the step runs only if it was given.
+- A communication is approved as exactly what it says and whom it reaches, and is sent from what was kept then.
+- A plan names an audience of the workspace, never a person or an address. A notification is its owner's own
+  sentence, goes out in the app only and waits for nobody.
+- At a decision in the middle of a plan, the check of the figures and the calls shown are of every step the
+  decision rests on, not only of the steps it waits for.
+- What a person typed and has not saved is kept on the server for that person alone, one copy for each record and
+  each of the two new forms. It is never a version, and saving or discarding removes it.
+- Undo and redo are of the plan in the builder, for as long as the builder is open. Versions are what is kept.
+- The flow view is a file of its own that a browser fetches when the view is first opened, and a file of the
+  build that is gone is answered as not found.
+
 Decided while building T1 (each is in `08-workflow-engine.md`, "A team", with its test):
 
 - A team is a record like an agent whose configuration holds a plan and no work of its own. It has no table, no
@@ -652,6 +771,27 @@ Decided while building S1 (each is in `07-agent-configuration-schema.md` with it
   the owner. The states of a step reuse the words of a run's states, which are masculine in Arabic.
 - Seen while building T1 and left as it is: a step's own run that waits for a person and whose team's run was
   ended is stopped a moment later, or at the scheduler's next round, not in the same transaction.
+- Whether a plan should be able to ask the books for a month other than the latest, pass an argument to an
+  ability, or compare two figures with each other. Today it cannot, which is what keeps a condition one question.
+- Whether a step the Desk does by itself should be tried again by the rule an agent's step has (why it failed, and
+  what it had already done) instead of the workflow engine's rule for a plain step, and whether one that was under
+  way when the engine stopped should be done again. Today a notification, a communication or an ability that
+  makes a record can be made twice if the engine stopped between doing it and writing that down.
+- Whether a notification, which waits for nobody, should be limited in how often a plan may tell everybody. Today
+  a plan of twelve steps can hold eleven.
+- Whether what a person typed and has not saved should be given an age after which it is dropped. Today it is
+  kept until it is saved, discarded or its record is deleted, or until the same person has forty newer ones, and
+  is offered wherever that person opens the builder; where a newer version was saved meanwhile the builder says
+  so, and the person chooses.
+- Whether the code the app shares with its parts should be divided further. Today the flow view's own code is
+  6,123 bytes and everything else is fetched when the app opens.
+- The words for the flow in Arabic, Spanish and French (166 strings, among them "مخطط" for the flow view, "مراسلة"
+  for a communication, "إشعار" for a notification, "مصدر بيانات مالية" for a financial data source) are the first
+  written and have not been read by the owner.
+- Seen while building T2 and left as it is: where the workflow engine goes on to the next step of a run after a
+  step it waited for, it does not look again at whether the run has ended meanwhile. No run of the Studio has a
+  step after one that is waited for, and a workflow's run cannot be stopped from outside, so nothing reaches it
+  today.
 - Seen in the pass and left as it is: `Approvals.expire_stale` is never called (an approval is closed when
   somebody asks about it or when the Studio's own round finds it); the importer's assumed date order is still not
   recorded; no dependency on a time zone database is declared for systems that do not ship one.

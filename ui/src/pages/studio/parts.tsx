@@ -140,7 +140,7 @@ export function Facts({ config, abilities, mine, nextRun, agents = [] }: { confi
   const team = config.team;
   return (
     <dl className="facts">
-      {team && <PlanFacts plan={team} agents={agents} />}
+      {team && <PlanFacts plan={team} agents={agents} abilities={abilities} mine={mine} />}
       {!team && <div>
         <dt>{tr("Responsible for")}</dt>
         <dd>{config.responsibilities.length ? <ol>{config.responsibilities.map((r, i) => <li key={i}><bdi>{r}</bdi></li>)}</ol>

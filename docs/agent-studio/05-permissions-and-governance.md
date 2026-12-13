@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step T1. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step T2. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -214,6 +214,47 @@ anybody a right they did not have. The tests named here are in `engine/tests/tes
 - **A team is not a step of a team**, and a workflow a person writes cannot hold a plan
   (`test_a_team_is_not_a_step_of_a_team`, `test_a_workflow_cannot_hold_a_plan`).
 
+### What the Desk does by itself in a plan
+
+Since T2 a plan can hold steps no agent does (`08-workflow-engine.md`, "Steps that no agent does"). The tests named
+here are in `engine/tests/test_agent_studio_flow.py`.
+
+- **It works as the team's owner, and calls what the plan names.** A step that reads a financial data source or
+  calls an ability is a run of the team, started as its owner. What a run of a team may call by itself is the
+  abilities the steps of its plan name and nothing else: a team has no list a person ticks; its plan is the list.
+  Each of them is asked for the team's owner as an agent's own ability is asked for its owner: the role it needs,
+  an admin's switch for the workspace, a sealed workspace, and whether what it reads is there
+  (`test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`).
+- **What may be such a step is decided by the registry, not by the plan.** An ability that reads, works a figure
+  out or makes a record of the workspace, and that needs no argument. One that sends something, changes a file or
+  reads an outside account is never one: those keep the approval of their exact content that they have when an
+  agent calls them, and an agent of the plan calls them
+  (`test_the_catalogue_says_what_a_plan_may_have_the_desk_do`).
+- **A person before anything is made.** Two of those abilities make or change something in the workspace with no
+  approval of their own. A plan that calls one has a reading or an approval before it that no run comes past
+  unasked, and the step asks at its own door whether a person approved in that run
+  (`test_a_missing_approval_and_missing_error_handling`, `test_a_step_that_makes_something_waits_for_a_person`).
+- **A person before anything is sent.** A communication is put to the team's owner or an admin with exactly what
+  it says and the members it would reach; it is sent as it was read, to them, and to nobody when it is rejected,
+  when its run is stopped or when its audience has changed meanwhile. Only members of the workspace are reached:
+  a plan names an audience (`me`, `admins`, `editors`, `everyone`) and has no field for an address
+  (`test_a_communication_waits_for_approval_and_reaches_who_was_approved`,
+  `test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`,
+  `test_nobody_is_named_and_no_address_is_written`).
+- **A sentence of the owner's own waits for nobody.** A notification tells members of the workspace a sentence the
+  team's owner wrote, in the app. It holds nothing of any result, so there is nothing for a person to read first.
+  Whoever may save a team may have its members told a sentence; that is an editor, who can already write to them.
+- **Nobody reads more through such a step.** Its run is read like any run: what it read from the books is given
+  to those who oversee the team, and to the people a communication was delivered to, what was delivered
+  (`test_the_teams_own_steps_are_not_counted_as_runs_of_the_team`).
+
+### A working copy
+
+What a person typed in the builder and has not saved is kept by the Desk for that person alone
+(`09-api-reference.md`, "A working copy"). It gives nobody anything: it is not a version, nothing runs from it,
+an admin cannot read it, and a record that is somebody else's has no slot for the caller
+(`test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`).
+
 ## Who decides what
 
 | Decision | Who |
@@ -229,7 +270,9 @@ anybody a right they did not have. The tests named here are in `engine/tests/tes
 | Asking for changes to what an agent prepared, or commenting on its approval | The same two. Changes cannot be asked of a team's report, which is several agents' work: it is approved or rejected |
 | Which agents a team's plan names | The team's owner, from their own agents that are switched on |
 | Starting, stopping and pausing a team | As for an agent: its owner starts a run; its owner or an admin stops one or pauses the team, and every step that is under way stops with it |
-| Deciding a reading in the middle of a team's plan, or its report before delivery | The team's owner or an admin of the workspace |
+| Deciding a reading or an approval in the middle of a team's plan, a communication before it is sent, or the report before delivery | The team's owner or an admin of the workspace |
+| What a plan has the Desk read or do by itself | The team's owner, from the sources and the abilities the registry allows as such a step, each still subject to the owner's role and to the workspace's switched-off abilities |
+| Who a communication or a notification of a plan reaches | The team's owner, as one of the workspace's four audiences. Nobody is named, and nobody outside the workspace is reached |
 | What a team's run may use: calls, tokens and minutes | The team's owner, in the plan, inside the bounds the Desk sets (`07-agent-configuration-schema.md`) |
 | Reading what a run produced | Its owner and the workspace's admins, always; the people it was delivered to, once it has been, who are given the delivered result and nothing else of the run (`08-workflow-engine.md`, "Who reads what a run produced") |
 | Reading the conversation the agent worked in | Its owner alone. An admin is not given where it is |
@@ -260,5 +303,7 @@ Shown by `tests/test_agent_studio_security.py`, and listed line by line in `15-s
 A scope of data narrower than what an ability reads; limits on calls, tokens and time for an agent that runs
 alone (a team's run has them); a team that names another person's agent with that person's consent; review of a
 version by somebody other than its owner; a rule that the person who decides an agent's approval is not its
-owner; a stop for a whole workspace or a server. An agent that runs alone is under the limits of any turn of the
+owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
+server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
+off for every agent. An agent that runs alone is under the limits of any turn of the
 assistant (16 steps a turn, a timeout for each tool) and the day a run may last.

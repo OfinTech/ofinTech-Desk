@@ -1,8 +1,9 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T1: an agent made from a sentence, from a
+**What this file is.** How to use Agent Studio as it stands after step T2: an agent made from a sentence, from a
 template or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
-after; approvals and activity; and a team of agents with a plan. It describes what the screens do today. Later
+after; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
+can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
 
 ## What an agent is
@@ -346,20 +347,23 @@ Three things hold for every team, whatever its plan says:
 - **A step is handed what the steps it waits for produced, and nothing else**, marked as data. Nothing an agent
   writes decides where the plan goes next.
 
-**Making one.** **New team** is on the Agents page once you have an agent of your own. There are four steps:
+**Making one.** **New team** is on the Agents page. There are four steps:
 
 1. **The team.** Its name, and what it is for in one sentence. A team does no work of its own.
-2. **The plan.** The steps, in a list. **Add a step an agent does** and choose the agent, or **Add a reading by a
-   person** where somebody should read what has been produced before the plan goes on. For each step you say:
+2. **The plan.** The steps, in a list or as a flow ("The plan as a flow" below). **Add a step an agent does** and
+   choose the agent, or **Add a reading by a person** where somebody should read what has been produced before
+   the plan goes on; the other five kinds of step are under "What the Desk does by itself". For each step you say:
    - **Waits for**: the steps above it that must have ended first. A step that waits for nothing starts when the
      run starts. Steps that do not wait for each other work side by side, three at a time at most.
    - **When it runs**: whenever the steps it waits for have ended, or only on a condition about one of them: it
      finished, it did not finish, one of its calls failed or was refused, none did, or it wrote a figure that was
-     not found in what it read. The Desk answers this from what it recorded of that step.
+     not found in what it read. Of a step that read financial data you can also ask about **a figure it read**
+     (below). The Desk answers this from what it recorded of that step.
    - **If it does not finish**: the plan stops there and nothing is delivered, or the plan goes on without it and
      the report says so.
-   - **Try it again**: not at all, once more or twice more. Only after a failure that may pass, such as a model
-     that did not answer, and never when the step had already sent or changed something.
+   - **Try it again**: not at all, once more or twice more. For a step an agent does: only after a failure that
+     may pass, such as a model that did not answer, and never when the step had already sent or changed something.
+     For a step the Desk does by itself: after half a minute, and then after a minute.
    - **Heading in the report**: left empty, the step's result stands under its agent's name.
 
    Under the list is **What one run may use**: calls of abilities, tokens of the model and minutes, over every
@@ -393,6 +397,82 @@ after it.
 A team has no **Test**: test each of its agents. An agent's page says which teams name it, because pausing,
 changing or deleting the agent is felt by each of them.
 
+### What the Desk does by itself
+
+Not every step needs an agent. Five more kinds of step can stand in a plan, and none of them asks a model:
+
+- **Add financial data.** The Desk reads one of seven things from your books by its own code, for the latest month
+  of the ledger: what customers owe by age, what is owed to suppliers by age, the bank statement against the
+  ledger, cash and how long it lasts, postings that break the usual pattern, the income statement of the latest
+  month, or the KPI scorecard. What it reads is handed to the steps that wait for it, as data. A source whose
+  books are not in the workspace yet says so, and the team cannot be switched on with it.
+- **Add an ability.** The Desk uses one ability with nothing to fill in. Only abilities that read, calculate or
+  make a record of the workspace are offered. One that sends or changes something with your approval is not: give
+  that to an agent of the plan. An ability that makes or changes something needs a reading or an approval by a
+  person before it, in every run; the form says so on the step until there is one.
+- **Add an approval by a person.** The plan waits until the team's owner or an admin approves going on. The
+  request shows the steps that wait for it and what the plan has produced so far. Rejecting ends the run.
+- **Add a communication.** What the steps it waits for produced is prepared for people of the workspace: only you,
+  admins and owners, editors and above, or everyone. You can write a few covering words. Nothing is sent until the
+  team's owner or an admin has approved exactly what it says and whom it reaches; the request names each of them.
+  If the people it would reach change before it is approved, it is closed and nothing is sent. You choose what
+  happens when it is rejected: the plan stops, or goes on without it.
+- **Add a notification.** People of the workspace are told a sentence you wrote, in the Desk. It carries nothing
+  of any result, so it waits for nobody.
+
+Nobody is named in a plan and no address is written: a communication and a notification reach members of the
+workspace. To write to somebody outside, give an agent of the plan the ability to do it; that waits for approval
+as it always did.
+
+**A condition on a figure.** A step that waits for financial data can run only when one of its figures is more
+than, at least, less than or at most a number you type: "What customers have owed for more than 30 days is more
+than 5,000 SAR", "Months the cash lasts is less than 3", "The difference between the bank statement and the ledger
+is more than 0". The figure is the number the Desk's own page shows (Receivables, the bank reconciliation, the
+KPIs), compared to two decimal places. No word an agent wrote and no text in the books is part of the question. A
+figure the books cannot give yet (a KPI with nothing to compute it from) cannot be asked about, and the step that
+depends on it is then not run; the run says so. One step has one condition: there is no "and" and no "or".
+
+The form refuses a plan that could not work before it is switched on, and says so on the step it is about: a
+reading or a communication with nothing to read or send, a condition about a figure the step does not read, two
+conditions on the way to a step that cannot both hold, a step that makes something with no person before it, and
+a step that tells people something while a step it waits for may be passed over without a word about it.
+
+**In the report**, what the Desk read has a section of its own only when no agent was handed it, no person read it
+and no communication sent it. What was read for an agent appears as what the agent made of it.
+
+### The plan as a flow
+
+Above the plan are two buttons, **List** and **Flow**. They show the same plan: nothing is lost by going from one
+to the other, and what you save is the same either way. Nobody has to open the flow, and its part of the app is
+loaded only when somebody does.
+
+The flow is drawn from top to bottom in the order a run goes: **Start**, then each step as a block, **The report**,
+and **End**, which says who the report goes to. Steps that do not wait for each other stand in one row, under **At
+the same time**. A block says what kind of step it is, what it waits for, its condition as a sentence, and
+**waits for a person** where it does. A block with something left to finish says **to finish**, and opened, what.
+
+- The round **+** between two rows adds a step there. It waits for the row above it.
+- Clicking a block opens it: the same fields as in the list, and **Move up**, **Move down**, **Remove this step**.
+- With the keyboard: Tab goes from block to block, Enter opens one, **Alt** with the up or down arrow moves it,
+  and **Delete** takes it out. The keyboard stays on the block that moved.
+- **Undo** and **Redo** work in both views (Ctrl or ⌘ with Z; with Shift, or Ctrl with Y, to redo). What you type
+  into one step in one go is one change to take back.
+- **What a run will do** tells the plan in order before anything runs: what happens at the same time, each
+  condition, where a person is waited for, and where the report goes. Looking at it runs and sends nothing.
+- **Version history**, for a team that was saved before, lists its versions. **Start from this one** puts that
+  version's plan into the editor; nothing is saved until you save, and Undo takes it back.
+
+On a phone the flow is one column and the menu of the **+** is a list.
+
+### What you typed is kept
+
+The builder keeps what you type with the Desk a moment after each change, for an agent and for a team. If you
+close the window or lose the connection, the form opens again on what you had typed, on any device you sign in
+from, and says **This is what you had typed and not saved**. It is kept for you alone: nobody else can read it,
+an admin included. It is not a version, nothing runs from it, and it is thrown away when you save, cancel or
+choose **Go back to what is saved**. If a newer version was saved in the meantime, the form says which version
+you had started from. A text that looks like a password or a key is not kept, and the form says why.
+
 ## Changing an agent that is switched on
 
 Saving a change never switches anything on by itself. While a newer version is saved and not switched on, the page
@@ -411,8 +491,14 @@ people as if it had been checked. These are enforced by the engine on every step
 
 - An agent is made from a sentence, from one of five templates, or by hand. Making one from something the Desk
   already repeats comes with a later step.
-- A team's plan is written as a list. There is no drawing of it yet, and a condition is about how a step went,
-  not about an amount or a date in the books.
+- The flow shows the steps in the rows they run in. It does not draw a line for every wait between two steps:
+  each block says what it waits for in words. Steps are moved with buttons and the keyboard, not by dragging.
+- A step the Desk does by itself reads the latest month of the ledger. A plan cannot name another month, give an
+  ability something to work on, or compare one figure with another. A condition is one question.
+- A communication and a notification reach members of the workspace, in the app and over the channels the team
+  delivers by. A plan itself writes to nobody outside.
+- The report is put together by the Desk at the end; a plan has no block of its own that makes a report in the
+  middle. A reading or a communication shows what the steps it waits for produced.
 - A team is made of its owner's agents only, and has no test of its own.
 - A workspace whose datasets hold more than two million rows up to the last day cannot be copied for a test; the
   sample company can still be used.

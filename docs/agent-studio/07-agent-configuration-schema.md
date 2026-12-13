@@ -2,7 +2,7 @@
 
 **What this file is.** What an agent is in the database, what its configuration may hold, what happens to a version,
 and who may do what to an agent. It describes the code as it stands (`engine/desk_engine/studio/`,
-`engine/desk_engine/routes/studio.py`, migrations 27 to 31). The routes are listed in `09-api-reference.md`, how an
+`engine/desk_engine/routes/studio.py`, migrations 27 to 32). The routes are listed in `09-api-reference.md`, how an
 agent runs in `08-workflow-engine.md`, and what a run may call in `05-permissions-and-governance.md`.
 
 **What exists and what does not.** The record, and since S2 its connection to the engine: an agent that is switched
@@ -114,26 +114,88 @@ reading before delivery. What makes it a team is one more part of its configurat
 document which has it has no work of its own: no responsibilities, no instructions, no abilities and no skills
 (`422` otherwise). An agent's document has no `team` at all, so it is what it was before there were teams. How a
 plan is carried out is in `08-workflow-engine.md`, "A team"; the tests named here are in
-`engine/tests/test_agent_studio_teams.py`.
+`engine/tests/test_agent_studio_teams.py` and, for what the flow added (T2), in
+`engine/tests/test_agent_studio_flow.py`.
 
 | Field | What it may be | When left out |
 |---|---|---|
 | `team.steps` | 1 to 12 steps, each with an `id` of its own | required |
 | `…id` | A lower-case word of up to 32 characters (`^[a-z][a-z0-9_]{0,31}$`) | required |
-| `…kind` | `agent`: an agent does the step. `review`: a person reads what has been produced so far before the plan goes on | `agent` |
-| `…agent_id` | For `agent`: the id of an agent of the same workspace. For `review`: nothing | required for `agent` |
-| `…title` | One line of up to 80 characters, held to the rules for a person's words below: the heading of the step's result in the report | the agent's name |
+| `…kind` | `agent`, `data`, `ability`, `review`, `approval`, `message` or `notify` (the next table) | `agent` |
+| `…agent_id` | For `agent`: the id of an agent of the same workspace | required for `agent` |
+| `…source` | For `data`: the id of a financial data source (below) | required for `data` |
+| `…ability` | For `ability`: the name of an ability that can be a step by itself (below) | required for `ability` |
+| `…to` | For `message` and `notify`: `me`, `admins`, `editors` or `everyone` | required for both |
+| `…text` | For `notify`: the sentence people are told, 1 to 500 characters. For `message`: covering words, up to 500. Held to the rules for a person's words below; line breaks are kept | required for `notify` |
+| `…title` | One line of up to 80 characters, held to the rules for a person's words below: the heading of the step's result in the report | the agent's name, the source's title or the ability's |
 | `…needs` | Up to 6 ids of steps that must have ended first. A step an agent does is handed what they produced | nothing: it starts with the run |
-| `…when` | `{"step": id, "is": outcome}`: the step runs only if this holds of that step. `is` is `done`, `failed`, `exceptions`, `no_exceptions` or `figures_not_traced` | it always runs |
-| `…on_error` | `stop` or `continue`: what the plan does when the step does not finish | `stop` |
-| `…retries` | 0, 1 or 2: how many more times a step that failed for a reason that may pass is made | 0 |
+| `…when` | `{"step": id, "is": outcome}` or `{"step": id, "figure": name, "op": comparison, "value": number}` (below): the step runs only if this holds of that step | it always runs |
+| `…on_error` | `stop` or `continue`: what the plan does when the step does not finish. For `message`, also when it is rejected | `stop` |
+| `…retries` | 0, 1 or 2: how many more times a step that failed is made (below) | 0 |
 | `team.limits.calls` | 1 to 400 calls of abilities in one run, over every step | 120 |
 | `team.limits.tokens` | 10,000 to 5,000,000 tokens of the model in one run | 1,500,000 |
 | `team.limits.minutes` | 5 to 1,440 minutes from the start of the plan | 240 |
 
-A plan holds no words for a model, no ability and no address. What a step does is its agent's own configuration,
-and a condition is one of five names for something the engine itself recorded
-(`test_what_else_makes_a_plan_unfit`, `test_a_plan_has_a_size`,
+A step holds what its kind holds and nothing else: a field of another kind is refused with `422`, and so is a
+kind this list does not have (`test_a_step_holds_what_its_kind_holds_and_nothing_else`). A reading and an approval
+are stored with `on_error: stop` and no retries, whatever was sent.
+
+| Kind | What the step is | Who does it |
+|---|---|---|
+| `agent` | One agent does its work, with its own abilities, and is handed what the steps it waits for produced | That agent, as its owner |
+| `data` | One financial data source is read: the reading ability it stands on is called with the arguments written beside the source and no others | The Desk's own code, as the team's owner. No model is asked |
+| `ability` | One ability is called with no arguments | The Desk's own code, as the team's owner. No model is asked |
+| `review` | The team's owner or an admin reads what the steps it waits for produced before the plan goes on | A person |
+| `approval` | The team's owner or an admin agrees before the plan goes on to the steps that wait for it | A person |
+| `message` | What the steps it waits for produced, under the covering words, is put to the team's owner or an admin with the members it would reach; once approved it is delivered to them as it was read | A person, then the Desk's own code |
+| `notify` | The members in `to` are told the sentence in the app. It holds nothing of any result | The Desk's own code |
+
+**Nobody is named.** `to` is one of the workspace's four audiences. No field of a step takes an address, a name or
+an identifier of a person, and a covering text or a sentence is a person's words like every other: cleaned of what
+cannot be seen, and refused when it holds `{{` or what looks like a secret
+(`test_nobody_is_named_and_no_address_is_written`).
+
+**A condition is one question.** Either how a step went (`is`: `done`, `failed`, `exceptions`, `no_exceptions`,
+`figures_not_traced`), or one comparison of a figure that step read: `figure` is a name from the table below, `op` is
+`gt`, `gte`, `lt` or `lte`, and `value` is a finite number between ±10^15. Both sides are rounded to two decimal
+places before they are compared, so 5,000.004 is not more than 5,000. There is no path, no expression and no second
+clause (`test_a_condition_is_one_question`, `test_a_condition_on_a_figure_is_a_comparison_of_two_numbers`). A figure
+that is not in the answer (a KPI the ledger cannot give, a step that did not finish) cannot be asked about: the
+step the condition guards is then not run, with the reason `condition_not_asked`.
+
+**The financial data sources** (`studio/sources.py`). The list is closed, and nothing in it computes anything: each
+names an ability of the registry and where in that ability's own structured answer each figure stands. A figure is
+a number or it is nothing; no text is parsed.
+
+| `source` | The ability, and what it is called with | Figures a condition may ask about |
+|---|---|---|
+| `receivables` | `ageing_report` `{"kind": "receivables"}` | `total`, `over_30`, `over_90`, `paid_ahead` (money) |
+| `payables` | `ageing_report` `{"kind": "payables"}` | `total`, `over_30`, `over_90`, `paid_ahead` (money) |
+| `bank_reconciliation` | `bank_reconciliation` | `difference`, `unexplained` (money, without sign); `only_in_books`, `only_at_bank` (a count of lines) |
+| `cash` | `cash_runway` | `cash`, `monthly_burn` (money); `months_left` (months) |
+| `anomalies` | `ledger_anomalies` | `found` (a count) |
+| `income` | `financial_statements` `{"statement": "profit_and_loss"}` | `revenue`, `expenses`, `net_profit` (money), of the newest month |
+| `kpis` | `financial_kpis` | Every KPI of the Desk's catalogue by its id and in its own unit: 35 of them, counted from `desk_engine.analysis.kpis.CATALOG` in a local run on 13 December 2026. A share is kept as a person says it, 59.7 for 59.7% |
+
+What each reads on the synthetic books is held against those books' own answers
+(`test_what_a_data_source_reads_is_what_was_worked_out_apart_from_the_engine`,
+`test_the_figures_of_a_source_are_read_from_the_abilitys_own_answer`, `test_a_share_is_asked_as_a_person_says_it`).
+
+**An ability that can be a step by itself** reads, works a figure out or makes a record of the workspace, and has
+no required argument. An ability that sends something, changes a file or reads an outside account is not one, and
+neither is one that has to be told what to work on: an agent uses those, with the approval they always had. The
+catalogue says which is which (`direct`, `09-api-reference.md`;
+`test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`,
+`test_the_catalogue_says_what_a_plan_may_have_the_desk_do`).
+
+**Tried again.** A step an agent does is made again only after a failure that may pass and never when it had done
+something a second try would do again (`08-workflow-engine.md`). A step the Desk does by itself is the workflow
+engine's own `tool` or `notify` step, tried again by that engine's rule: after an error of the engine's own, after
+30 seconds and then after 60.
+
+A plan holds no words for a model and no address. What an agent's step does is its agent's own configuration; what
+the Desk's own step does is one name from a closed list; and a condition is a name for something the engine itself
+recorded, or one declared comparison (`test_what_else_makes_a_plan_unfit`, `test_a_plan_has_a_size`,
 `test_a_steps_heading_is_a_persons_words_like_any_other`, `test_a_team_has_a_plan_and_nothing_else_to_do`).
 
 What stands between a team and being switched on, beside `owner_cannot_act` and `unreadable`. Each item names the
@@ -141,22 +203,44 @@ step it is about:
 
 | Code | Meaning |
 |---|---|
-| `team_no_agent_step` | No step that an agent does |
+| `team_no_work` | No step that does work: an agent, a financial data source or an ability |
 | `team_unknown_step` | A step waits for, or has a condition about, a step that is not in the plan, or itself |
 | `team_reading_needs_nothing` | A reading that waits for nothing has nothing to read |
+| `team_missing_input` | A reading or a communication waits for no step that produces a result |
+| `team_unknown_source` | A `data` step names a source this Desk does not have |
+| `team_incompatible` | A condition asks about a figure that the step it is about does not read |
 | `team_too_many_agents` | More than 8 different agents |
 | `team_cycle` | Steps wait for each other in a circle |
 | `team_too_deep` | A chain of more than 6 steps that each wait for the one before |
 | `team_condition_not_before` | A condition about a step that does not end before the one it belongs to |
-| `team_unreachable` | Two conditions on the way to a step cannot both hold, so no run could come to it |
+| `team_unreachable` | Two conditions on the way to a step cannot both hold, so no run could come to it. On one figure: above a number and below a number that is not higher |
+| `team_missing_approval` | A step calls an ability that makes or changes something in the workspace, and no reading or approval stands before it that every run comes to (below) |
+| `team_missing_error_handling` | A step that tells people something or makes something waits for a step the plan goes on without, and has no condition about that step |
 | `team_agent_missing` | The agent of a step is no longer in the workspace |
 | `team_agent_is_a_team` | The agent of a step is itself a team |
 | `team_agent_not_yours` | The agent of a step belongs to somebody other than the team's owner |
 | `team_agent_not_active` | The agent of a step is not switched on |
+| `team_ability_not_direct` | A step names an ability that cannot be a step by itself |
+| `unknown_ability`, `role_too_low`, `ability_off`, `sealed`, `not_available` | The ability a `data` or `ability` step calls cannot be used by the team's owner now, for the reasons an agent's own ability cannot (the next section) |
 
-The first eight are about the plan alone. The last four are read from the workspace as it is, and are asked again
-when a run starts (`team_not_ready`) and before every step. A team compiles to `work`, a step of the type `team`
-that holds the plan as it was saved, then `review` and `deliver` as for an agent.
+The first thirteen are about the plan alone (`teams.PLAN_CODES`). The rest are read from the workspace as it is, and
+are asked again when a run starts (`team_not_ready`, or `agent_missing_data` when the only thing wrong is that what
+a step reads is gone) and before every step
+(`test_a_flow_is_refused_for_what_its_editor_must_refuse`, `test_a_missing_approval_and_missing_error_handling`,
+`test_when_what_a_flow_reads_is_gone_the_engine_says_so`).
+
+**A person before a step that makes something.** Two abilities that can be a step by themselves make or change
+something in the workspace with no approval of their own: `prepare_month_end_close` and `sync_accounting`
+(`Teams.creating`, read from the registry). A plan that has the Desk call one needs a reading or an approval
+before it that no run can come past unasked: one with no condition of its own, or one the step itself is
+conditional on having finished (`when: {"step": that approval, "is": "done"}`). An approval that is asked only on a
+condition does not count by itself, because a run in which it was not asked would go on to the step with nobody
+asked (`teams.agreed_before`). The same is asked again when the step is about to start
+(`08-workflow-engine.md`, "The last door").
+
+A team compiles to `work`, a step of the type `team` that holds the plan as it was saved, then `review` and
+`deliver` as for an agent. A step the Desk does by itself is compiled when it starts, from the plan the run started
+with: one `tool` step, or one `notify` step.
 
 ## A draft proposed from a sentence
 
@@ -312,7 +396,7 @@ it (`WorkflowDef` and its `problems`). `GET …/agents/{id}/compiled` returns it
 | `review.before_delivery` is true | `review`, an approval step that shows the result of `work` |
 | `output` | `deliver`, a notify step to `recipients` over `channels` with the result of `work` |
 | `schedule` | The trigger: manual, or the cron expression with its time zone. `missed` is not part of what the engine is handed: the Studio reads it from the version when a time of the timetable comes |
-| `team`, in place of the first row | `work`, a step of the type `team` that holds the plan. No text is written for a model: each step's text is its own agent's, compiled from that agent's version when the step starts |
+| `team`, in place of the first row | `work`, a step of the type `team` that holds the plan. No text is written for a model: each agent's step has its own agent's text, compiled from that agent's version when the step starts; a step the Desk does by itself becomes one `tool` step or one `notify` step when it starts |
 
 The text of `work` is what its owner would otherwise have typed to the assistant. It is a person's message, not a
 system instruction, so it carries no more authority than its owner has. With every field at its limit it must stay
@@ -320,8 +404,9 @@ under the engine's limit of 8,000 characters for an assistant step, and
 `test_the_largest_configuration_still_fits_the_engines_step` holds that; computed on this commit it is 7,636. The
 only placeholders in a compiled definition are
 `{{today}}` and `{{steps.work.output}}`
-(`test_the_task_is_the_persons_words_and_the_only_placeholders_are_the_codes_own`). There is no tool step: nothing
-is called outside the assistant's turn. The wording of the text has not been measured against a model; that belongs
+(`test_the_task_is_the_persons_words_and_the_only_placeholders_are_the_codes_own`). An agent's definition has no tool step:
+nothing is called outside the assistant's turn. (A team's plan can have the Desk call an ability by itself; that
+is a run of its own with one `tool` step, above.) The wording of the text has not been measured against a model; that belongs
 to the templates and the test run (S5, S6).
 
 ## What is written to the audit log
@@ -345,8 +430,14 @@ role or ownership is an `access.denied` entry, written by the router as for ever
 - No screen. Messages are in English; each carries a code for the interface to translate from. The names and the
   messages of the steps a version compiles to are English too.
 - No scope of data narrower than the abilities, and no limits on an agent that runs alone, as said above.
-- A team's plan is written as a list of steps. A step is one agent or one reading; a plan cannot ask a question of
-  the books, and a team is not a step of a team.
+- A team's plan is a list of steps of seven kinds. A step the Desk does by itself calls one ability with no
+  arguments, or one of seven data sources with the arguments written beside it: a plan cannot pass an argument, write
+  a query or name a month, so every source reads the latest month of the ledger. A team is not a step of a team.
+- A communication and a notification reach members of the workspace. A plan cannot write to an address outside it:
+  an agent of the plan does that, with the approval an e-mail always had.
+- A condition is one question. There is no "and", no "or" and no arithmetic between two figures.
+- A working copy (what a person typed in the builder and has not saved) is not part of this record: it is no
+  version and nothing reads it as a configuration (`09-api-reference.md`, "A working copy").
 - The words of the `work` step have not been tried against a real model: the tests drive it with a scripted one.
 - An agent cannot be given to another owner.
 - The detector for secrets refuses some harmless sentences (above).

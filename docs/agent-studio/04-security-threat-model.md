@@ -6,17 +6,19 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step T1, the first of phase 2, on top of commit `57eaa2b` (12 December 2026). The Studio's surface is the agent record, its routes,
+State: step T2, the second of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
 an agent's runs through the workflow engine, the section's pages, a draft proposed from a sentence, five
 templates with the synthetic books they are tried on, the test run, the timetable, an agent's approvals with
-the account of what it did, and a team: a plan whose steps are runs of its owner's agents. A row names the step that
+the account of what it did, a team: a plan whose steps are runs of its owner's agents, and since T2 steps of a plan
+that the Desk does by its own code, a condition on a figure of the books, a communication that waits for approval,
+and the working copy the builder keeps. A row names the step that
 closed it and the tests that hold it: those of S1 are in `engine/tests/test_agent_studio_record.py`, those of S2 in
 `engine/tests/test_agent_studio_abilities.py`, those of S4 in `engine/tests/test_agent_studio_propose.py`, those
 of S5 in `engine/tests/test_agent_studio_templates.py`, those of S6 in
 `engine/tests/test_agent_studio_test_run.py`, those of S7 in `engine/tests/test_agent_studio_timetable.py` and
 those of S8 in `engine/tests/test_agent_studio_approvals.py`, those of S9 in
-`engine/tests/test_agent_studio_security.py` and those of T1 in `engine/tests/test_agent_studio_teams.py`, unless
-another file is named. The plan's closing list of tests is gone
+`engine/tests/test_agent_studio_security.py`, those of T1 in `engine/tests/test_agent_studio_teams.py` and those
+of T2 in `engine/tests/test_agent_studio_flow.py`, unless another file is named. The plan's closing list of tests is gone
 through line by line in `15-security-test-report.md`. Rows about imports, the catalog and the gateway are open, and
 so are the limits that rows 14 and 33 still name: on an agent that runs alone, and on a workspace as a whole. What is marked covered under *Today* is what the product
 already does for workflows, approvals and the assistant, which the Studio reuses.
@@ -116,7 +118,7 @@ must close it. Until that step is merged with its test, the row is open.
 | 21 | A schedule runs for someone who may no longer act | Checked before every step | **S7:** a time of the timetable that comes for an owner who is disabled, removed or a viewer starts nothing and is written down with the reason, and the workspace's admins are told once; a run that is under way goes no further, and that is asked before every step, before any call the model has just asked for, and before a decision on the run is acted on; a member who is removed or made a viewer takes what their agents have under way with them at that moment: `test_a_disabled_owners_agent_does_not_run`, `test_a_run_that_is_under_way_goes_no_further_when_its_owner_is_disabled`, `test_a_member_who_is_made_a_viewer_or_removed_takes_what_their_agents_have_under_way`. A run needs nobody to be signed in and keeps nothing a browser was given: `test_nothing_here_needs_anybody_to_be_signed_in` |
 | 22 | Data is carried out | Sealing; the private-network guard; bank identifiers masked before a model sees them | **S1:** a definition has no field for an address, and its result goes to members only: `test_the_result_goes_to_members_only`; an ability that sends out cannot be switched on in a sealed workspace: `test_switching_on_is_checked_against_the_workspace_as_it_is_now`. **S6:** a test is handed none of the registry's tools: an ability reads a copy through a stand-in for the engine that has no mailer, no connection, no secret and no file storage, or it stands in for itself and does nothing: `test_every_ability_reads_the_copy_or_stands_in_and_none_is_handed_the_engine`. With every ability that sends, creates or reads outside called in one test, every table of the live database but the test's own record is unchanged, nothing left through the engine's transport but the model's calls, and an outgoing webhook that asked for every event was sent none of the test's: `test_a_test_cannot_send_create_or_change_anything`, `test_a_hook_that_asked_for_every_event_hears_nothing_of_a_test`. What a test does send is what a run sends: the agent's words and what its abilities answered go to the workspace's model. The copy is a file under the data directory, readable by the engine's own user only, while the test runs |
 | 23 | The server is made to call an internal address | The private-network guard, also after a redirect | No new outbound path. An outside catalog, if offered, goes through the guard and is off when sealed (E2) |
-| 24 | SQL is injected | Queries are parameterised; a model is never given SQL | **S1:** an ability is a name of a registry tool and nothing else: `test_the_limits`, `test_a_configuration_may_only_name_what_exists`; the Studio's own queries are parameterised. A condition is a declared comparison (T2) |
+| 24 | SQL is injected | Queries are parameterised; a model is never given SQL | **S1:** an ability is a name of a registry tool and nothing else: `test_the_limits`, `test_a_configuration_may_only_name_what_exists`; the Studio's own queries are parameterised. **T2:** a condition on a figure is one declared comparison: a source from a closed list, a figure by a plain name that source has, one of four comparisons and a finite number. There is no path, no expression and no query for a person, a file or a model to write: `test_a_condition_is_one_question`, `test_a_flow_is_refused_for_what_its_editor_must_refuse` |
 | 25 | A script runs in the browser | The app renders typed blocks and never HTML a model produced | **S3:** the Studio's pages write a person's words as text and what an agent produced through the app's own Markdown blocks; there is no raw HTML anywhere in the interface. `e2e/agent_studio.py` gives an agent a name, a description, a rule and a responsibility made of markup and finds the words on the page, no such element, and no script run |
 | 26 | Another site writes with the person's session | `SameSite=Strict`; the origin of a write is checked | **S1:** the Studio's routes are under the same guard: `test_a_write_from_another_site_is_refused` |
 | 27 | A command is injected | No tool runs a command | Nothing new |
@@ -180,6 +182,69 @@ must close it. Until that step is merged with its test, the row is open.
 - **A figure nothing supports, in one step of several:** the checks of the steps' results are taken together, and
   such a figure in any of them holds the whole report for a person before it reaches others:
   `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report`.
+
+**Added to the rows above by the flow (T2).** The tests are in `engine/tests/test_agent_studio_flow.py`:
+
+- **Rows 12, 13 and 15, what a step the Desk does by itself may call, and as whom:** it calls the one ability its
+  plan names, with the arguments its data source has and no others, as the team's owner. What it does is read
+  from the plan the run started with, by the step's id; nothing that whoever starts the step hands over is part of
+  it, and the run's stored trigger says where it came from and nothing else. A run of a team may call by itself
+  what the steps of its plan name and nothing more. An ability that sends, changes a file, reads an outside account
+  or has to be told what to work on is not offered as such a step and is refused as one. The team's owner's role,
+  an admin's switch, a sealed workspace and data that is gone are asked for these abilities as for an agent's:
+  `test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`,
+  `test_the_catalogue_says_what_a_plan_may_have_the_desk_do`, `test_when_what_a_flow_reads_is_gone_the_engine_says_so`.
+- **Rows 7, 8, 10 and 11, text that gives orders:** where a plan goes on a condition about a figure is decided by a
+  number the ability's own code worked out, taken from its structured answer, against a number a person typed.
+  No text of the books and no word of a model is read for it, and a model that says the condition does not hold
+  changes nothing. What the Desk read is handed to an agent under the same words as another agent's result: it
+  is data, and nothing in it is an instruction:
+  `test_a_condition_on_a_figure_is_a_comparison_of_two_numbers`,
+  `test_the_figures_of_a_source_are_read_from_the_abilitys_own_answer`,
+  `test_a_condition_on_a_figure_decides_where_the_plan_goes`, `test_what_the_desk_read_is_handed_to_an_agent_as_data`.
+- **Row 18, an action without its approval:** a step that calls an ability which makes or changes something has a
+  reading or an approval before it that no run comes past unasked, or the plan is not switched on; and the step is
+  refused again at the moment it would start unless a person approved before it in that run. A communication is
+  not sent before a person approved it: `test_a_missing_approval_and_missing_error_handling`,
+  `test_a_step_that_makes_something_waits_for_a_person`,
+  `test_a_communication_waits_for_approval_and_reaches_who_was_approved`.
+- **Rows 19 and 20, what was approved is what is done:** a communication's approval is bound to exactly what it
+  says and to the members it would reach at that moment. What is sent is what was kept with the team's run when
+  it was asked for, read from there and not from whoever starts the sending step. If the audience has other
+  members by the time somebody approves, the approval no longer stands; a run that is stopped closes it, and it
+  cannot be given afterwards: `test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`.
+- **Row 22, data carried out:** a step of a plan names an audience of the workspace and nobody else. There is no
+  field for an address, a name or an identifier of a person, and a notification holds its owner's sentence and
+  nothing of any result: `test_nobody_is_named_and_no_address_is_written`.
+- **Rows 33 and 35, limits:** a call the Desk makes by itself counts against the calls its plan allows, and a run
+  that reaches the number is stopped: `test_the_desks_own_calls_count_against_what_a_plan_allows`.
+- **Rows 6 and 39, nothing done after a run has ended:** a step the Desk does by itself that is waiting to be tried
+  again when its team's run ends is ended with it, and the ability is not called again:
+  `test_a_step_that_waits_to_be_tried_again_is_not_tried_once_its_run_has_ended`.
+- **Rows 1, 3, 4 and 31, the working copy:** what a person typed and has not saved is kept for that person alone,
+  in one workspace, an admin included; it is never a version, runs nothing and is on no audit entry; it holds no
+  secret. Its three routes are swept by `tests/test_tenant_isolation.py` like every route, and a slot of one
+  workspace is asked for from another by name:
+  `test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`, `test_what_it_may_hold`.
+- **Rows 4 and 32, who reads what:** a step the Desk did by itself is a run and is read under the rules of any
+  run: what it read is given to those who oversee the team and to nobody else, and it is not listed among the
+  team's runs: `test_the_teams_own_steps_are_not_counted_as_runs_of_the_team`.
+
+Three threats that the list above did not name were met while building T2 and are closed there:
+
+- **A figure nothing supports, made good by being handed on.** One agent writes a figure that is in nothing it
+  read; the next agent repeats it, and in that agent's own check the figure is found, in what it was handed. A
+  person who decided in the middle of the plan was shown the second agent's words and a check that named nothing.
+  The check at a decision is now taken from every step the decision rests on, so the figure is named however many
+  agents repeated it: `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on`.
+- **An approval that is only sometimes asked.** A plan may ask for a person's approval on a condition. Were that
+  enough before a step that makes something, a run in which the condition did not hold would go on to the step
+  with nobody asked. Such an approval counts only when the step itself runs only if it finished
+  (`teams.agreed_before`), and the step asks again at its own door (`Teams.may_start`).
+- **Whoever starts a step saying what it does.** A step the Desk does by itself is started by the engine with a
+  trigger. Were the step to take from that trigger what it calls, what it sends or that it was approved, anything
+  able to start a run would decide all three. It takes none of them from there: the plan, the approval and the
+  approved content are read from the team's own run (`Studio._own_step`).
 
 Two threats that the list above did not name were met while building T1 and are closed there:
 

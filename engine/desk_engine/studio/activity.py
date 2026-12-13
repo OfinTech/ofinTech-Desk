@@ -24,6 +24,7 @@ from .abilities import ability_tools
 from .compile import DELIVER, REVIEW, WORK
 from .figures import WORDS as HELD
 from .scope import REAL
+from .teams import not_an_own_step
 from .trial import _cost
 
 if TYPE_CHECKING:
@@ -46,13 +47,19 @@ EVENTS = ("started", "called", "asked", "approved", "rejected", "changes", "clos
           "ended")
 # What an approval was asked for, as an event tells it: a result read before it is delivered, a reading in the
 # middle of a team's plan (after which the plan goes on and nothing is delivered), or an action the agent proposed.
-ASKED = ("review", "reading", "action")
+ASKED = ("review", "reading", "go_ahead", "sending", "action")
+# what a decision in the middle of a team's plan is, by the kind of the step that asked for it
+_IN_A_PLAN = {"review": "reading", "approval": "go_ahead", "message": "sending"}
 
 
 def asked_for(kind: str, arguments: Any) -> str:
-    """Which of the three an approval is, from what is written beside it and what it was asked with."""
+    """Which of them an approval is, from what is written beside it and what it was asked with: a result before
+    it is delivered, a call that writes or sends, or, in the middle of a team's plan, a reading, an agreement to
+    go on, or a communication before it is sent."""
     asked_with = arguments if isinstance(arguments, dict) else loads(arguments, {}) or {}
-    return "reading" if kind == "review" and asked_with.get("checkpoint") else kind
+    if kind == "review" and asked_with.get("checkpoint"):
+        return _IN_A_PLAN.get(str(asked_with.get("as") or "review"), "reading")
+    return kind
 
 
 def _short(value: Any, limit: int = ARGUMENT_CHARS) -> Any:
@@ -236,9 +243,11 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
     def agent(agent_id: str | None) -> dict[str, Any]:
         return {"id": agent_id, "name": agents.get(agent_id or ""), "deleted": agent_id not in agents}
 
+    # a step a team's plan has the Desk do by itself is told by the team's own run, not as a run of its own
     runs = engine.db.all("SELECT id, agent_id, status, reason, trigger, slot, attempt, started_at, finished_at, started_by "
                          "FROM workflow_runs WHERE workspace_id = ? AND agent_id IS NOT NULL AND mode = ? AND "
-                         "started_at < ? ORDER BY started_at DESC LIMIT ?", (ws_id, REAL, top, limit + 1))
+                         f"started_at < ? AND {not_an_own_step()} ORDER BY started_at DESC LIMIT ?",      # noqa: S608
+                         (ws_id, REAL, top, limit + 1))
     asked = engine.db.all("SELECT a.id, a.tool, a.status, a.created_at, a.decided_by, a.result, a.arguments, b.kind, b.void, "
                           "b.agent_id, b.run_id FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE "
                           "a.workspace_id = ? AND a.created_at < ? ORDER BY a.created_at DESC LIMIT ?", (ws_id, top, limit + 1))

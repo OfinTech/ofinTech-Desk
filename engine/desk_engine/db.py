@@ -1018,6 +1018,20 @@ MIGRATIONS: list[str] = [
     ALTER TABLE workflow_runs ADD COLUMN team_step TEXT;
     CREATE INDEX ix_runs_team ON workflow_runs(team_run_id) WHERE team_run_id IS NOT NULL;
     """,
+    # 32 — Agent Studio, a working copy (desk_engine/studio/working.py): what a person had in the builder and has
+    #      not saved, kept for that person alone under the record it is of (or "new", "new-team"). It is never a
+    #      version, is never compiled and never runs; saving goes through the record's own route.
+    """
+    CREATE TABLE agent_working_copies (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        config TEXT NOT NULL,
+        base_version INTEGER,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (workspace_id, user_id, slot)
+    );
+    """,
 ]
 
 

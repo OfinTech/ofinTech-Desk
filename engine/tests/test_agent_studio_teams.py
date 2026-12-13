@@ -147,7 +147,7 @@ class ThePlan(unittest.TestCase):
                          ["team_condition_not_before"])
         self.assertEqual(codes(step("a", ag(1)), step("b", ag(2), needs=["a"], when={"step": "a", "is": "done"})), [])
         # a reading has something to read, and a plan has work in it
-        self.assertEqual(codes(step("read")), ["team_reading_needs_nothing", "team_no_agent_step"])
+        self.assertEqual(codes(step("read")), ["team_reading_needs_nothing", "team_no_work"])
         self.assertEqual(codes(step("a", ag(1)), step("read", needs=["a"])), [])
         # a step no run could ever come to: two conditions on the way to it cannot both hold
         never = [step("a", ag(1)), step("b", ag(2), needs=["a"], when={"step": "a", "is": "failed"}),
@@ -183,8 +183,13 @@ class ThePlan(unittest.TestCase):
         # of a step that was not run there is nothing to ask, whatever the question
         self.assertEqual({asked(o, status="skipped") for o in ("done", "failed", "exceptions", "no_exceptions", "figures_not_traced")},
                          {None})
-        # and nothing a step produced is part of the question at all
-        self.assertEqual(set(When.model_fields), {"step", "outcome"})
+        # and no word a step produced is part of the question at all: beside how it went, a condition may ask about
+        # one figure the Desk's own code read from the books (tests/test_agent_studio_flow.py), which is a number
+        self.assertEqual(set(When.model_fields), {"step", "outcome", "figure", "op", "value"})
+        for not_a_number in ({"op": "contains", "value": 1}, {"op": "gt", "value": "what the agent wrote"},
+                             {"op": "gt", "value": [1]}, {"op": "eq", "value": 1}):
+            with self.assertRaises(ValidationError, msg=str(not_a_number)):
+                When.model_validate({"step": "a", "figure": "total"} | not_a_number)
 
     def test_a_steps_heading_is_a_persons_words_like_any_other(self) -> None:
         """It stands in the report and in what a later step is handed, so it is kept as every word of an agent is:
@@ -219,6 +224,8 @@ class Plans(People):
         super().setUp()
         self.scripts: dict[str, Any] = {}
         self.heard: list[tuple[str | None, str, dict[str, Any]]] = []
+        self.heard_at: list[float] = []                  # when the model heard each of them
+        self.marks: dict[str, str] = {}                  # the mark the model knows each agent made here by
         self.h.router.add("POST", MODEL, self.model)
 
     # -- the model ---------------------------------------------------------------------------------------------
@@ -227,6 +234,7 @@ class Plans(People):
         said = "\n".join(str(m.get("content") or "") for m in body["messages"] if m.get("role") == "user")
         mark = next((m for m in self.scripts if m in said), None)
         self.heard.append((mark, said, body))
+        self.heard_at.append(time.time())
         script = self.scripts.get(mark or "")
         return self.answer(request, script.pop(0) if script else "Done.")
 
@@ -269,6 +277,7 @@ class Plans(People):
         if on:
             self.call(who, "POST", f"/agents/{aid}/activate", 200)
         self.scripts.setdefault(f"part-{mark}.", [])
+        self.marks[aid] = f"part-{mark}."
         return aid
 
     def team(self, steps: Any, who: str = "editor", *, on: bool = True, **over: Any) -> str:
@@ -297,7 +306,27 @@ class Plans(People):
         return json.loads(self.row(run_id)["context"])["steps"]["work"]["output"]
 
     def under_way(self, run_id: str, *names: str) -> None:
-        self.until(lambda: all(self.stands(run_id).get(n) == "running" for n in names))
+        """These steps are under way, and each has got to where it stays until the test lets it go on: the plan
+        says it is running, the step's own run has come to its assistant, and the model has heard from its agent
+        since that run started. The plan says "running" as soon as the step's run is written, while the engine,
+        on its own thread, is still on its way to the model. A test that then writes into a row by hand, moves a
+        clock or stops something would do so at a moment that differs from one run of the test to the next."""
+        def there() -> bool:
+            stands = self.stands(run_id)
+            if not all(stands.get(n) == "running" for n in names):
+                return False
+            for c in self.children(run_id):
+                if c["team_step"] not in names or c["finished_at"] is not None:
+                    continue
+                mark = self.marks.get(c["agent_id"])
+                if mark is None:
+                    continue                                 # a step the Desk does by itself asks no model
+                if c["status"] == "running":
+                    return False
+                if not any(m == mark and at >= c["started_at"] for (m, _, _), at in zip(self.heard, self.heard_at)):
+                    return False
+            return True
+        self.until(there)
 
     def calls_of(self, run: dict[str, Any]) -> list[tuple[str, str]]:
         """The calls of one step's run, as the conversation it worked in recorded them."""
@@ -601,7 +630,7 @@ class NoUnauthorisedPath(Plans):
             self.assertTrue(seen["result_hidden"], who)
             # how the plan went, step by step, in the words of the plan itself
             self.assertEqual([(s["id"], s["kind"], s["title"], s["status"]) for s in seen["team"]["steps"]],
-                             [("recon", "agent", "Bank", "done"), ("read", "review", "read", "done"),
+                             [("recon", "agent", "Bank", "done"), ("read", "review", "", "done"),
                               ("report", "agent", "Report", "done")], who)
             self.assertIsNone(seen["team"]["used"], who)                            # what it used is a cost
             part = self.call(who, "GET", f"/agents/{report}/runs/{child['id']}", 200)
@@ -1287,7 +1316,7 @@ class CarryingOut(Plans):
         # 1. what is asked, of whom, and what the card says
         run_id, asked = to_the_reading()
         self.assertEqual((asked["tool"], json.loads(asked["arguments"]), asked["requested_by"]),
-                         ("workflow.approval", {"step": 0, "checkpoint": "read"}, self.ids["editor"]))
+                         ("workflow.approval", {"step": 0, "checkpoint": "read", "as": "review"}, self.ids["editor"]))
         self.assertEqual(self.stands(run_id), {"recon": "done", "spend": "done", "read": "asking", "report": "pending"})
         bound = self.bound(asked["id"])
         self.assertEqual((bound["kind"], json.loads(bound["recipients"]), bound["agent_id"]), ("review", [], tid))

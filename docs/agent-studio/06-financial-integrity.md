@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step T1: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T2: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -57,10 +57,47 @@ the team's owner (`tests/test_agent_studio_teams.py`:
 `test_a_figure_nothing_supports_in_any_step_holds_the_whole_report`). The report itself is put together by code:
 the Desk's own first line counts steps, and no figure is added, taken out or worked out by it.
 
+**A decision in the middle of a plan** (T2: a reading, an approval, a communication before it is sent). The person
+is shown what the steps the decision waits for produced. A check that looked only at those steps would miss a
+figure that an earlier agent made up and a later one repeated, because the later step did read it, in what it was
+handed. So the check on such a card is taken from every step that ends before the decision, directly or through
+others: the figure is named there however many agents passed it on, before anything is sent
+(`tests/test_agent_studio_flow.py`: `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on`,
+`test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`). The count beside it (`in_result`) is then of
+the figures in all those steps' results, not only of the ones in the text on the card.
+
 What this does and does not mean. A figure that is named may be right: it may come from something the check does
 not read, or be a rounding the check does not recognise. A person decides, which is the point. And a figure that
 is *not* named was found in what the agent read; whether the agent read the right thing is not something this
 check knows.
+
+## A figure the Desk reads by itself
+
+Since T2 a step of a team's plan can read the books with no model asked (`studio/sources.py`): the Desk calls one
+of its own reading abilities and keeps the answer. Three things are done with it, and in none of them is a number
+worked out a second way.
+
+- **It is handed on as it was answered.** The ability's own words become the step's result, and an agent that
+  waits for the step is handed them as data. A figure the agent then repeats is found by the check in what it was
+  handed (`test_what_the_desk_read_is_handed_to_an_agent_as_data`).
+- **A condition can ask about a figure in it.** Each source names, for a few figures, where in the ability's
+  *structured* answer the number stands: what customers owe in all, older than 30 days, older than 90; the bank
+  difference; months of cash; each KPI. The condition compares that number with one a person typed, both rounded
+  to two decimal places. The text of the answer is not read for it, so nothing written in the books or by a model
+  can move it. A share is kept as a person says it: the KPIs page computes a gross margin of 0.5975 and the
+  condition is asked about 59.75 (`test_a_share_is_asked_as_a_person_says_it`).
+- **A figure that is not there is nothing, never nought.** A KPI the ledger cannot give, an answer that is not what
+  the ability usually gives, a step that did not finish: the condition cannot be asked, the step it guards is not
+  run, and the run says `condition_not_asked` (`test_a_condition_on_a_figure_is_a_comparison_of_two_numbers`,
+  `test_the_figures_of_a_source_are_read_from_the_abilitys_own_answer`).
+
+What the sources read on the first invented company was held against `expected.json`, the same file as below, in
+`test_what_a_data_source_reads_is_what_was_worked_out_apart_from_the_engine`, local run of 13 December 2026 (see
+`20-implementation-progress.md`): receivables 1,119,075.73 in all, 599,876.13 older than 30 days, 289,127.89 older
+than 90, and what was paid ahead; payables in all and paid ahead; the bank difference of 56,300.13 with four lines
+only in the ledger and two only on the statement; cash 171,482.49, 25,926.23 a month, 6.61 months; the month's
+expenses as the cost accounts add up; and five KPIs against what the KPIs page itself computes. A source reads the
+latest month of the ledger; a plan cannot name another.
 
 ## When the data is not there
 
@@ -70,7 +107,10 @@ all. From S9 a run does not start in that state: a time of the timetable is pass
 lists what each ability is missing, and a run started by hand is refused with the same words. No model is asked to
 report on books that are not there, and nothing is delivered
 (`test_when_the_data_is_gone_the_engine_says_so_and_no_model_is_asked`). Missing data is never a zero: the
-abilities that find no ledger answer that there is none.
+abilities that find no ledger answer that there is none. The same holds for a team whose plan has the Desk read
+a source whose books are gone: the run does not start, and where the books go away in the middle of a run the
+step fails and reads nothing from anywhere else (`test_when_what_a_flow_reads_is_gone_the_engine_says_so`,
+`test_a_step_the_desk_does_that_cannot_finish_is_a_step_that_did_not_finish`).
 
 ## What the answers were held against
 
@@ -214,6 +254,8 @@ never handed what the failed try had read.
 
 - Amounts are compared to the cent, with no tolerance. The engine rounds to two decimals where it reports; the
   script rounds each amount to two decimals where it creates it.
+- A condition of a plan rounds the figure and the person's number to two decimal places and then compares them
+  exactly: 5,000.004 is not more than 5,000. Two numbers closer than half a cent are the same number to it.
 - An ability's structured answer is compared field by field. For a run of an agent, the text the model was given
   is searched for the figure as it is printed (`1,119,075.73`).
 - The Anomalies page ignores amounts under one per cent of the average revenue of three months (4,990.59 on these
@@ -223,6 +265,11 @@ never handed what the failed try had read.
 ## What this does not show
 
 - That a real model follows a template's instructions. Every run in the tests is a script.
+- That the number a condition is set against is the right limit for the business. The Desk compares; a person
+  chose the figure and typed the number.
+- That a source's figure means what a reader takes it to mean in every set of books. Each is the number its own
+  page shows (older than 30 days is counted from the document's date, the bank difference has no sign), and was
+  held against one invented company.
 - That a figure which the check found is the right figure for the sentence it stands in. The check finds a
   figure in what the agent read; it does not read the sentence.
 - That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.

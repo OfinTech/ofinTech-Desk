@@ -166,7 +166,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
           </span>
         </div>
       )}
-      <Problems items={a.problems} abilities={abilities} steps={planNames(config.team, agents)} />
+      <Problems items={a.problems} abilities={abilities} steps={planNames(config.team, agents, abilities)} />
 
       <div className="studio-cols">
         <div className="stack">
@@ -218,7 +218,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
             )}
             {runList.older !== null && <div className="panel-pad"><button className="btn small" onClick={() => loadRuns(runList.older ?? undefined).catch(() => undefined)}>{tr("Show earlier runs")}</button></div>}
           </section>
-          {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} mayStop={a.can.stop} onClose={() => setRunId(null)}
+          {runId && <RunPanel agentId={a.id} runId={runId} mine={mine} mayStop={a.can.stop} abilities={abilities} onClose={() => setRunId(null)}
             onChanged={() => { reload(); }} />}
         </div>
       </div>
@@ -314,8 +314,8 @@ function VersionModal({ agentId, version, mine, agents, onClose }: { agentId: st
 }
 
 /** One run: how it went, step by step, and what it produced. It is read again while the run is under way. */
-function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agentId: string; runId: string; mine: boolean;
-  mayStop: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
+function RunPanel({ agentId, runId, mine, mayStop, abilities, onClose, onChanged }: { agentId: string; runId: string; mine: boolean;
+  mayStop: boolean; abilities: Ability[]; onClose: () => void; onChanged: () => void }): ReactNode {
   const { ws } = useApp();
   const path = wsPath(ws, `/agents/${agentId}/runs/${runId}`);
   const r = useLoad(() => get<any>(path), [agentId, runId]);
@@ -339,6 +339,9 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
   const d = r.data;
   const plan: TeamProgress | null = d.team || null;
   const partOf: PartOf | null = d.part_of || null;
+  // a step of a team's plan that the Desk did by itself is a run of the team with one step: a call of one ability
+  // by the Desk's own code, or a telling of the people the plan names
+  const ownStep = partOf && partOf.team?.id === agentId ? ((d.timeline || []).some((s: any) => s.type === "notify") ? "tells" : "direct") : null;
   const result = String(d.context?.steps?.work?.output || "");
   const thread = (d.timeline || []).find((s: any) => s.thread_id)?.thread_id;
   const open = RUN_WORKING.includes(d.status) || d.status === RUN_WAITING;
@@ -369,7 +372,9 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
       {partOf && <p className="small" style={{ margin: 0 }}>{partOf.team
         ? filled(tr("This run is a step of a run of the team {name}."), { name: partOf.team.name })
         : tr("This run was a step of a run of a team that has been deleted.")}{" "}
-        {tr("What it produced went into the team's report; it was not delivered by itself.")}
+        {ownStep === "tells" ? tr("The Desk did it by its own code: it told the people the plan names, and no model was asked.")
+          : ownStep === "direct" ? tr("The Desk did it by its own code, and no model was asked. What it produced went to the steps of the plan that wait for it.")
+            : tr("What it produced went into the team's report; it was not delivered by itself.")}
         {partOf.team && <>{" "}<a href={`#/agents/${partOf.team.id}?run=${partOf.run_id}`}>{tr("Open the team's run")}</a></>}</p>}
       {(slot || d.attempt > 1 || d.status === RUN_WAITING) && (
         <ul className="studio-plain small">
@@ -388,14 +393,15 @@ function RunPanel({ agentId, runId, mine, mayStop, onClose, onChanged }: { agent
         {(d.timeline || []).map((s: any) => (
           <li key={s.id} className={`tl tl-${String(s.status).replace(" ", "-")}`}>
             <div className="spread">
-              <strong className="small">{s.type === "team" ? tr(PLAN_STEP_WORDS) : STEP_WORDS[s.id] ? tr(STEP_WORDS[s.id]) : s.name}</strong>
+              <strong className="small">{s.type === "team" ? tr(PLAN_STEP_WORDS) : ownStep === "direct" ? tr("The Desk reads or does this by its own code")
+                : ownStep === "tells" ? tr("The people it is for are told") : STEP_WORDS[s.id] ? tr(STEP_WORDS[s.id]) : s.name}</strong>
               <span className="xs muted">{tr(RUN_STEP_WORD[s.status] || s.status)}</span>
             </div>
             {s.error && <div className="xs neg" dir="auto">{s.error}</div>}
           </li>
         ))}
       </ol>}
-      {plan && <PlanProgress team={plan} />}
+      {plan && <PlanProgress team={plan} abilities={abilities} teamId={agentId} />}
       {a && !a.hidden && a.events.length > 0 && (
         <div>
           <h4 className="small studio-part">{tr("What happened")}</h4>
@@ -449,7 +455,8 @@ function RunDetails({ a }: { a: RunActivity }): ReactNode {
               {(a.decisions || []).map((x) => (
                 <li key={x.approval_id}>
                   <a href={`#/agents/approvals?approval=${x.approval_id}`}>{x.what === "review" ? tr("The result, before delivery")
-                    : x.what === "reading" ? tr("What the plan had produced so far") : <bdi>{x.title}</bdi>}</a>
+                    : x.what === "reading" ? tr("What the plan had produced so far") : x.what === "go_ahead" ? tr("Going on with the plan")
+                      : x.what === "sending" ? tr("A communication, before it is sent") : <bdi>{x.title}</bdi>}</a>
                   {": "}{x.outcome === "approved" ? filled(tr("approved by {name}"), { name: x.by || "—" })
                     : x.outcome === "rejected" ? filled(tr("rejected by {name}"), { name: x.by || "—" })
                       : x.outcome === "changes" ? filled(tr("{name} asked for changes"), { name: x.by || "—" })

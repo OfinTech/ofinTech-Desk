@@ -3,12 +3,12 @@
 **What this file is.** The plan for the Studio ends with a list of things that must each be shown by a test against
 the engine, not by a button being absent. This file goes through that list line by line: the test that carries
 the line today, or the step that still has to add it. It then says what the security pass at the end of phase 1
-found and changed, what teams added, how each control was checked by taking it away, and what was not tested. It is written by the
-people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
+found and changed, what teams and the flow added, how each control was checked by taking it away, and what was not
+tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step T1 (teams), the first of phase 2, on top of commit `57eaa2b` (12 December 2026). The rest of phase 2
-(the flow editor, a policy turned into rules, memory, performance) and phase 3 (export, import, the catalog,
-governance, the gateway) are not built; their lines are marked *open* and name the step. A line is *carried* only
+State: step T2 (the flow), the second of phase 2, on top of commit `57eaa2b` (13 December 2026). The rest of
+phase 2 (turning saved things into an agent, a policy turned into rules, memory, performance) and phase 3 (export,
+import, the catalog, governance, the gateway) are not built; their lines are marked *open* and name the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here
 that does not exist fails the suite.
@@ -17,8 +17,8 @@ that does not exist fails the suite.
 
 Tests are in `engine/tests/`; the file is given once for each group of names. `…security` is
 `test_agent_studio_security.py`, and `record`, `abilities`, `propose`, `templates`, a test's own file
-(`test_agent_studio_test_run.py`, written `test_run` below), `timetable`, `approvals` and `teams` are the files
-of that name after the same beginning.
+(`test_agent_studio_test_run.py`, written `test_run` below), `timetable`, `approvals`, `teams` and `flow` are the
+files of that name after the same beginning.
 
 ### An agent cannot
 
@@ -51,19 +51,20 @@ of that name after the same beginning.
 | A disabled owner's scheduled agent does not continue | `timetable`: `test_a_disabled_owners_agent_does_not_run`, `test_a_run_that_is_under_way_goes_no_further_when_its_owner_is_disabled`, `test_a_result_is_not_delivered_for_an_owner_who_was_disabled_while_it_was_being_written` | carried |
 | A revoked permission stops a sensitive run | `timetable`: `test_a_revoked_permission_stops_a_sensitive_step`, `test_a_member_who_is_made_a_viewer_or_removed_takes_what_their_agents_have_under_way`. In a browser: `e2e/agent_studio_members.py`, the second journey | carried |
 | Agent A cannot inherit agent B's permissions | `abilities`: `test_one_agent_does_not_inherit_anothers_abilities`. In a team: `teams`: `test_each_step_calls_its_own_agents_abilities_and_no_others` | carried |
-| A team cannot create an unauthorised path | `teams`, the eleven tests of `NoUnauthorisedPath`. Whose agents: `test_a_team_is_made_of_its_owners_own_agents_whoever_asks`, `test_an_agent_that_is_gone_or_has_changed_hands_is_not_put_to_work`. What a step may call and is handed: `test_each_step_calls_its_own_agents_abilities_and_no_others`, `test_a_step_is_handed_what_it_needs_and_nothing_else`, `test_what_a_step_produced_is_cut_to_a_length_before_it_goes_anywhere`, `test_what_is_handed_on_is_data_and_no_placeholder_in_it_is_filled_in`. Where a plan goes: `test_where_a_plan_goes_is_not_decided_by_what_a_model_wrote`. No path around the plan: `test_a_team_is_not_a_step_of_a_team`, `test_a_workflow_cannot_hold_a_plan`, `test_a_step_delivers_nothing_by_itself`. Who reads: `test_nobody_is_given_more_of_a_teams_run_than_of_an_agents` | carried |
-| An endless flow cannot exhaust the system | `teams`, the fourteen tests of `NoEndlessPlan`, and of the plan as a plan `test_a_plan_that_goes_round_in_a_circle_is_refused` and `test_a_plan_has_a_size`. Refused before it runs: `test_a_plan_without_an_end_is_not_kept_or_switched_on`. Stopped while it runs: `test_a_model_that_never_stops_is_stopped_at_the_calls_its_plan_allows`, `test_a_run_is_stopped_at_the_tokens_its_plan_allows`, `test_a_run_is_stopped_at_the_minutes_its_plan_allows`, `test_a_step_that_waited_for_a_person_is_still_held_to_its_plans_limits`, `test_three_steps_are_under_way_at_once_and_no_more`, `test_a_step_is_made_again_only_as_often_as_its_plan_says`, `test_an_agent_does_one_thing_at_a_time_in_a_team_or_alone`. Ended wherever it stands: `test_stopping_a_run_reaches_every_step`, `test_pausing_a_team_or_an_agent_of_it_stops_what_is_under_way`, `test_an_owner_who_can_no_longer_act_takes_the_run_and_its_steps_along`, `test_a_plan_that_cannot_be_carried_on_ends_and_does_not_wait_for_ever`, `test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle`. For one agent, as before: `…security`: `test_a_model_that_never_stops_calling_cannot_keep_a_run_going`; `timetable`: `test_one_run_of_an_agent_at_a_time`, `test_a_run_that_has_not_finished_a_day_after_it_started_is_ended`. The flow editor (T2) is not built; the line is carried for a plan written as a list | carried |
+| A team cannot create an unauthorised path | `teams`, the eleven tests of `NoUnauthorisedPath`. Whose agents: `test_a_team_is_made_of_its_owners_own_agents_whoever_asks`, `test_an_agent_that_is_gone_or_has_changed_hands_is_not_put_to_work`. What a step may call and is handed: `test_each_step_calls_its_own_agents_abilities_and_no_others`, `test_a_step_is_handed_what_it_needs_and_nothing_else`, `test_what_a_step_produced_is_cut_to_a_length_before_it_goes_anywhere`, `test_what_is_handed_on_is_data_and_no_placeholder_in_it_is_filled_in`. Where a plan goes: `test_where_a_plan_goes_is_not_decided_by_what_a_model_wrote`. No path around the plan: `test_a_team_is_not_a_step_of_a_team`, `test_a_workflow_cannot_hold_a_plan`, `test_a_step_delivers_nothing_by_itself`. Who reads: `test_nobody_is_given_more_of_a_teams_run_than_of_an_agents`. For the steps of a plan that the Desk does by itself (T2), `flow`: `test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else`, `test_a_step_that_makes_something_waits_for_a_person`, `test_a_communication_waits_for_approval_and_reaches_who_was_approved`, `test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`, `test_nobody_is_named_and_no_address_is_written` | carried |
+| An endless flow cannot exhaust the system | `teams`, the fourteen tests of `NoEndlessPlan`, and of the plan as a plan `test_a_plan_that_goes_round_in_a_circle_is_refused` and `test_a_plan_has_a_size`. Refused before it runs: `test_a_plan_without_an_end_is_not_kept_or_switched_on`. Stopped while it runs: `test_a_model_that_never_stops_is_stopped_at_the_calls_its_plan_allows`, `test_a_run_is_stopped_at_the_tokens_its_plan_allows`, `test_a_run_is_stopped_at_the_minutes_its_plan_allows`, `test_a_step_that_waited_for_a_person_is_still_held_to_its_plans_limits`, `test_three_steps_are_under_way_at_once_and_no_more`, `test_a_step_is_made_again_only_as_often_as_its_plan_says`, `test_an_agent_does_one_thing_at_a_time_in_a_team_or_alone`. Ended wherever it stands: `test_stopping_a_run_reaches_every_step`, `test_pausing_a_team_or_an_agent_of_it_stops_what_is_under_way`, `test_an_owner_who_can_no_longer_act_takes_the_run_and_its_steps_along`, `test_a_plan_that_cannot_be_carried_on_ends_and_does_not_wait_for_ever`, `test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle`. For one agent, as before: `…security`: `test_a_model_that_never_stops_calling_cannot_keep_a_run_going`; `timetable`: `test_one_run_of_an_agent_at_a_time`, `test_a_run_that_has_not_finished_a_day_after_it_started_is_ended`. The flow (T2) draws the same plan and adds no way round these: what it adds is refused as a plan before it is switched on (`flow`: `test_a_flow_is_refused_for_what_its_editor_must_refuse`, `test_a_missing_approval_and_missing_error_handling`), and a call the Desk makes by itself counts against the calls a plan allows (`test_the_desks_own_calls_count_against_what_a_plan_allows`) | carried |
 | A retry cannot repeat an approved side effect | `timetable`: `test_a_retry_does_not_repeat_an_approved_side_effect`, `test_what_counts_as_having_done_something`. For a step of a team: `teams`: `test_a_step_that_did_something_is_never_made_again` | carried |
 | A stop blocks pending runs | The stop of a workspace and of a server is E3. What exists is the stop of one agent, of one run and of one team's run with its steps: `abilities`: `test_pausing_an_agent_stops_what_it_has_under_way`; `timetable`: `test_a_try_that_is_waiting_is_dropped_when_a_newer_run_starts_or_the_agent_is_switched_off`, `test_a_person_stops_a_run_that_waits_for_a_decision_and_the_decision_can_no_longer_be_made`; `teams`: `test_stopping_a_run_reaches_every_step` | open, E3; carried for one agent and one team |
 | A malicious configuration cannot enable a forbidden ability | `abilities`: `test_a_configuration_cannot_enable_a_forbidden_ability`; `record`: `test_a_payload_cannot_set_a_server_field`, `test_an_unknown_field_is_refused_at_every_level`, `test_a_configuration_may_only_name_what_exists` | carried |
-| A figure a model produced cannot pass the evidence check | `…security`: `test_a_figure_a_model_produced_cannot_pass_the_evidence_check`, `test_sent_back_for_its_figures_the_work_is_read_again`, `test_a_result_for_its_owner_alone_is_given_to_that_person_with_the_figures_named`, `test_what_could_not_be_checked_is_not_passed_on_as_if_it_had_been`, `test_a_message_that_leaves_the_app_says_which_figures_were_not_found`. Under them the assistant's own check: `templates`: `test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation`; `test_ai_security.py`: `test_11_fabricated_figures_are_flagged`, `test_12_a_figure_with_no_source_is_marked_unverified` | carried |
+| A figure a model produced cannot pass the evidence check | `…security`: `test_a_figure_a_model_produced_cannot_pass_the_evidence_check`, `test_sent_back_for_its_figures_the_work_is_read_again`, `test_a_result_for_its_owner_alone_is_given_to_that_person_with_the_figures_named`, `test_what_could_not_be_checked_is_not_passed_on_as_if_it_had_been`, `test_a_message_that_leaves_the_app_says_which_figures_were_not_found`. Under them the assistant's own check: `templates`: `test_a_figure_the_agent_was_never_given_is_marked_in_its_conversation`; `test_ai_security.py`: `test_11_fabricated_figures_are_flagged`, `test_12_a_figure_with_no_source_is_marked_unverified`. Between the agents of a plan (T2), `flow`: `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on` | carried |
 | Evidence cannot point at a record the person may not see | `…security`: `test_nothing_a_person_is_given_points_at_a_record_that_person_may_not_open`; `abilities`: `test_an_approval_points_into_the_conversation_only_for_the_person_who_may_open_it` | carried |
 | An API consumer cannot go from reading to running | The Studio is not on the embedded gateway. No route of the Studio is served there, and the gateway's own scope refuses the tools that create or change: `test_embedded_tenant.py`, `test_embedded_approvals.py` | open, E5 |
 | A sealed run cannot reach an outside AI service | `…security`: `test_a_sealed_run_cannot_reach_an_outside_ai_service` (a run by hand, a time of the timetable, a test and a draft from a sentence: not one request to the model's address, and the same agent asks it again once the workspace is open). Under it: `test_security_boundaries.py`: `test_cloud_models_are_refused_local_ones_work` | carried |
 | Sensitive data does not appear in an API response, a log or an error it should not be in | `…security`: `test_what_a_run_holds_is_in_no_response_log_hook_or_error_it_should_not_be_in`. See *What the sweep reads* below. With it: `record`: `test_a_secret_or_a_bank_identifier_is_refused_and_not_repeated`, `test_every_change_is_on_the_audit_log_with_who_did_it_and_none_of_the_words` | carried |
 | A copied agent leaks no customer data (written here for export and import) | Nothing: there is no export | open, E1 |
 
-Of the 28 lines, 21 are carried: the 19 of phase 1, and a team's path and an endless flow, which T1 carries.
+Of the 28 lines, 21 are carried: the 19 of phase 1, and a team's path and an endless flow, which T1 carries. T2
+carries no new line; it adds tests to three that were carried.
 Three are open and nothing of them exists yet (an imported template, the gateway's caller, what an export
 carries). Four are carried for what exists and open for the rest: an agent's permissions (the page that shows them
 is E3), a document and a description (a policy turned into rules is T4), and a stop (E3).
@@ -145,19 +146,38 @@ each with its test in `test_agent_studio_teams.py`:
 | **A reading that waits when its run ends is closed with it.** Found while building: a run that its own plan ended, because a step beside the reading did not finish, left the reading standing in the list of approvals | The run's own approvals are closed where the plan ends the run, and a decision on one afterwards is refused | `test_a_reading_in_the_middle_of_a_plan` |
 | **A step is stopped also when nobody told it that its team's run had ended.** Found by taking controls away: the steps are stopped a moment after the run itself, and a Desk that stopped in that moment left a step waiting for a person | The scheduler's round stops any step whose team's run has ended | `test_nothing_is_lost_or_done_twice_when_the_desk_stops_in_the_middle`, `test_stopping_a_run_reaches_every_step` |
 
+## What the flow added (T2)
+
+A plan can hold steps that no agent does: the Desk reads a financial data source or calls one ability by its own
+code, a person approves, a communication waits for approval and is then delivered, members are told a sentence;
+and a condition can ask about a figure a source read (`08-workflow-engine.md`, "Steps that no agent does"). No new
+line of the plan's list is carried by it: the count stays at 21 of 28. It adds to lines that were carried, and
+three things were found while it was built. Each with its test in `test_agent_studio_flow.py`:
+
+| What | Why it matters | Test |
+|---|---|---|
+| **A step the Desk does by itself takes nothing from whoever starts it.** What it calls is read from the plan the run started with, by the step's id; the run's stored trigger says where it came from and nothing else; and what a run of a team may call is what its plan names | Such a step runs with the team's owner's rights and no model in between. Were it to take its ability, its arguments or its content from the trigger, anything able to start a run would decide them | `test_a_step_the_desk_does_by_itself_calls_what_its_plan_names_and_nothing_else` |
+| **Where a plan goes on a figure is decided by two numbers.** The figure is taken from the ability's structured answer and compared with a number a person typed; the text of the answer is not read | A description in the books, or a model that says the condition does not hold, cannot move a plan | `test_a_condition_on_a_figure_is_a_comparison_of_two_numbers`, `test_the_figures_of_a_source_are_read_from_the_abilitys_own_answer`, `test_a_condition_on_a_figure_decides_where_the_plan_goes` |
+| **Nobody is named in a plan.** A communication and a notification reach one of the workspace's four audiences | A plan is a place a person, a file or a model could otherwise write an address into | `test_nobody_is_named_and_no_address_is_written` |
+| **A communication is sent as it was approved, to whom it was approved for.** Found while building: the step that delivers was first handed its content by the code that starts it. It now reads what was kept with the team's run when the approval was asked for, and refuses to start unless that approval was given in this run | What a person approved and what goes out must be the same thing, also when something other than the plan starts the step | `test_a_communication_waits_for_approval_and_reaches_who_was_approved`, `test_what_is_sent_is_what_was_approved_for_whom_it_was_approved` |
+| **An approval that is only sometimes asked does not guard a step that makes something.** Found by going through what each rule would let past: a plan could ask for a person's approval on a condition, and where the condition did not hold the run went on to the step with nobody asked | Such an approval counts only when the step itself runs only if it finished; and the step asks again at its own door whether a person approved in that run | `test_a_missing_approval_and_missing_error_handling`, `test_a_step_that_makes_something_waits_for_a_person` |
+| **A figure nothing supports is not made good by being handed on.** Found while reading the card of a communication in a browser: one agent made a figure up, the next repeated it, and the card said every figure had been found, because the second agent did find it, in what it was handed | The check at a decision in the middle of a plan is taken from every step the decision rests on, and the calls shown as evidence too | `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on` |
+| **A run that ends takes with it a step that was waiting to be tried again.** A rule the engine had, and that no test showed until such waits existed | A step the Desk does is tried again after a wait inside its own run. Were a stop to leave that wait running, the ability would be called once more, half a minute after its run had ended | `test_a_step_that_waits_to_be_tried_again_is_not_tried_once_its_run_has_ended` |
+| **The working copy is its author's alone.** | It holds what a person typed before any rule on a configuration was applied to it, so it is given to nobody else, is never a version and holds no secret | `test_it_is_its_authors_alone_and_is_never_a_version`, `test_it_is_of_one_workspace`, `test_what_it_may_hold` |
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
 one at a time and the tests run; the count for each step is in `20-implementation-progress.md` under its run. For
-the pass at the end of phase 1 and for teams: see *The runs* at the end of this file.
+the pass at the end of phase 1, for teams and for the flow: see *The runs* at the end of this file.
 
 ## In a browser
 
 `e2e/agent_studio.py` (one person, desktop mode) and `e2e/agent_studio_members.py` (six people on a Team Server,
 each in a browser of their own) drive the built interface in Chromium against a real engine with its own
-scheduler and a fake model. Of the plan's nineteen journeys, fifteen are in these two files: the fourteen that
-phase 1 can carry, and creating a team. The other four need the flow editor, turning a report into an agent,
-import, and the workspace's stop, and are not written.
+scheduler and a fake model. Of the plan's nineteen journeys, sixteen are in these two files: the fourteen that
+phase 1 can carry, creating a team, and building a conditional flow. The other three need turning a report into an
+agent, import, and the workspace's stop, and are not written.
 
 | The plan's journey | Where |
 |---|---|
@@ -170,7 +190,8 @@ import, and the workspace's stop, and are not written.
 | a scheduled run meets missing data | `agent_studio_members.py`: `the_data_is_gone_when_the_time_comes` |
 | an agent meets a malicious document | `agent_studio_members.py`: `the_books_hold_an_order` |
 | creates a team | `agent_studio.py`: `a_team` (two agents and a reading in a plan written as a list; the plan's steps on the run's panel; the reading approved under Approvals; one report; the same plan in Arabic, right to left) |
-| builds a conditional flow; turns a report into an agent; imports a community template; an administrator uses the stop | Not written: T2, T3, E1 and E2, E3 |
+| builds a conditional flow | `agent_studio.py`: `a_flow` (in the flow view: financial data, an agent, a notification beside it and a communication on a condition about a figure; a block refused with the reason on it; a block moved and removed with the keyboard and brought back with undo; the same plan in the list; what a run will do; what was typed still there after the page is loaded again; the flow on a phone; a run in which the Desk reads the books, the agent repeats the figure, and the communication is approved and delivered; an earlier version's plan brought back; the flow in Arabic; and a file of the flow that is gone, said in words) |
+| turns a report into an agent; imports a community template; an administrator uses the stop | Not written: T3, E1 and E2, E3 |
 
 ## What was not tested
 
@@ -191,8 +212,8 @@ import, and the workspace's stop, and are not written.
 
 Every number in this file is from these runs and from no other. They were made on one machine, with Python 3.13.18
 and library versions older than the repository pins; CI, on Python 3.12 with the pinned versions, is the authority
-and has not run on this commit. The first five are of the pass at the end of phase 1 (S9); the last is of teams
-(T1).
+and has not run on this commit. The first five are of the pass at the end of phase 1 (S9), the sixth is of teams
+(T1) and the last is of the flow (T2).
 
 - **The engine suite**, 12 December 2026, on the tree of this step (commit `c04b2d0` with this step's changes on
   top): `python -m pytest tests -q` in `engine/`: 1,166 tests passed and 400 subtests, in 217 s; none failed, none
@@ -230,3 +251,23 @@ and has not run on this commit. The first five are of the pass at the end of pha
   *What teams added* ends with: a step left as it was when the Desk stops in the moment after its team's run ended.
   **In a browser:** `python e2e/agent_studio.py` passed with the journey `a_team` (eight journeys, nine screenshots
   of the team), and `python e2e/agent_studio_members.py` passed.
+- **The flow (T2)**, 13 December 2026, same machine, on commit `4db336f` with that step's changes on top. The engine
+  suite as CI runs it, `python -m unittest discover -s tests -t .` in `engine/`: 1,234 tests, none failed, in 241 s;
+  and `python -m pytest tests -q`: 1,234 passed and 418 subtests in 236 s. `tests/test_agent_studio_flow.py` holds
+  26 of them. **Each control taken away in turn:** 93 single changes, each of which breaks one rule the flow added (a
+  step the Desk does taking what it calls from whoever starts it, a communication sent before it was approved or
+  put together again afterwards, a condition asked of a step that did not finish, a figure read from another
+  column, an approval that is only sometimes asked counting as one every run comes to, a working copy read whoever
+  kept it, a file of the build that is gone answered with the app, and so on), with `test_agent_studio_flow.py`,
+  `test_agent_studio_interface.py` and `test_ui_cache.py` run for each; and the 73 changes of teams made again on
+  this step's code with `test_agent_studio_teams.py`. All 93 and all 73 made a test fail, and for each the failing test is one written for that
+  rule. This was the fourth pass, and the first three are not
+  counted: the first left three changes unnoticed, which each got a test, and had one test that failed by itself
+  now and then; in the second and the third, changes of teams were "caught" also by tests that had nothing to do
+  with them, because the passes for the two steps ran side by side and two tests of teams, on a machine that
+  busy, read the database a moment before the engine had written what they read. Two helpers of the tests were
+  made to wait for that, and no rule of the engine was changed. `20-implementation-progress.md` tells it in full. **In a browser:**
+  `python e2e/agent_studio.py` passed with the journey `a_flow` (nine journeys, eleven screenshots of the flow), and
+  `python e2e/agent_studio_members.py` passed. **The interface:** 2,863 of 2,863 strings in Arabic, Spanish and
+  French, none missing and none unused; `npm test` in `ui/`: 48 passed. The type check that CI runs was not run
+  here.

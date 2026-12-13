@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..studio import abilities, templates
+from ..studio import abilities, sources, templates, working
 from ..studio.config import NAME_CHARS, AgentConfig, words
 from ..studio.review import NOTE_CHARS as NOTE_CHARS_APPROVAL
 from ..studio.propose import SENTENCE_CHARS, propose
@@ -108,6 +108,13 @@ class WordsIn(_Strict):
         return value
 
 
+class WorkingCopyIn(BaseModel):
+    """What the builder holds and has not saved. It is not read as a configuration here: it may be half written."""
+    model_config = ConfigDict(extra="forbid")
+    config: dict[str, Any]
+    base_version: int | None = Field(default=None, ge=1, le=10**9)
+
+
 def _aid(ctx: Ctx) -> str:
     return ctx.request.path_params["aid"]
 
@@ -153,6 +160,24 @@ async def template_draft(ctx: Ctx) -> dict[str, Any]:
                                  ctx.request.path_params["name"], _lang(ctx))
 
 
+# -- a working copy: what a person had in the builder and has not saved ----------------------------------------
+@router.get("/api/w/{ws}/agent-working-copies/{slot}", role="editor")
+async def working_copy(ctx: Ctx) -> dict[str, Any]:
+    """This person's own unsaved draft of a new agent, a new team or a record of theirs. Nobody else's."""
+    return await ctx.engine.read(working.read, ctx.engine, ctx.ws_id, ctx.user_id, ctx.request.path_params["slot"])
+
+
+@router.put("/api/w/{ws}/agent-working-copies/{slot}", role="editor", body=WorkingCopyIn)
+async def keep_working_copy(ctx: Ctx) -> dict[str, Any]:
+    b: WorkingCopyIn = ctx.body
+    return working.keep(ctx.engine, ctx.ws_id, ctx.user_id, ctx.request.path_params["slot"], b.config, b.base_version)
+
+
+@router.delete("/api/w/{ws}/agent-working-copies/{slot}", role="editor")
+async def forget_working_copy(ctx: Ctx) -> None:
+    working.forget(ctx.engine, ctx.ws_id, ctx.user_id, ctx.request.path_params["slot"])
+
+
 # -- abilities ------------------------------------------------------------------------------------------------
 @router.get("/api/w/{ws}/agent-abilities", role="viewer")
 async def list_abilities(ctx: Ctx) -> list[dict[str, Any]]:
@@ -160,7 +185,17 @@ async def list_abilities(ctx: Ctx) -> list[dict[str, Any]]:
     could switch an agent on with it right now."""
     def read() -> list[dict[str, Any]]:
         usable = ctx.engine.studio.live(ctx.workspace, ctx.user_id).abilities
-        return abilities.catalog(ctx.engine, ctx.ws_id, _lang(ctx), usable)
+        entries = abilities.catalog(ctx.engine, ctx.ws_id, _lang(ctx), usable)
+        # What a team's plan may have the Desk do by itself: an ability that can be a step with no arguments, and
+        # the financial data sources that stand on an ability, each with the figures a condition may ask about.
+        direct = ctx.engine.studio.teams.direct()
+        standing_on: dict[str, list[dict[str, Any]]] = {}
+        for source in sources.catalog(_lang(ctx)):
+            standing_on.setdefault(source["ability"], []).append({k: v for k, v in source.items() if k != "ability"})
+        for entry in entries:
+            entry["direct"] = entry["id"] in direct and not (entry["parameters"] or {}).get("required")
+            entry["sources"] = standing_on.get(entry["id"], []) if entry["id"] in direct else []
+        return entries
     return await ctx.engine.read(read)
 
 

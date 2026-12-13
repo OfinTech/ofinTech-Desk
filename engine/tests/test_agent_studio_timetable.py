@@ -186,9 +186,15 @@ class Case(unittest.TestCase):
         return self.db.scalar("SELECT status FROM workflow_runs WHERE id = ?", (run_id,))
 
     def until(self, what: Any, timeout: float = 10) -> None:
+        """Waits for something the engine does on its own loop, which is another thread than the test's. Once it
+        holds, the loop is let come round once more before the test goes on: what made it hold was written in the
+        middle of a function of the engine, and that function, with what it left to be done a moment later, has
+        then run to its end. A test that next reads what the same function writes after it reads it then, and not
+        in the moment before, which a busy machine makes long enough to fall into."""
         deadline = time.time() + timeout
         while time.time() < deadline:
             if what():
+                self.h.client.portal.call(asyncio.sleep, 0)
                 return
             time.sleep(0.02)
         raise AssertionError("it did not happen in time")
@@ -1041,9 +1047,11 @@ class TheOwner(unittest.TestCase):
         return self.db.one("SELECT * FROM workflow_runs WHERE agent_id = ? AND mode = 'real' ORDER BY rowid DESC LIMIT 1", (aid,)) or {}
 
     def until(self, what: Any, timeout: float = 10) -> None:
+        """As ``Case.until`` above: once it holds, the engine's loop is let come round once more."""
         deadline = time.time() + timeout
         while time.time() < deadline:
             if what():
+                self.h.client.portal.call(asyncio.sleep, 0)
                 return
             time.sleep(0.02)
         raise AssertionError("it did not happen in time")

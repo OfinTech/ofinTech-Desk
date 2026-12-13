@@ -39,8 +39,9 @@ from ..web import role_at_least
 from ..workflows.engine import audience
 from . import abilities, figures, schedule
 from .compile import DELIVER, WORK
+from .config import RESULT_KINDS
 from .scope import REAL
-from .teams import of_a_team
+from .teams import of_a_team, plan_of_run, step_of_run
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -56,7 +57,7 @@ PAGE, PAGE_MAX = 30, 100
 # What an ability that waits for approval does when it is approved, as a code the interface has words for
 # (ui/src/lib/studio.ts; tests/test_agent_studio_interface.py keeps the two the same). An ability that is not named
 # here is described as "carries out this action", never left without words.
-DELIVERS, ACTS, CONTINUES = "delivers", "acts", "continues"
+DELIVERS, ACTS, CONTINUES, SENDS = "delivers", "acts", "continues", "sends"
 CONSEQUENCES = {
     "gmail_send": "sends_email",
     "gmail_create_draft": "prepares_draft",
@@ -67,7 +68,7 @@ CONSEQUENCES = {
     "drive_import_spreadsheet": "adds_dataset",
     "gmail_import_attachment": "adds_dataset",
 }
-CONSEQUENCE_CODES = tuple(sorted({*CONSEQUENCES.values(), DELIVERS, ACTS, CONTINUES}))
+CONSEQUENCE_CODES = tuple(sorted({*CONSEQUENCES.values(), DELIVERS, ACTS, CONTINUES, SENDS}))
 
 # Why an approval could not be decided as asked, as the code of the refusal.
 NOT_YOURS = "approval_not_yours"
@@ -119,10 +120,18 @@ def reach(engine: Engine, run: dict[str, Any], kind: str, tool: str, arguments: 
     engine would find them now. For an e-mail: the addresses written in it. For a message to a colleague: the
     member the name stands for now. Everything else reaches nobody."""
     ws_id = run["workspace_id"]
-    if kind == REVIEW and checkpoint(arguments):
-        return []               # a reading in the middle of a team's plan: approving lets the plan go on
+    part = checkpoint(arguments) if kind == REVIEW else None
+    if part:
+        # In the middle of a team's plan. A reading and an approval reach nobody: approving lets the plan go on.
+        # A communication reaches the members its step names, the way the team's own results are delivered.
+        told = step_of_run(run, part)
+        delivery = _delivery(engine, run) or {}
+        if told is None or told.kind != "message":
+            return []
+        step: dict[str, Any] | None = {"recipients": told.to, "channels": delivery.get("channels") or ["in_app"]}
+    else:
+        step = _delivery(engine, run) if kind == REVIEW else None
     if kind == REVIEW:
-        step = _delivery(engine, run)
         if step is None:
             return []
         wf = engine.db.one("SELECT created_by FROM workflows WHERE id = ?", (run["workflow_id"],))
@@ -541,8 +550,10 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
     reads = oversees(agent, user_id, role)
     owner = engine.db.one("SELECT id, name FROM users WHERE id = ?", (agent["owner_id"],)) if agent else None
     asked_rounds = rounds(engine, run["id"])
-    part = checkpoint(loads(appr["arguments"], {}))       # a reading in the middle of a team's plan, by its step
+    part = checkpoint(loads(appr["arguments"], {}))       # a decision in the middle of a team's plan, by its step
     team = of_a_team(run)
+    asked_of = step_of_run(run, part) if part else None   # that step: a reading, an approval or a communication
+    sends = asked_of is not None and asked_of.kind == "message"
     out: dict[str, Any] = {
         "id": appr["id"], "status": appr["status"], "kind": kind, "created_at": appr["created_at"],
         "expires_at": appr["expires_at"], "expired": expired, "decided_at": appr.get("decided_at"),
@@ -551,7 +562,8 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "run_id": run["id"],
         "action": {"name": None if kind == REVIEW else appr["tool"],
                    "title": None if kind == REVIEW else abilities.title(appr["tool"], lang),
-                   "does": CONTINUES if part else DELIVERS if kind == REVIEW else CONSEQUENCES.get(appr["tool"], ACTS)},
+                   "does": SENDS if sends else CONTINUES if part else DELIVERS if kind == REVIEW
+                   else CONSEQUENCES.get(appr["tool"], ACTS)},
         # approving something that leaves the Desk asks for a recent sign-in, as it does for any approval
         "needs": {"who": "owner_or_admin", "fresh": appr["tool"] not in INTERNAL_TOOLS},
         "round": asked_rounds, "rounds": MAX_ROUNDS, "void": (bound or {}).get("void"),
@@ -584,8 +596,10 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "decided_by": appr.get("decided_by_name"),
         # why this result is read first although its agent delivers without a reading (desk_engine.studio.figures)
         "held": (context or {}).get("held") if kind == REVIEW else None,
-        # a team's report, and for a reading in the middle of its plan the step of the plan it is
-        "team": team, "checkpoint": part,
+        # a team's report, and for a decision in the middle of its plan the step of the plan it is, which of the
+        # three it asks for, and the steps that wait for it, by what each is (the interface names them)
+        "team": team, "checkpoint": part, "asks": asked_of.kind if asked_of is not None else None,
+        "next": _waiting_for(engine, run, part, lang) if part else [],
     }
     if kind == REVIEW and pending:
         # what the check of the result's figures found, said where the result is read and before anybody decides:
@@ -599,6 +613,20 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         seen = activity.of_run(engine, run, lang, until=appr["created_at"])
         out["evidence"] = {"calls": seen["calls"], "figures": seen["figures"] if kind == REVIEW else None}
     return out
+
+
+def _waiting_for(engine: Engine, run: dict[str, Any], step_id: str, lang: str | None) -> list[dict[str, Any]]:
+    """The steps of a team's plan that wait for this one, as what each is and nothing of any result. ``name`` is
+    what a step goes by where it has a name of its own: the heading a person gave it, its agent's name as it was
+    when the run began, the data it reads or the ability it calls, in the reader's language. A reading, an approval
+    or a telling with no heading has none, and the interface says what it is."""
+    plan = plan_of_run(run)
+    context = run["context"] if isinstance(run.get("context"), dict) else loads(run.get("context"), {}) or {}
+    states = (context.get("team") or {}).get("steps") or {}
+    return [{"id": s.id, "kind": s.kind, "title": s.title, "agent_id": s.agent_id, "source": s.source,
+             "ability": s.ability, "to": s.to,
+             "name": engine.studio.teams.title(s, states.get(s.id), lang) if s.title or s.kind in RESULT_KINDS else ""}
+            for s in (plan.steps if plan is not None else []) if step_id in s.needs]
 
 
 def cards(engine: Engine, workspace: dict[str, Any], user_id: str, role: str, lang: str | None, *, status: str = "waiting",

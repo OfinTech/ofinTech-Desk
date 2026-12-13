@@ -10,8 +10,8 @@ import { Markdown } from "../../lib/markdown";
 import { lang, tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Loading, PageHead, query, useAction, useLoad } from "../../components/ui";
 import {
-  APPROVAL_NOTE_CHARS, approvalEventWords, approvalTag, channelWord, consequenceWords, figuresWords, heldWords, partWords, roleWord,
-  runReasonWords, stillWords, type ApprovalCard, type Channel, type Reached,
+  APPROVAL_NOTE_CHARS, TELLING_KINDS, approvalEventWords, approvalTag, channelWord, consequenceWords, figuresWords, heldWords, kindWords,
+  partWords, recipientsWords, roleWord, runReasonWords, stillWords, type ApprovalCard, type Channel, type Reached,
 } from "../../lib/studio";
 import { CallsSeen, FiguresLine, SectionTabs, filled, translated } from "./parts";
 
@@ -121,8 +121,10 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
       <div className="spread">
         <h2 className="h3" style={{ margin: 0 }}>
           {a.agent.deleted ? <bdi>{name}</bdi> : <a href={`#/agents/${a.agent.id}?run=${a.run_id}`}><bdi>{name}</bdi></a>}
-          <span className="muted">{" · "}{a.action.does === "continues" ? tr("what its plan has produced so far waits to be read before it goes on")
-            : a.kind === "review" ? tr("its result waits to be read before it is delivered") : <bdi>{a.action.title}</bdi>}</span>
+          <span className="muted">{" · "}{a.action.does === "sends" ? tr("a communication waits for approval before it is sent")
+            : a.asks === "approval" ? tr("its plan waits for approval before it goes on")
+              : a.action.does === "continues" ? tr("what its plan has produced so far waits to be read before it goes on")
+                : a.kind === "review" ? tr("its result waits to be read before it is delivered") : <bdi>{a.action.title}</bdi>}</span>
         </h2>
         <span className={`tag ${tagClass}`}>{tagWord}</span>
       </div>
@@ -140,12 +142,26 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
             <h3 className="small studio-part">{tr("What approving does")}</h3>
             <p className="small" style={{ margin: 0 }}>{consequenceWords(a.action.does, people.length, tr)}</p>
           </div>
+          {(a.next || []).length > 0 && (
+            <div>
+              {/* a decision in the middle of a plan: the steps that start only once it is approved, by what each is */}
+              <h3 className="small studio-part">{tr("What waits for this decision")}</h3>
+              <ul className="studio-plain small">
+                {(a.next || []).map((n) => (
+                  <li key={n.id}>{n.name ? <><bdi>{n.name}</bdi><span className="muted">{" · "}{kindWords(n.kind, tr)}</span></> : kindWords(n.kind, tr)}
+                    {TELLING_KINDS.includes(n.kind) && n.to && <span className="muted">{" · "}{recipientsWords(n.to, false, tr)}</span>}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div>
             <h3 className="small studio-part">{tr("Who it reaches")}</h3>
             <Reach people={people} />
           </div>
           <div>
             <h3 className="small studio-part">{tr("What it says")}</h3>
+            {a.checkpoint && (a.content || []).every((part) => !part.text.trim())
+              && <p className="small muted" style={{ margin: 0 }}>{tr("Nothing: no step before it produced a result. It asks only whether the plan goes on.")}</p>}
             {(a.content || []).map((part) => (
               <div key={part.key} className="studio-said">
                 {(a.content || []).length > 1 && <span className="xs muted">{partWords(part.key, tr)}</span>}
@@ -177,11 +193,11 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
           <details className="small" onToggle={(e) => {
             if ((e.target as HTMLDetailsElement).open && !whole) get<ApprovalCard>(`${path}?lang=${lang()}`).then(setWhole).catch(() => undefined);
           }} open={open || undefined}>
-            <summary>{a.team ? tr("What its agents did to get here") : tr("What the agent did to get here")}</summary>
+            <summary>{a.team ? tr("What its steps did to get here") : tr("What the agent did to get here")}</summary>
             {!a.evidence ? <Loading /> : (
               <div style={{ marginTop: 6 }}>
                 {a.evidence.calls.length === 0 ? <p className="muted" style={{ margin: 0 }}>{a.team
-                  ? tr("The agents of these steps used none of their abilities.") : tr("It used none of its abilities before it asked.")}</p>
+                  ? tr("These steps used no ability.") : tr("It used none of its abilities before it asked.")}</p>
                   : <CallsSeen items={a.evidence.calls} />}
                 <FiguresLine found={a.evidence.figures || undefined} style={{ margin: "6px 0 0" }} />
               </div>
@@ -224,8 +240,10 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
                   <button className="btn danger" disabled={busy} onClick={() => decide(false)}>{tr("Reject")}</button>
                 </div>
               )}
-              {a.team && <p className="xs muted" style={{ margin: 0 }}>{a.action.does === "continues"
-                ? tr("Rejecting ends the run: the steps that wait for this reading never start, and nothing is delivered.")
+              {a.team && <p className="xs muted" style={{ margin: 0 }}>{a.action.does === "sends"
+                ? tr("Rejecting sends nothing. The plan then stops there or goes on without this communication, as it says.")
+                : a.asks === "approval" ? tr("Rejecting ends the run: the steps that wait for this approval never start, and nothing is delivered.")
+                  : a.action.does === "continues" ? tr("Rejecting ends the run: the steps that wait for this reading never start, and nothing is delivered.")
                 : tr("This is a team's report, the work of several agents, so changes cannot be asked of it. To have one agent do its part differently, change that agent and run the team again.")}</p>}
             </div>
           )}

@@ -923,6 +923,72 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .plan-run > li { padding: 6px 0; border-top: 1px solid var(--rule); }
 .plan-run > li:first-child { border-top: 0; padding-top: 0; }
 .plan-run .spread { align-items: baseline; gap: var(--s3); }
+/* the tools above a plan (how it is shown, undo and redo), a condition's comparison, a person's own words, what a
+   run would do, and the earlier versions */
+.plan-tools { flex-wrap: wrap; }
+.plan-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
+.plan-words { margin: 4px 0 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--rule-strong); color: var(--ink-2);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-preview-box { border-top: 1px solid var(--rule); padding-block-start: var(--s3); }
+.plan-preview-box > summary { cursor: pointer; font-weight: 560; }
+.plan-preview-box[open] > summary { margin-block-end: var(--s2); }
+.plan-preview-row { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.plan-preview-row svg { vertical-align: -3px; color: var(--ink-2); }
+.plan-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.plan-versions > li { flex-wrap: wrap; padding-block: 6px; border-top: 1px solid var(--rule); }
+.plan-versions > li:first-child { border-top: 0; }
+
+/* The flow: the same plan drawn from top to bottom. Every block is one of the app's own panels and every line
+   between two of them is a rule, so it reads as the rest of the Desk does. The colour at a block's edge says who
+   does the step: an agent (the interactive blue), a person (amber, as everything that waits for one), or the
+   Desk's own code (no colour). It is never the only sign: the block says it in words too. */
+.flow { display: grid; justify-items: stretch; max-width: 760px; margin-inline: auto; }
+.flow > p { margin: 0 0 var(--s3); }
+.flow-level { display: grid; }
+.flow-row { display: grid; gap: var(--s3); }
+/* steps that do not wait for each other stand side by side, each as wide as the others, under the words that say so */
+.flow-row.many { display: flex; flex-wrap: wrap; align-items: flex-start; padding: var(--s3); border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-lg); }
+.flow-row.many > .flow-block { flex: 1 1 210px; }
+.flow-together { flex: 1 0 100%; }
+.flow-block { border: 1px solid var(--rule); border-inline-start: 3px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--panel); min-width: 0; }
+.flow-block.agent { border-inline-start-color: var(--blue); }
+.flow-block.review, .flow-block.approval, .flow-block.message { border-inline-start-color: var(--amber); }
+.flow-block.fixed { background: var(--sunk); border-inline-start-width: 1px; }
+.flow-block.open { border-color: var(--blue); border-inline-start-width: 3px; }
+.flow-block.unfinished:not(.open) { border-color: color-mix(in srgb, var(--amber) 55%, var(--rule)); }
+.flow-head { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; padding: var(--s3); border: 0; background: none;
+  color: inherit; font: inherit; text-align: start; border-radius: var(--radius); }
+button.flow-head { cursor: pointer; }
+button.flow-head:hover { background: var(--sunk); }
+.flow-head > span:last-child { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; justify-items: start; }
+.flow-icon { flex: none; width: 30px; height: 30px; border-radius: var(--radius); background: var(--sunk); color: var(--ink-2);
+  display: inline-grid; place-items: center; }
+.flow-block.fixed .flow-icon { background: var(--panel); }
+.flow-block.agent .flow-icon { background: var(--blue-wash); color: var(--blue-ink); }
+.flow-block.review .flow-icon, .flow-block.approval .flow-icon, .flow-block.message .flow-icon { background: var(--amber-wash); color: var(--amber); }
+.flow-says, .flow-when { display: block; }
+.flow-form { padding: 0 var(--s3) var(--s3); border-top: 1px solid var(--rule); padding-block-start: var(--s3); }
+.flow-form .select, .flow-form .input { width: 100%; }
+/* between two rows: a line from one to the next, and on it the place where a step can be put */
+.flow-link { display: grid; justify-items: center; gap: 4px; padding-block: 2px; position: relative; }
+.flow-link::before { content: ""; width: 2px; height: 10px; background: var(--rule-strong); }
+.flow-link::after { content: ""; width: 2px; height: 10px; background: var(--rule-strong); }
+.flow-link.plain::before { height: 22px; }
+.flow-link.plain::after { display: none; }
+.flow-link .flow-add { width: 30px; height: 30px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
+  border: 1px solid var(--rule-strong); background: var(--panel); }
+.flow-link.open .flow-add { background: var(--blue-wash); border-color: var(--blue); color: var(--blue-ink); }
+.flow-menu { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: var(--s2) var(--s3); border: 1px solid var(--rule);
+  border-radius: var(--radius); background: var(--panel); max-width: 100%; }
+@media (max-width: 640px) {
+  .flow-row.many { padding: var(--s2); }
+  .flow-row.many > .flow-block { flex-basis: 100%; }
+  .flow-menu { justify-content: flex-start; }
+  .flow-menu .btn { flex: 1 1 100%; justify-content: flex-start; }
+  .plan-compare { grid-template-columns: 1fr; }
+}
 .studio-notice > .row { flex-wrap: wrap; }
 @media (max-width: 900px) {
   .studio .page-head { flex-wrap: wrap; align-items: flex-start; }

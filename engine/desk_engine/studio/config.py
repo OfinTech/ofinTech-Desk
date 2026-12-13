@@ -22,7 +22,7 @@ import unicodedata
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from ..errors import Invalid
 from ..memory import secret_in
@@ -43,6 +43,16 @@ MAX_TEAM_STEPS = 12
 MAX_NEEDS = 6
 TITLE_CHARS = 80
 MAX_RETRIES = 2
+MESSAGE_CHARS = 500
+# The kinds of step a plan may hold. Three produce a result (an agent's work, a reading of the books by code, an
+# ability called by code); two are a person's decision before the plan goes on; two tell people something.
+STEP_KINDS = ("agent", "data", "ability", "review", "approval", "message", "notify")
+RESULT_KINDS = ("agent", "data", "ability")         # a later step can be handed what one of these produced
+DIRECT_KINDS = ("data", "ability")                  # done by code calling one ability, with no model
+CHECKPOINT_KINDS = ("review", "approval")           # a person reads, or agrees, before the plan goes on
+TELLING_KINDS = ("message", "notify")               # a communication of results, or a person's own sentence
+AUDIENCES = ("me", "admins", "editors", "everyone")
+COMPARISONS = ("gt", "gte", "lt", "lte")
 
 CHANNELS = ("in_app", "email", "telegram", "whatsapp")
 
@@ -163,23 +173,60 @@ StepId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
 class When(_Strict):
     """When a step of a plan runs, beyond the steps it needs having ended: by what the engine itself knows of one of
     them. Never by anything a model wrote, so that neither a model nor a text in the books decides where a plan
-    goes: ``done`` and ``failed`` are how that step ended, ``exceptions`` is that one of its calls failed or was
-    refused, ``figures_not_traced`` is that the check of its result found a figure in nothing it read."""
+    goes. One of two questions:
+
+    * how that step went (``is``): ``done`` and ``failed`` are how it ended, ``exceptions`` is that one of its calls
+      failed or was refused, ``figures_not_traced`` is that the check of its result found a figure in nothing it
+      read;
+    * a figure that step read from the books (``figure``, ``op``, ``value``): a declared comparison of one number
+      the Desk's own code worked out with one number a person wrote. Only a step that reads a financial data
+      source has such figures (``desk_engine.studio.sources``)."""
     step: StepId
-    outcome: Literal["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"] = Field(alias="is")
+    outcome: Literal["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"] | None = Field(default=None, alias="is")
+    figure: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,47}$")] | None = None
+    op: Literal["gt", "gte", "lt", "lte"] | None = None
+    value: float | None = Field(default=None, ge=-1e15, le=1e15, allow_inf_nan=False)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    @model_validator(mode="after")
+    def _one_question(self) -> When:
+        about_a_figure = (self.figure is not None, self.op is not None, self.value is not None)
+        if self.outcome is not None and any(about_a_figure):
+            raise ValueError("a condition asks how a step went, or about one figure it read, not both")
+        if self.outcome is None and not all(about_a_figure):
+            raise ValueError("a condition says how the step went, or names a figure, a comparison and a number")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _only_its_question(self, handler: Any) -> dict[str, Any]:
+        # kept as it is asked: a condition on how a step went has no empty figure beside it, and the reverse
+        return {key: value for key, value in handler(self).items() if value is not None}
+
 
 class TeamStep(_Strict):
-    """One step of a team's plan: an agent that does its work, or a person who reads what has been produced so far
-    before the plan goes on. ``needs`` are the steps that must have ended first; an agent is handed what they
-    produced. ``on_error`` is what the plan does when this step does not finish: stop there, or go on without it.
-    ``retries`` is how many more times a step that failed for a reason that may pass is made, and never when it
-    had already done something a second try would do again."""
+    """One step of a plan. ``needs`` are the steps that must have ended first. ``on_error`` is what the plan does
+    when this step does not finish: stop there, or go on without it. ``retries`` is how many more times a step that
+    failed for a reason that may pass is made, and never when it had already done something a second try would do
+    again. What else a step holds is decided by its kind, and a field of another kind is refused:
+
+    * ``agent``: one agent does its work (``agent_id``) and is handed what the steps it needs produced;
+    * ``data``: the Desk reads a financial data source by its own code (``source``); no model is asked;
+    * ``ability``: the Desk calls one ability by its own code, with no arguments (``ability``);
+    * ``review``: a person reads what the steps it needs produced before the plan goes on;
+    * ``approval``: a person agrees before the plan goes on to the steps that wait for this one;
+    * ``message``: what the steps it needs produced is prepared for members of the workspace (``to``, with a
+      person's covering words in ``text``), waits for a person's approval, and is then delivered to them;
+    * ``notify``: members of the workspace are told a sentence a person wrote (``to``, ``text``).
+
+    Nobody is named and no address is written: ``to`` is one of the workspace's audiences."""
     id: StepId
-    kind: Literal["agent", "review"] = "agent"
+    kind: Literal["agent", "data", "ability", "review", "approval", "message", "notify"] = "agent"
     agent_id: Annotated[str, Field(pattern=r"^ag_[0-9a-f]{20}$")] | None = None
+    source: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")] | None = None
+    ability: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,63}$")] | None = None
+    to: Literal["me", "admins", "editors", "everyone"] | None = None
+    text: str = Field(default="", max_length=MESSAGE_CHARS)
     title: str = Field(default="", max_length=TITLE_CHARS)
     needs: list[StepId] = Field(default_factory=list, max_length=MAX_NEEDS)
     when: When | None = None
@@ -191,17 +238,38 @@ class TeamStep(_Strict):
     def _one_line(cls, value: Any) -> Any:
         return words(value)
 
+    @field_validator("text", mode="before")
+    @classmethod
+    def _a_persons_words(cls, value: Any) -> Any:
+        return words(value, lines=True)
+
     @field_validator("needs")
     @classmethod
     def _once_each(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(value))
 
+    @model_serializer(mode="wrap")
+    def _as_its_kind_is_kept(self, handler: Any) -> dict[str, Any]:
+        # a step is kept with what its kind holds: a step an agent does has no empty source beside it
+        return {key: value for key, value in handler(self).items()
+                if not (key in ("source", "ability", "to") and value is None) and not (key == "text" and value == "")}
+
     @model_validator(mode="after")
-    def _an_agent_or_a_reading(self) -> TeamStep:
-        if self.kind == "agent" and self.agent_id is None:
-            raise ValueError("a step of this kind names the agent that does it")
-        if self.kind == "review" and self.agent_id is not None:
-            raise ValueError("a reading by a person names no agent")
+    def _what_its_kind_holds(self) -> TeamStep:
+        # what each kind must name, and what it may hold beside what every step has
+        must = {"agent": ("agent_id",), "data": ("source",), "ability": ("ability",), "message": ("to",),
+                "notify": ("to", "text")}.get(self.kind, ())
+        may = {"message": ("text",)}.get(self.kind, ())
+        said = {"agent_id": "the agent that does it", "source": "the financial data it reads", "ability": "the ability it calls",
+                "to": "who is told", "text": "what they are told"}
+        for name in ("agent_id", "source", "ability", "to", "text"):
+            held = getattr(self, name) not in (None, "")
+            if name in must and not held:
+                raise ValueError(f"a step of this kind names {said[name]}")
+            if held and name not in must and name not in may:
+                if self.kind == "review" and name == "agent_id":
+                    raise ValueError("a reading by a person names no agent")
+                raise ValueError(f"a step of the kind “{self.kind}” does not hold “{name}”")
         return self
 
 
