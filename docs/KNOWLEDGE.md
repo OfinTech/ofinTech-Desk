@@ -103,6 +103,40 @@ Attach files with the paperclip in the chat box, by dragging them onto it, or by
   **NOT VERIFIED** with the reasons — and does not write a check of its own. A photo is read by OCR, so a figure
   the OCR did not read stays missing and the check says so; it cannot read what the text does not hold.
 
+## Measured retrieval quality
+
+`engine/tests/test_retrieval_benchmark.py` searches an invented corpus in `fixtures/retrieval/` (8 documents in
+English, Spanish, French and Arabic, 48 questions) and scores where the answer lands.
+
+Keyword search, measured 2026-12-13 with `cd engine && python -m unittest tests.test_retrieval_benchmark`. No
+network and no embedding model, so the figures are the same on every run:
+
+| Group | n | recall@1 | recall@3 | recall@5 | recall@10 | MRR |
+|---|---:|---:|---:|---:|---:|---:|
+| all | 48 | 0.771 | 0.812 | 0.854 | 0.854 | 0.802 |
+| language en | 31 | 0.806 | 0.871 | 0.903 | 0.903 | 0.847 |
+| language es | 6 | 0.667 | 0.667 | 0.667 | 0.667 | 0.667 |
+| language fr | 6 | 0.833 | 0.833 | 0.833 | 0.833 | 0.833 |
+| language ar | 5 | 0.600 | 0.600 | 0.800 | 0.800 | 0.650 |
+| kind keyword | 21 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| kind paraphrase | 10 | 0.600 | 0.700 | 0.800 | 0.800 | 0.675 |
+| kind table_row | 9 | 0.889 | 1.000 | 1.000 | 1.000 | 0.944 |
+| kind cross_language | 8 | 0.250 | 0.250 | 0.375 | 0.375 | 0.281 |
+
+The keyword numbers are what the build enforces. Keyword search does not read meaning, so paraphrases and questions
+asked in another language are where it falls short; those are the rows that hybrid search with an embedding model
+is meant to improve.
+
+Hybrid search (keyword plus embeddings) is **not measured here yet**. It needs a real embedding model, and this
+figure is recorded only when someone runs it:
+
+```
+cd engine && python -m tests.retrieval_bench --embed-base-url <OpenAI-compatible base URL> --embed-model <model>
+```
+
+The command runs the same questions against a keyword workspace and a hybrid workspace and prints both tables. It is
+not part of the build. Put the model, the date and the table in this section when you run it.
+
 ## Limits
 
 - Files up to 50 MB and 3,000 pages, with at most 20 files per upload.

@@ -1,0 +1,13 @@
+Numéro,Client,Date,Montant,Statut
+FA-2026-0401,Lumen Opticiens,2026-09-02,1450.00,Payée
+FA-2026-0402,Mistral Ateliers,2026-09-03,890.40,En attente
+FA-2026-0403,Basilic Traiteur,2026-09-05,2310.00,Payée
+FA-2026-0404,Ouest Menuiserie,2026-09-08,325.75,Payée
+FA-2026-0405,Garance Librairie,2026-09-10,1186.20,En attente
+FA-2026-0406,Solenne Architectes,2026-09-11,7020.00,Payée
+FA-2026-0407,Fontaine Pharmacie,2026-09-14,4875.60,En retard
+FA-2026-0408,Rivage Boulangerie,2026-09-15,640.00,Payée
+FA-2026-0409,Chênaie Paysage,2026-09-18,1932.30,En attente
+FA-2026-0410,Vallée Imprimerie,2026-09-21,3408.85,En retard
+FA-2026-0411,Aurore Conseil,2026-09-22,599.00,Payée
+FA-2026-0412,Moulin Verrerie,2026-09-25,8245.00,En attente
