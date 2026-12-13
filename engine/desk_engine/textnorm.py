@@ -8,7 +8,8 @@ of the search then finds a passage only when it was typed exactly as it was aske
 
 ``fold`` writes a text in one form. ``index_text`` is what the full-text index holds: every word folded, followed by
 the forms it may have been written with, so a passage written «بالفاتورة» is found by a search for «فاتورة». The query
-asks for the same forms (``forms``), so the two always agree, and ``fold`` is used on both sides.
+asks for the word and its article (``query_forms``), so the two always agree on what the word is: the index
+carries the shortened forms, and the query does not add noise of its own.
 
 A particle is taken off only when at least three letters are left, because و ف ب ل ك are also the first letters of
 ordinary words (بنك، وصل، فرع، كشف): «بنك» keeps its ب, and a search for «وصل» cannot reach a passage that says «صلة».
@@ -42,6 +43,26 @@ def fold(text: Any) -> str:
     return " ".join(s.translate(_FOLD).translate(_DIGITS).split())
 
 
+def _article_off(w: str) -> str:
+    """The word without its article, ال or لل: الفاتورة → فاتورة, للشركة → شركة. No particle is taken off."""
+    for article in (ARTICLE, "لل"):
+        if w.startswith(article):
+            return w[len(article):]
+    return w
+
+
+def _shortened(w: str) -> str:
+    """The word without its article and the particles joined to it: وبالفاتورة → فاتورة, وللشركة → شركة.
+
+    The article is written ال, or لل when the ل particle has taken its alef (للفاتورة), and up to two particles may
+    stand in front of it. A word with no article loses one particle, which is all it can carry."""
+    for article in (ARTICLE, "لل"):
+        for lead in range(3):
+            if w[lead:].startswith(article):
+                return w[lead + len(article):]
+    return w[1:] if w[0] in PARTICLES else w
+
+
 def forms(word: Any) -> list[str]:
     """The word folded, then with one joined particle and with the article taken off, where three letters remain."""
     w = fold(word)
@@ -50,17 +71,26 @@ def forms(word: Any) -> list[str]:
     out = [w]
     if w[0] in PARTICLES and len(w) - 1 >= LEAST_LEFT:
         out.append(w[1:])
-    if w.startswith(ARTICLE):
-        bare = w[len(ARTICLE):]
-    elif w.startswith("لل"):     # ل + ال, the alef assimilated: للفاتورة
-        bare = w[2:]
-    elif w[0] in PARTICLES and w[1:].startswith(ARTICLE):
-        bare = w[1 + len(ARTICLE):]
-    else:
-        bare = ""
+    bare = _shortened(w)
     if len(bare) >= LEAST_LEFT:
         out.append(bare)
     return list(dict.fromkeys(out))   # the same form twice in one text would only be indexed twice
+
+
+def query_forms(word: Any) -> list[str]:
+    """What a query asks for: the word folded, and with its article taken off.
+
+    The particle stays on this side. Stripping it here too would make «لجنة» reach a passage that says «جنة» and
+    «كتاب» reach «تاب»; the index keeps the shortened forms, so a query for the bare word still finds a passage
+    written with the article or a particle."""
+    w = fold(word)
+    if not w:
+        return []
+    out = [w]
+    bare = _article_off(w)
+    if len(bare) >= LEAST_LEFT:
+        out.append(bare)
+    return list(dict.fromkeys(out))
 
 
 def index_text(text: Any) -> str:
