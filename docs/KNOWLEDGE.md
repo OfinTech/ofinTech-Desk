@@ -33,12 +33,20 @@ upload / chat attachment / Gmail attachment / Google Drive (single files or a fo
    → text extraction (PDF text layer, Word, Excel, CSV, text, Markdown, HTML, e-mail, JSON)
    → OCR with Tesseract for images and scanned PDFs (English, Arabic, Spanish, French)
    → passages of about 1,600 characters with a small overlap, keeping page numbers and headings
-   → full-text index (SQLite FTS5, BM25, English stemming)        always on, local
+   → full-text index (SQLite FTS5, BM25, English stemming, Arabic folded to one form)   always on, local
    → embeddings via your model provider (optional)                 semantic search
 search_documents: keyword ranking + semantic ranking merged with reciprocal rank fusion
 ```
 
 - **Keyword search** works with no set-up and keeps everything on the device or server.
+- **Arabic is folded to one form, before it is indexed and before it is asked** (#105). The four forms of alef
+  (أ إ آ ا), alef maqsura and yeh (ى ي), teh marbuta and heh (ة ه), a tatweel drawn in the middle of a word, and
+  Arabic-Indic or Persian digits are each one thing to the index. A word is kept both as it was written and with
+  its article or one joined particle taken off, so «الفاتورة»، «فاتورة»، «بالفاتورة» and «وفاتورة» find one another.
+  A particle comes off only when three letters remain, so «بنك»، «وصل»، «فرع» and «كشف» keep theirs, and a search for
+  «وصل» cannot reach a passage that says «صلة». The passage itself is stored as it was written, so a result shows
+  the spelling the document used. The cost is disk: the folded text is kept beside the original, and on Arabic
+  prose the index holds about a third more words.
 - **Semantic search** turns on when an admin chooses an embedding model under **Documents → Search settings**. Any
   provider with an OpenAI-compatible `/embeddings` endpoint works: OpenAI (`text-embedding-3-small`), Gemini
   (`gemini-embedding-001`), Mistral, Together, Azure OpenAI, or Ollama locally (`nomic-embed-text`, so nothing
