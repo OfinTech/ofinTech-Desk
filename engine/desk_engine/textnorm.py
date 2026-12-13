@@ -98,26 +98,36 @@ def index_text(text: Any) -> str:
     return " ".join(" ".join(forms(w)) for w in _WORD.findall(fold(text)))
 
 
+def _marked(body: str, spans: list[tuple[int, int]], wanted: set[str], start: int, end: int) -> str:
+    """``body`` between start and end, with every word a query asked for in « »."""
+    out: list[str] = []
+    cut = start
+    for a, b in spans:
+        if a < start or b > end:
+            continue
+        out.append(body[cut:a])
+        word = body[a:b]
+        out.append(f"«{word}»" if wanted & set(forms(word)) else word)
+        cut = b
+    out.append(body[cut:end])
+    return "".join(out)
+
+
 def snippet(text: Any, terms: list[str], words: int = 24) -> str:
     """The words around the first match, the match in « », and « … » where the passage was cut.
 
-    The words are taken from the text as it was written: the index holds the folded form, and somebody reading a
-    result should see the spelling their own message used («الفاتورة», not «الفاتوره»)."""
+    A message short enough to be read whole comes back whole: a figure somebody wrote in it is then in the result
+    they are shown, and the Desk does not tell them to check a figure it cut out of its own answer. The words are
+    taken from the text as it was written, not from the index, which holds the folded form (see ``index_text``)."""
     body = str(text or "")
     spans = [(m.start(), m.end()) for m in _WORD.finditer(body)]
     if not spans:
         return body[:200]
     wanted = set(terms)
+    if len(body) <= 600:
+        return _marked(body, spans, wanted, 0, len(body))
     at = next((i for i, (a, b) in enumerate(spans) if wanted & set(forms(body[a:b]))), 0)
-    first = max(0, at - 8)
+    first = max(0, at - 10)
     last = min(len(spans), first + words)
-    out: list[str] = []
-    cut = spans[first][0]
-    for a, b in spans[first:last]:
-        out.append(body[cut:a])
-        word = body[a:b]
-        out.append(f"«{word}»" if wanted & set(forms(word)) else word)
-        cut = b
-    out.append(body[cut:spans[last - 1][1]])
-    piece = "".join(out)
-    return (" … " if first else "") + piece + (" … " if last < len(spans) else "")
+    start, end = spans[first][0], spans[last - 1][1]
+    return (" … " if start else "") + _marked(body, spans, wanted, start, end) + (" … " if end < len(body) else "")
