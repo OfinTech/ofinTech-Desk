@@ -7,6 +7,18 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Long tables in the document knowledge base keep their column names.** A Word, Excel or CSV table used to be cut
+  every 1,600 characters, so every passage after the first held figures with no headers, and a row found by search
+  did not say what its figures were. Each passage of a table now starts with the table's header row, keeps the sheet
+  name or the heading above it, and never splits a row. Documents without tables are chunked as before. Tables inside
+  PDFs are still read as text.
+- **Optional reranking of document search.** A workspace can set a rerank endpoint (`PUT /api/w/{ws}/knowledge/reranker`,
+  Cohere, Jina, vLLM and similar). The top candidates after keyword and semantic fusion are ordered by its relevance
+  scores. Without a reranker, search is unchanged. A failed or slow call keeps the fused order and the search log
+  records `rerank=fallback:<error>`. A sealed workspace does not send passages to a cloud endpoint. A failed reranker
+  is skipped for a minute, each call has a ten-second total deadline, reranked hits carry `rerank_score`, and deleting
+  the reranker's provider clears the setting.
+
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
   next one, and nothing said so. The Anomalies page and the assistant's `ledger_anomalies` now list it as "Possibly
@@ -522,12 +534,14 @@ migrations are applied automatically on start-up and are never rewritten once re
   «الفاتورة» and «فاتورة» were two different words, and a workspace with no embedding model found less in Arabic
   than the same question found in English. Passages, memories and messages are now indexed with every word folded
   to one form — the four alefs (أ إ آ ا), alef maqsura and yeh, teh marbuta and heh, tatweel, Arabic-Indic and
-  Persian digits — and with the forms a word may have been written with: the article and the one-letter particles
-  و ف ب ل ك taken off, but only where three letters remain, so بنك، وصل، فرع and كشف keep theirs. The query asks for
-  the same forms, so the two always agree. The text is stored as it was written, so a result shows «الفاتورة» and
-  not the folded form. `desk_engine/textnorm.py`; migration 33 folds and re-indexes what is already stored, and
-  the same function builds all three indexes. The cost is size: on 5,000 Arabic passages (184,000 words) the
-  database goes from 3.8 to 7.0 MiB, the index itself growing by a third. `docs/KNOWLEDGE.md`.
+  Persian digits — and with the forms a word may have been written with: the article and the particles joined to it
+  taken off, one particle only where three letters remain, so بنك، وصل، فرع and كشف keep theirs, and stacked
+  prefixes read too (وبالفاتورة and وللشركة are found by فاتورة and شركة). The query asks for the same forms, so
+  the two always agree. The text is stored as it was written, so a result shows «الفاتورة» and not the folded form.
+  `desk_engine/textnorm.py`; migration 34 folds and re-indexes what is already stored, and the same function builds
+  all three indexes. The cost is size: on 5,000 Arabic passages (184,000 words) the database goes from 3.8 to
+  7.0 MiB, and the index itself holds about half again as many words as the text.
+  `docs/KNOWLEDGE.md`.
 
 ### Changed
 
@@ -540,6 +554,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
+  in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
+  The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a
+  unit test (`ui/test/i18n.test.mjs`) fails on one, so CI notices the next time.
+- **The Customers entry of the rail had no icon.** It named an icon, `people`, that was never drawn, so the entry
+  showed an empty space where every other entry has a picture. The icon is drawn now.
 - **A request body that is not JSON is refused as the caller's mistake, whatever is wrong with it.** A body that
   was not UTF-8, or that was nested deeper than it can be read (a hundred thousand `[`), was not caught where a
   malformed one is: the request ended in a server error (500) with a traceback in the log, on any route that takes
