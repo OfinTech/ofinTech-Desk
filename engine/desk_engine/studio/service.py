@@ -969,6 +969,25 @@ class Studio:
                                   "a.workspace_id = r.workspace_id WHERE r.id = ? AND r.workspace_id = ?",
                                   (channel["run_id"], ws_id))
 
+    def memories_an_agent_may_find(self, ws_id: str, thread_id: str | None) -> set[str] | None:
+        """For the conversation in which an agent does its work: the ids of the memories its search may find, which
+        are the ones a run of its version may be told (the workspace's, none that looks like a secret, none older
+        than its setting allows, and none at all where it runs without memory or its version cannot be read). None
+        for any other conversation: a person's own, or a workflow's. A run whose agent has been deleted is still
+        an agent's run."""
+        row = self.engine.db.one("SELECT channel FROM threads WHERE id = ? AND workspace_id = ?", (thread_id, ws_id)) if thread_id else None
+        channel = loads(row["channel"], {}) if row else {}
+        if not isinstance(channel, dict) or channel.get("type") != "workflow" or not channel.get("run_id"):
+            return None
+        run = self.engine.db.one("SELECT agent_id, agent_version FROM workflow_runs WHERE id = ? AND workspace_id = ? AND "
+                                 "agent_id IS NOT NULL", (channel["run_id"], ws_id))
+        if run is None:
+            return None
+        use = self.memory_use(ws_id, run["agent_id"], run["agent_version"]) if run["agent_version"] is not None else None
+        if use is None or not use.use:
+            return set()
+        return {m["id"] for m in agent_memory.usable(agent_memory.saved(self.engine, ws_id), use, now())[0]}
+
     # -- a figure nothing supports (``figures``) ------------------------------------------------------------------
     def reading_needed(self, run: dict[str, Any], index: int, thread_id: str | None) -> dict[str, Any] | None:
         """The agent's own step has just ended. When its result holds a figure the check found in nothing, or no

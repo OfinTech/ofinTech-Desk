@@ -6,7 +6,7 @@ step that has to add one. A row is *covered* only when a test in this repository
 a design document and a review by the people who wrote the code. It is not an audit, and it claims no certification
 and no compliance with any standard.
 
-State: step T6, the sixth of phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
+State: step T7, the security pass that ends phase 2, on top of commit `57eaa2b` (13 December 2026). The Studio's surface is the agent record, its routes,
 an agent's runs through the workflow engine, the section's pages, a draft proposed from a sentence, five
 templates with the synthetic books they are tried on, the test run, the timetable, an agent's approvals with
 the account of what it did, a team: a plan whose steps are runs of its owner's agents, and since T2 steps of a plan
@@ -22,8 +22,8 @@ those of S8 in `engine/tests/test_agent_studio_approvals.py`, those of S9 in
 `engine/tests/test_agent_studio_security.py`, those of T1 in `engine/tests/test_agent_studio_teams.py`, those
 of T2 in `engine/tests/test_agent_studio_flow.py`, those of T3 in `engine/tests/test_agent_studio_saved.py`,
 those of T4 in `engine/tests/test_agent_studio_policy.py`, those of T5 in
-`engine/tests/test_agent_studio_memory.py` and those of T6 in `engine/tests/test_agent_studio_performance.py`,
-unless another file is named. The plan's closing list of tests is gone
+`engine/tests/test_agent_studio_memory.py`, those of T6 in `engine/tests/test_agent_studio_performance.py` and
+those of T7 in `engine/tests/test_agent_studio_isolation.py`, unless another file is named. The plan's closing list of tests is gone
 through line by line in `15-security-test-report.md`. Rows about imports, the catalog and the gateway are open, and
 so are the limits that rows 14 and 33 still name: on an agent that runs alone, and on a workspace as a whole. What is marked covered under *Today* is what the product
 already does for workflows, approvals and the assistant, which the Studio reuses.
@@ -287,6 +287,41 @@ or to make a draft, and nothing is worked out from when or how often anybody did
 - **Row 33, how much is read:** 60,000 characters of a document and 30 rules in an answer, each said when it is
   reached; the text is read from the database, and no file is opened:
   `test_a_long_policy_is_read_from_its_start_and_says_so`.
+
+**Added to the rows above by the pass at the end of phase 2 (T7).** The tests are in
+`engine/tests/test_agent_studio_isolation.py`; what the pass found is told in `15-security-test-report.md`:
+
+- **Rows 4 and 15, what an agent reads that is its owner's alone, or another agent's.** An agent works as its
+  owner, and its ability to search the workspace searched as its owner does: the owner's private conversations,
+  the owner's personal memories, and the conversation in which any other agent of the same owner had done its
+  work, with everything that agent read. Its result goes to other people. In an agent's run the search now reads
+  no conversation, and of memory what the agent's version lets a run be told; a step of a team's plan cannot
+  search for what another step read: `test_an_agent_searches_what_the_workspace_shares_and_nothing_that_is_its_owners_alone`,
+  `test_what_it_finds_of_memory_is_what_its_version_lets_a_run_be_told`,
+  `test_a_step_of_a_plan_cannot_search_for_what_another_step_read`. A person's own search is unchanged:
+  `test_a_persons_own_search_is_what_it_was`.
+- **A figure a model produced passes the evidence check the second time round** (the plan's line; no row above
+  names it). What a search of earlier conversations returned was counted as something read, so a figure one run
+  made up was found by the next run that searched for it. An agent's search reads no conversation, and for
+  anybody's conversation with the assistant what was only said earlier is no longer evidence:
+  `test_a_figure_a_model_made_up_is_not_found_again_by_searching_for_it`,
+  `test_a_figure_found_only_in_a_memory_is_named_as_from_memory`; in `test_figure_provenance.py`,
+  `test_what_was_said_in_an_earlier_conversation_is_not_evidence`,
+  `test_a_figure_an_earlier_answer_made_up_is_not_found_by_searching_for_it` and
+  `test_each_thing_a_search_finds_is_one_line_whatever_it_holds`.
+- **Rows 1 and 2, every route and every kind of member.** Each route of the Studio is asked by a viewer, another
+  editor, the agent's owner and an admin, and held to the table in `09-api-reference.md`; a route that table does
+  not list fails the test, and so does a row of it that names no route:
+  `test_every_route_answers_each_member_as_the_reference_says`.
+- **Rows 4 and 32, what a team's run holds.** The words of its steps' results, of a call one of them made, of
+  what a person wrote on a reading in the middle and of the model beside its calls are looked for in every page a
+  member is given, in what searching for each word finds, in the audit log, in what an outgoing webhook was sent
+  and in the engine's own log, while a reading waits and afterwards:
+  `test_what_a_teams_run_holds_is_in_nothing_a_member_who_does_not_oversee_it_is_given`.
+- **Row 33, a request that makes the server fail.** A working copy took a number that is not one ("not a number",
+  an infinity) from a hand-written request and could then not be given back: reading it ended in a server error
+  each time, for its author. It is now refused when it is kept:
+  `test_a_working_copy_holds_no_number_a_browser_could_not_read_back`.
 
 **Added to the rows above by how an agent has done (T6).** The tests are in
 `engine/tests/test_agent_studio_performance.py`. The step adds one route, which reads:

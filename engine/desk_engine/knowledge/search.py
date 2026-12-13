@@ -37,7 +37,10 @@ def _enough(text: str, terms: list[str]) -> bool:
 
 
 async def search_all(engine: Engine, workspace: dict[str, Any], user_id: str, query: str, *,
-                     sources: list[str] | None = None, limit: int = 8) -> dict[str, list[dict[str, Any]]]:
+                     sources: list[str] | None = None, limit: int = 8,
+                     only_memories: set[str] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """``only_memories``, when given, are the ids of the memories this search may find (for a caller that is not
+    the person: an agent of the Studio is told the workspace's memory as its version says, and no personal one)."""
     ws_id = workspace["id"]
     wanted = [s for s in (sources or SOURCES) if s in SOURCES]
     out: dict[str, list[dict[str, Any]]] = {}
@@ -66,7 +69,10 @@ async def search_all(engine: Engine, workspace: dict[str, Any], user_id: str, qu
                          "link": f"chat/{r['thread_id']}"})
         out["conversations"] = conv[:limit]
     if "memory" in wanted:
-        mems = engine.memory.list(ws_id, user_id, "active", query)[:limit] if fq else []
+        mems = engine.memory.list(ws_id, user_id, "active", query) if fq else []
+        if only_memories is not None:
+            mems = [m for m in mems if m["id"] in only_memories]
+        mems = mems[:limit]
         out["memory"] = [{"id": m["id"], "title": f"Memory ({m['scope']}, {m['category']})", "snippet": m["content"],
                           "link": f"memory?id={m['id']}"} for m in mems]
     terms = _like_terms(query)

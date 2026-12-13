@@ -3026,5 +3026,6 @@ const d: Record<string, string> = {
   "Worth a look": "ما يستحق النظر",
   "These are read from the counts above by fixed rules. Nothing is changed by them: an agent changes when a person saves a new version of it and switches it on.": "هذه مستخلصة من الأعداد أعلاه وفق قواعد ثابتة. لا تغيّر شيئاً: يتغيّر الوكيل حين يحفظ شخص إصداراً جديداً منه ويفعّله.",
   "Waiting to be tried again: {n}.": "في انتظار إعادة المحاولة: {n}.",
+  "Found only in an earlier conversation, where somebody said it. Not read from the books here:": "وردت فقط في محادثة سابقة قالها فيها أحد. لم تُقرأ من الدفاتر هنا:",
 };
 export default d;

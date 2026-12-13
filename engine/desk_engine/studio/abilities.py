@@ -263,11 +263,12 @@ TITLES: dict[str, dict[str, str]] = {
     "search_documents": {
         "en": "Search the documents", "ar": "البحث في المستندات",
         "es": "Buscar en los documentos", "fr": "Chercher dans les documents"},
+    # for an agent this search reads no conversation and no personal memory (agent/knowledge_tools.py)
     "search_workspace": {
-        "en": "Search past conversations, files and datasets",
-        "ar": "البحث في المحادثات السابقة والملفات ومجموعات البيانات",
-        "es": "Buscar en conversaciones anteriores, archivos y conjuntos de datos",
-        "fr": "Chercher dans les conversations passées, les fichiers et les jeux de données"},
+        "en": "Search the workspace's saved memory, files and datasets",
+        "ar": "البحث في ذاكرة مساحة العمل المحفوظة وملفاتها ومجموعات بياناتها",
+        "es": "Buscar en la memoria guardada, los archivos y los conjuntos de datos del espacio de trabajo",
+        "fr": "Chercher dans la mémoire enregistrée, les fichiers et les jeux de données de l’espace de travail"},
 }
 
 

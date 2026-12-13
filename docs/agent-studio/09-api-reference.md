@@ -1,12 +1,14 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T6. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T7. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
 All routes are under `/api/w/{ws}/`, behind the engine's own sign-in, its check of the request's origin for a
 signed-in browser, and the membership of the caller in `{ws}`. An agent of another workspace is `404` under every
-one of them, and each is part of `tests/test_tenant_isolation.py`. Answers are JSON. An error is
+one of them, and each is part of `tests/test_tenant_isolation.py`. The table below is held to the engine by
+`tests/test_agent_studio_isolation.py`: every route is asked by a viewer, by another editor, by the agent's owner
+and by an admin, and is answered as its row says; a route with no row, and a row with no route, fail that test. Answers are JSON. An error is
 `{"error": code, "message": text, "details": [...]}`; the message is English and the code is what an interface
 translates from.
 
@@ -425,6 +427,10 @@ Two more fields say what a team's plan may have the Desk do by itself (`07-agent
 
 For the entry above: `"direct": false` (it has to be told which of the two to read) and two sources, `receivables`
 and `payables`.
+
+One ability reads less in an agent's run than its owner reads with it: `search_workspace`, whose title here is
+"Search the workspace's saved memory, files and datasets". For an agent it searches no conversation and no
+personal memory (`05-permissions-and-governance.md`, "What an agent's search reads").
 
 ## A working copy
 

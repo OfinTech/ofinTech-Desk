@@ -10,6 +10,8 @@ losing the connection loses nothing. That copy is scratch work and nothing else:
   an agent may hold is applied; the working copy is then thrown away.
 * **It holds no secret.** What a configuration would be refused for is refused here too, before it is kept: a text
   that looks like a credential, a card number or a bank identifier.
+* **It is something a browser can read back.** A number that is not one (the "not a number" and the infinities a
+  hand-written request can carry) is refused: kept, it could not be given back, and the builder would not open.
 
 It is small (one JSON object, 64 KB), there are forty of them for one person in one workspace at most, and a
 record that is deleted takes its working copies with it.
@@ -17,6 +19,7 @@ record that is deleted takes its working copies with it.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -48,6 +51,17 @@ def _slot(engine: Engine, ws_id: str, user_id: str, slot: str) -> str:
     return slot
 
 
+def _numbers_are_numbers(value: Any) -> bool:
+    """Whether every number in a JSON value is finite."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_numbers_are_numbers(v) for v in value.values())
+    if isinstance(value, list):
+        return all(_numbers_are_numbers(v) for v in value)
+    return True
+
+
 def read(engine: Engine, ws_id: str, user_id: str, slot: str) -> dict[str, Any]:
     """What this person keeps in a slot. Nothing kept is an answer and not an error: the builder asks every time it
     opens, and most of the time there is nothing. ``config`` is then None."""
@@ -64,6 +78,9 @@ def keep(engine: Engine, ws_id: str, user_id: str, slot: str, config: Any, base_
     slot = _slot(engine, ws_id, user_id, slot)
     if not isinstance(config, dict):
         raise Invalid("A working copy is one object.", details=[{"field": "config", "message": "send the builder's draft"}])
+    if not _numbers_are_numbers(config):
+        raise Invalid("This is not kept: it holds a number that is not a number.",
+                      details=[{"field": "config", "message": "every number must be finite"}])
     text = dumps(config)
     if len(text.encode("utf-8")) > MAX_BYTES:
         raise Invalid("This is too large to keep as a working copy.",

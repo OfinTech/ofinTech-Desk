@@ -1,6 +1,6 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T6: an agent made from a sentence, from a
+**What this file is.** How to use Agent Studio as it stands after step T7: an agent made from a sentence, from a
 template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
 after; rules approved one by one from a policy document; what an agent is told from the workspace's memory; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
@@ -649,8 +649,14 @@ A run that started before you switched a new version on finishes with the versio
 It cannot use an ability that is not in its list, act for anybody but its owner, send a result to an address,
 remove an approval a tool needs, change what it may do, reach an account of another workspace, change a row of the
 books you imported, or run while it is paused, in the archive or deleted. A figure it made up cannot reach other
-people as if it had been checked. These are enforced by the engine on every step and not by the screens;
-`05-permissions-and-governance.md` says where, and `15-security-test-report.md` names the test for each.
+people as if it had been checked, and it is not found the next time because an agent said it once. These are
+enforced by the engine on every step and not by the screens; `05-permissions-and-governance.md` says where, and
+`15-security-test-report.md` names the test for each.
+
+An agent works as you, and still it does not read everything you can. Given **Search the workspace's saved memory,
+files and datasets**, it searches what the workspace shares: not your conversations, not the conversations your
+other agents worked in, and not a memory you saved as "Only me". Your own search, on the Search page and when you
+ask the assistant yourself, is what it was.
 
 ## Limits today
 

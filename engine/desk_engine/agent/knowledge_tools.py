@@ -112,11 +112,48 @@ async def _search_ws(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     from ..knowledge.search import search_all
 
     sources = [s for s in (a.get("sources") or ["conversations", "memory", "files", "datasets"]) if s != "documents"]
-    res = await search_all(ctx.engine, ctx.workspace, ctx.user_id, a["query"], sources=sources, limit=6)
+    # An agent of the Studio works as its owner, and what it writes is read by other people. Its search covers what
+    # the workspace shares and nothing that is its owner's alone: no conversation (a private one is its owner's,
+    # and the one another agent worked in holds everything that agent read), and of memory what its version lets
+    # a run be told. For any other caller ``mine`` is None and the search is the person's own.
+    mine = ctx.engine.studio.memories_an_agent_may_find(ctx.ws_id, ctx.thread_id)
+    left_out = mine is not None and "conversations" in sources
+    if mine is not None:
+        sources = [s for s in sources if s != "conversations"]
+    # with nothing left to search, nothing is searched: an empty list would be read as "everything"
+    res = await search_all(ctx.engine, ctx.workspace, ctx.user_id, a["query"], sources=sources, limit=6,
+                           only_memories=mine) if sources else {}
     lines = []
     for kind, items in res.items():
         for it in items:
             if kind == "conversations" and it["id"] == ctx.thread_id:
                 continue
-            lines.append(f"- [{kind}] {it['title']}: {str(it['snippet'])[:300]} (open: {it['link']})")
-    return ToolOutput("\n".join(lines) or "Nothing matched.")
+            # one line for each thing found, whatever it holds: what a line is (something said, a memory, something
+            # read) is told from how it starts, and a line break inside a snippet must not start another
+            title, snippet = " ".join(str(it["title"]).split()), " ".join(str(it["snippet"]).split())
+            lines.append(f"{SEARCH_LINE.format(kind=kind)}{title}: {snippet[:300]} (open: {it['link']})")
+    text = "\n".join(lines) or "Nothing matched."
+    return ToolOutput(text + ("\n" + NOT_FOR_AN_AGENT if left_out else ""))
+
+
+SEARCH_LINE = "- [{kind}] "
+NOT_FOR_AN_AGENT = "(Conversations are not searched for an agent.)"
+
+
+def what_a_search_read(answer: str) -> tuple[str, list[str], list[str]]:
+    """An answer of ``search_workspace``, taken apart by what its lines are for the check of figures: what was read
+    (files, datasets and anything else), what somebody said in an earlier conversation, and what a memory says.
+
+    A conversation holds what people and models said. Finding a figure there is finding that it was said: it is
+    not evidence that the figure is in the books, and an answer that made a figure up would otherwise be the
+    source of the next one. A memory is a sentence a person approved, and counts as that."""
+    said, remembered, read = [], [], []
+    starts = {SEARCH_LINE.format(kind=kind): into for kind, into in (
+        ("conversations", said), ("memory", remembered), ("files", read), ("datasets", read), ("documents", read))}
+    into = read
+    for line in answer.splitlines():
+        # a line that does not start a new one belongs to the one before it: an answer kept from before each thing
+        # found was written on one line may hold a snippet that runs over several
+        into = next((kind for start, kind in starts.items() if line.startswith(start)), into)
+        into.append(line)
+    return "\n".join(read), said, remembered

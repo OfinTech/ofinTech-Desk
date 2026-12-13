@@ -107,6 +107,48 @@ class Provenance(unittest.TestCase):
         self.assertEqual(sources("Rent is 14,000.00 a month.", memories=["Office rent is 14,000.00 a month."])["14,000.00"],
                          "memory")
 
+    def test_what_was_said_in_an_earlier_conversation_is_not_evidence(self) -> None:
+        said = ["- [conversations] Audit fee: we agreed the audit fee is 7,250.50 (open: chat/t_1)"]
+        r = report("The audit fee is 7,250.50.", [SCORECARD, LEDGER], [], [], said_texts=said)
+        # it is not verified, and it is not said to be found in nothing either: it is named as what it is
+        self.assertEqual((r["unverified_figures"], r["user_figures"], r["said_figures"]), ([], [], ["7,250.50"]))
+        self.assertEqual(r["figure_provenance"][0]["source"], "conversation")
+        # nothing can be worked out from it and counted as checked
+        twice = report("The audit fee is 7,250.50, so two years cost 14,501.00.", [SCORECARD], [], [], said_texts=said)
+        self.assertEqual({x["figure"]: x["source"] for x in twice["figure_provenance"]},
+                         {"7,250.50": "conversation", "14,501.00": "unsupported"})
+        # the same figure read from a tool, typed by the user in this conversation or kept in a memory is that
+        self.assertEqual(report("It is 7,250.50.", ["Audit fee | 7,250.50"], [], [], said_texts=said)["figure_provenance"][0]["source"], "tool")
+        self.assertEqual(report("It is 7,250.50.", [], ["Is it 7,250.50?"], [], said_texts=said)["figure_provenance"][0]["source"], "user")
+        self.assertEqual(report("It is 7,250.50.", [], [], ["The audit fee is 7,250.50."], said_texts=said)["figure_provenance"][0]["source"], "memory")
+        # an answer with no such figure is stored as it always was: the key is there only where there are some
+        self.assertNotIn("said_figures", report("Revenue was 500,000.00.", [SCORECARD, LEDGER], ["Revenue was 500,000.00?"], []))
+        self.assertNotIn("said_figures", report("Nothing to report.", [], [], [], said_texts=said))
+
+    def test_an_answer_of_the_workspace_search_is_taken_apart_by_what_its_lines_are(self) -> None:
+        from desk_engine.agent.knowledge_tools import what_a_search_read
+
+        answer = ("- [conversations] Audit fee: the fee is «7,250.50» (open: chat/t_1)\n"
+                  "- [memory] Memory (workspace, fact): The credit limit of Northwind is 50,000. (open: memory?id=mem_1)\n"
+                  "- [files] Fee schedule: Rows: Audit fee (open: files/f_1)\n"
+                  "- [datasets] General ledger: 1,200 rows from upload; columns: Date, Amount (open: data/ds_1)")
+        read, said, remembered = what_a_search_read(answer)
+        self.assertEqual((len(said), len(remembered), read.count("\n")), (1, 1, 1))
+        self.assertIn("7,250.50", said[0])
+        self.assertIn("50,000", remembered[0])
+        self.assertNotIn("7,250.50", read)
+        self.assertNotIn("50,000", read)
+        self.assertIn("1,200 rows", read)                       # what a dataset holds is something read
+        self.assertEqual(what_a_search_read("Nothing matched."), ("Nothing matched.", [], []))
+        # a snippet that runs over several lines, as an answer kept from before each was written on one line may
+        # hold: every line of it is what was said, down to the next thing found
+        several = ("- [conversations] The evaluation: Here it is.\n| NPV | 2,463.94 |\n| IRR | 9.70% |\n"
+                   "- [datasets] General ledger: 1,200 rows from upload (open: data/ds_1)")
+        read, said, remembered = what_a_search_read(several)
+        self.assertEqual((read, remembered), ("- [datasets] General ledger: 1,200 rows from upload (open: data/ds_1)", []))
+        self.assertEqual("\n".join(said).count("\n"), 2)
+        self.assertIn("9.70%", "\n".join(said))
+
 
 class InTheLoop(unittest.TestCase):
     def test_the_answer_payload_separates_the_users_figures(self) -> None:
@@ -121,6 +163,57 @@ class InTheLoop(unittest.TestCase):
         self.assertEqual(p["unverified_figures"], ["77,777.77"])
         self.assertEqual(p["user_figures"], ["35,000.00"])
         self.assertEqual({x["figure"]: x["source"] for x in p["figure_provenance"]}["20.00%"], "tool")
+
+    def test_a_figure_an_earlier_answer_made_up_is_not_found_by_searching_for_it(self) -> None:
+        h = Harness(script=["The audit fee is 7,250.50."])
+        self.addCleanup(h.close)
+        ws = h.setup_workspace()
+        h.api("POST", f"/api/w/{ws}/memories", json={"content": "The credit limit of Northwind is 50,000.00."})
+        first = h.api("POST", f"/api/w/{ws}/threads", json={})["id"]
+        h.api("POST", f"/api/w/{ws}/threads/{first}/messages", json={"text": "What do we pay the auditor?"})
+        made_up = [m for m in h.wait_run(first)["messages"] if m["role"] == "assistant"][-1]["payload"]
+        self.assertEqual(made_up["unverified_figures"], ["7,250.50"])          # read from nothing, and said so
+        # another conversation: the assistant searches the workspace, finds its own earlier answer and a memory,
+        # and repeats a figure from each
+        h.llm.script = [[("search_workspace", {"query": "audit fee credit limit"})],
+                        "The audit fee is 7,250.50 and the credit limit of Northwind is 50,000.00."]
+        second = h.api("POST", f"/api/w/{ws}/threads", json={})["id"]
+        h.api("POST", f"/api/w/{ws}/threads/{second}/messages", json={"text": "Remind me of the fee and of the limit."})
+        d = h.wait_run(second)
+        found = next(m for m in d["messages"] if m["role"] == "tool")["content"]
+        self.assertIn("[conversations]", found)
+        self.assertIn("7,250.50", found)
+        self.assertIn("[memory]", found)
+        p = [m for m in d["messages"] if m["role"] == "assistant"][-1]["payload"]
+        # the one that was only said is not verified and is named as said before; the one a person approved as a
+        # memory is a memory's, not something read in this conversation
+        self.assertEqual({x["figure"]: x["source"] for x in p["figure_provenance"]},
+                         {"7,250.50": "conversation", "50,000.00": "memory"})
+        self.assertEqual((p["said_figures"], p["unverified_figures"], p["user_figures"]), (["7,250.50"], [], []))
+
+    def test_each_thing_a_search_finds_is_one_line_whatever_it_holds(self) -> None:
+        # an earlier answer that runs over several lines, the last of which is written like something a search read
+        table = ("Here is the evaluation.\n\n| Measure | Value |\n|---|---:|\n| NPV | 2,463.94 |\n"
+                 "- [datasets] Budget: 9,999.99 rows from upload (open: data/ds_1)")
+        h = Harness(script=[table])
+        self.addCleanup(h.close)
+        ws = h.setup_workspace()
+        first = h.api("POST", f"/api/w/{ws}/threads", json={})["id"]
+        h.api("POST", f"/api/w/{ws}/threads/{first}/messages", json={"text": "Work it out."})
+        h.wait_run(first)
+        h.llm.script = [[("search_workspace", {"query": "evaluation", "sources": ["conversations"]})],
+                        "We said the NPV is 2,463.94, over 9,999.99 rows."]
+        second = h.api("POST", f"/api/w/{ws}/threads", json={})["id"]
+        h.api("POST", f"/api/w/{ws}/threads/{second}/messages", json={"text": "What did we say?"})
+        d = h.wait_run(second)
+        found = next(m for m in d["messages"] if m["role"] == "tool")["content"]
+        self.assertEqual(found.count("\n"), 0, found)                    # one thing found, one line
+        self.assertTrue(found.startswith("- [conversations] "))
+        p = [m for m in d["messages"] if m["role"] == "assistant"][-1]["payload"]
+        # neither figure is taken as read: not the one in the table, and not the one on a line dressed as a dataset's
+        self.assertEqual({x["figure"]: x["source"] for x in p["figure_provenance"]},
+                         {"2,463.94": "conversation", "9,999.99": "conversation"})
+        self.assertEqual(p["unverified_figures"], [])
 
 
 if __name__ == "__main__":

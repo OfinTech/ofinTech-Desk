@@ -128,6 +128,18 @@ def run_steps(pg, base, out, xlsx):
     pg.keyboard.press("Enter")
     pg.get_by_role("button", name="Approve and run").click(timeout=20000)
     pg.wait_for_selector("text=Done.", timeout=20000)
+    # a figure that is only in an earlier conversation: the assistant finds it by searching and says it again, and
+    # the Desk says under the answer that it was said before and was not read from the books here
+    pg.get_by_role("button", name="New conversation").first.click()
+    pg.wait_for_selector("text=What do you need to know?")
+    pg.wait_for_timeout(300)
+    pg.get_by_label("Message").fill("What did we say about the hurdle?")
+    pg.keyboard.press("Enter")
+    said = pg.locator(".figcheck", has_text="Found only in an earlier conversation, where somebody said it. Not read from the books here:")
+    said.wait_for(timeout=20000)
+    assert "8%" in said.inner_text(), said.inner_text()
+    assert pg.locator(".msg").last.locator(".figcheck", has_text="Check before relying on").count() == 0   # and it is not said to be in no tool result
+    pg.screenshot(path=str(out / "chat-said-before.png"))
     pg.goto(f"{base}/#/data")
     pg.get_by_role("button", name="Import Excel or CSV").click()
     pg.set_input_files("input[type=file]", str(xlsx))

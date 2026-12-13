@@ -17,7 +17,14 @@ The **Search** page (Ctrl/Cmd + K from anywhere) runs one query over:
 
 **Answer** adds a short reply (at most about 120 words) written only from the numbered results, citing them as [n].
 It is one model call with no tools, made with the workspace's *model for short jobs* if one is set (Settings →
-Models). The assistant has the same search as the `search_workspace` tool.
+Models). The assistant has the same search as the `search_workspace` tool, without the documents, which it searches
+with `search_documents`. Each thing found is one line of the tool's answer. A line from a conversation is what
+somebody said: a figure found only there is listed under the assistant's answer as said before, not as read from
+the books. A line from a memory counts as that memory.
+
+An agent of Agent Studio that is given this ability searches less than a person does: no conversation, and of
+memory what its version lets a run be told, never a personal memory. Files and data are searched as for anybody
+(`docs/agent-studio/05-permissions-and-governance.md`, "What an agent's search reads").
 
 ## How it works
 

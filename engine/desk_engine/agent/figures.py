@@ -7,6 +7,8 @@ Every figure the assistant states is classified by where it can be traced to:
                   recomputed here exactly: verified;
 * ``memory``   -- it matches a memory a person approved: shown as consulted memory;
 * ``user``     -- it appears only in the user's own messages: the user's figure, *not* checked against the books;
+* ``conversation`` -- it appears only in what a search of earlier conversations returned: somebody, a person or a
+                  model, said it before. That it was said is not evidence, so it is *not* verified;
 * ``unsupported`` -- none of the above: the model produced it without evidence.
 
 Matching is deterministic and unit-aware, and its tolerance comes from the figures' own precision rather than from
@@ -273,10 +275,11 @@ def sound_calculations(calcs: list[tuple[Any, str]], evidence_texts: list[str], 
 
 
 def classify(answer: str, tool_texts: list[str], user_texts: list[str], memory_texts: list[str], *,
-             derived: list[tuple[float, float]] = ()) -> list[Figure]:
+             derived: list[tuple[float, float]] = (), said_texts: list[str] | tuple[str, ...] = ()) -> list[Figure]:
     tools = [f for t in tool_texts for f in parse(t, evidence=True)]
     users = [f for t in user_texts for f in parse(t)]
     memories = [f for t in memory_texts for f in parse(t)]
+    said = [f for t in said_texts for f in parse(t)]
     figs = parse(answer)
     for f in figs:
         if any(matches(f, e) for e in tools):
@@ -306,14 +309,19 @@ def classify(answer: str, tool_texts: list[str], user_texts: list[str], memory_t
             continue
         if any(matches(f, e) for e in users):
             f.provenance = "user"
+        elif any(matches(f, e) for e in said):
+            f.provenance = "conversation"
         else:
             f.provenance = "unsupported"
     return figs
 
 
 def report(answer: str, tool_texts: list[str], user_texts: list[str], memory_texts: list[str], *,
-           calcs: list[tuple[Any, str]] | None = None, calcs_since: int = 0) -> dict[str, Any]:
-    """What the app stores with an answer: unverified figures, the user's own figures, and every figure's source.
+           calcs: list[tuple[Any, str]] | None = None, calcs_since: int = 0,
+           said_texts: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+    """What the app stores with an answer: unverified figures, the user's own figures, the figures that were only
+    said in an earlier conversation (``said_texts``: what a search of conversations returned; the key is there only
+    where there are some), and every figure's source.
 
     ``calcs`` are the calculator calls of the conversation as (arguments, result), in order, kept apart from
     ``tool_texts``: only those whose inputs have a source count as evidence. ``calcs_since`` is how many of them
@@ -324,7 +332,8 @@ def report(answer: str, tool_texts: list[str], user_texts: list[str], memory_tex
         sound, orphans = sound_calculations(calcs, [*tool_texts, *user_texts, *memory_texts], since=calcs_since,
                                             derived=derived)
         tool_texts = [*tool_texts, *sound]
-    figs = classify(answer, tool_texts, user_texts, memory_texts, derived=derived)
+    figs = classify(answer, tool_texts, user_texts, memory_texts, derived=derived, said_texts=said_texts)
+    heard = [f.raw for f in figs if f.provenance == "conversation"]
 
     def uniq(xs: list[str]) -> list[str]:
         return list(dict.fromkeys(xs))[:20]
@@ -333,6 +342,8 @@ def report(answer: str, tool_texts: list[str], user_texts: list[str], memory_tex
         "user_figures": uniq([f.raw for f in figs if f.provenance == "user"]),
         "figure_provenance": [{"figure": f.raw, "kind": f.kind, "source": f.provenance, **({"via": f.via} if f.via else {})}
                               for f in figs][:60],
+        # found only in what a search of earlier conversations returned: said before, and read from nothing here
+        **({"said_figures": uniq(heard)} if heard else {}),
         # numbers given to a calculator that were read nowhere; its result is then no evidence for the answer
         **({"unsourced_inputs": orphans[:20]} if orphans else {}),
     }

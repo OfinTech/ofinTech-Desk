@@ -28,6 +28,10 @@
   reads it is told which figures those are. The plan's list of security tests for the Studio is gone through line
   by line, with what is still open, in `docs/agent-studio/15-security-test-report.md`. It is a review by the
   authors, not an audit.
+- An agent of the Agent Studio works as its owner, and what it writes is read by other people. Where it is given
+  the ability to search the workspace, it searches what the workspace shares and nothing that is its owner's
+  alone: no conversation, and of memory only what its version lets a run be told, which is never a personal
+  memory (`docs/agent-studio/05-permissions-and-governance.md`).
 - Tools carry the role their API route needs. A viewer's assistant is not offered — and, if a model names them
   anyway, is refused — the tools that create or refresh workspace records without an approval: dashboards,
   generated workbooks and reports, editable copies of documents, month-end close preparation, accounting refreshes
@@ -41,6 +45,10 @@
 - Arithmetic runs in code (calculator tools, query compiler).
 - After each answer, numbers that appear in no tool result or user message are listed under the answer so reviewers
   can check them.
+- What a search of earlier conversations returns is what somebody said, a person or a model, and is not evidence: a
+  number found only there is listed under the answer as said before and not read from the books, and nothing is
+  worked out from it and counted as checked. A number found in a saved memory counts as from memory. So an answer
+  that made a number up is not the source of the next answer that finds it.
 
 **Tenancy.**
 - Every workspace-owned row carries `workspace_id`, and every query filters by it.

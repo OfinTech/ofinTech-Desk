@@ -529,11 +529,23 @@ class Agent:
                            if m.role == "tool" and m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name)]
                 calcs = [(asked[past[i].tool_call_id].arguments, past[i].content) for i in calc_at]
                 this_turn = max((i for i, m in enumerate(past) if m.role == "user"), default=-1)
-                read = [m.content for m in past if m.role == "tool"
-                        and not (m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name))]
+                # what a search of the workspace returned is not all something read: the lines of earlier
+                # conversations are what somebody said, and the lines of memories are memories
+                from .knowledge_tools import what_a_search_read
+                read, said, remembered = [], [], []
+                for m in past:
+                    if m.role != "tool" or (m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name)):
+                        continue
+                    if m.tool_call_id in asked and asked[m.tool_call_id].name == "search_workspace":
+                        found, heard, kept = what_a_search_read(m.content)
+                        read.append(found)
+                        said += heard
+                        remembered += kept
+                    else:
+                        read.append(m.content)
                 payload.update(report(result.text, read, [m.content for m in past if m.role == "user"],
-                                      [m["content"] for m in memories], calcs=calcs,
-                                      calcs_since=sum(1 for i in calc_at if i < this_turn)))
+                                      [m["content"] for m in memories] + remembered, calcs=calcs,
+                                      calcs_since=sum(1 for i in calc_at if i < this_turn), said_texts=said))
                 # citations: [n] refers to the passages of this turn's searches, or of the latest earlier one
                 from .citations import check as check_citations, passages
                 searches = [i for i, m in enumerate(past) if m.role == "tool" and m.tool_call_id in asked

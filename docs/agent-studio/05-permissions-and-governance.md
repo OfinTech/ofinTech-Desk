@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step T6. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step T7. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -46,6 +46,30 @@ The list can only take away. An ability on an agent's list that its owner may no
 (`test_a_list_cannot_add_what_its_owners_role_lacks`); a name written into a stored version that is not an ability
 is not offered (`test_a_configuration_cannot_enable_a_forbidden_ability`); one agent's list is never another's
 (`test_one_agent_does_not_inherit_anothers_abilities`).
+
+### What an agent's search reads
+
+An agent works as its owner, and for almost every ability that is the whole rule: it reads what its owner may
+read. `search_workspace` is the one ability for which it is not, since the phase 2 security pass
+(`engine/desk_engine/agent/knowledge_tools.py`; `engine/tests/test_agent_studio_isolation.py`). A person's search
+covers what is theirs alone: their private conversations and their personal memories. What an agent writes is read
+by other people, so in an agent's run the same search covers what the workspace shares and nothing else:
+
+| What is searched | In a person's own conversation | In an agent's run |
+|---|---|---|
+| Conversations | The workspace's, and the person's own private ones | None. A private conversation is its owner's alone; the conversation an agent worked in is one, and holds everything that agent read; and what anybody said in any conversation is not something to report from |
+| Memory | The workspace's, and the person's own | What the agent's version lets a run be told (`07-agent-configuration-schema.md`, "Memory"): the workspace's, none that looks like a secret, none older than its setting allows, and none at all where it runs without memory |
+| Files and datasets | The workspace's | The workspace's |
+
+The answer tells the agent that conversations were not searched, so that it does not say it looked. This is
+decided by where the call comes from (the conversation of an agent's run), never by anything the model sends, and
+a run whose agent has since been deleted is still an agent's run
+(`test_an_agent_searches_what_the_workspace_shares_and_nothing_that_is_its_owners_alone`,
+`test_what_it_finds_of_memory_is_what_its_version_lets_a_run_be_told`, `test_a_persons_own_search_is_what_it_was`).
+
+So one agent does not read what another agent read by looking for it, in a team or outside one
+(`test_a_step_of_a_plan_cannot_search_for_what_another_step_read`). What one step of a plan produced reaches
+another step only where the plan hands it on.
 
 ## Whose a run is
 
@@ -403,7 +427,7 @@ Shown by `tests/test_agent_studio_security.py`, and listed line by line in `15-s
 
 ## Not built
 
-A scope of data narrower than what an ability reads; limits on calls, tokens and time for an agent that runs
+A search of the workspace's shared conversations for an agent: an agent searches none. A scope of data narrower than what an ability reads; limits on calls, tokens and time for an agent that runs
 alone (a team's run has them); a team that names another person's agent with that person's consent; review of a
 version by somebody other than its owner; a rule that the person who decides an agent's approval is not its
 owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a

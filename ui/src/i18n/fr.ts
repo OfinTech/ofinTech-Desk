@@ -3026,5 +3026,6 @@ const d: Record<string, string> = {
   "Worth a look": "À regarder de plus près",
   "These are read from the counts above by fixed rules. Nothing is changed by them: an agent changes when a person saves a new version of it and switches it on.": "Elles sont tirées des décomptes ci-dessus selon des règles fixes. Elles ne changent rien : un agent change lorsqu’une personne en enregistre une nouvelle version et l’active.",
   "Waiting to be tried again: {n}.": "En attente d’un nouvel essai : {n}.",
+  "Found only in an earlier conversation, where somebody said it. Not read from the books here:": "Trouvés uniquement dans une conversation antérieure, où quelqu’un les a dits. Non lus dans la comptabilité ici :",
 };
 export default d;

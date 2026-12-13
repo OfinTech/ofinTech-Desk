@@ -6,7 +6,7 @@ which tests that existed before were changed and why, where the product itself n
 was not run on this machine. It says what was measured, with the run. It is written by the people who wrote the
 code and is not an independent review.
 
-State: step T6 (how an agent has done), on top of commit `57eaa2b` (13 December 2026). It was first written at S9, the end of
+State: step T7 (the security pass that ends phase 2), on top of commit `57eaa2b` (13 December 2026). It was first written at S9, the end of
 phase 1, and every number in it was measured again for this step.
 
 ## What "as before" is measured against
@@ -18,7 +18,7 @@ belongs to:
 
 | Area | Test files (`engine/tests/test_….py`) | Tests | Passed |
 |---|---|---|---|
-| Questions over the books: the assistant, its tools and the checks on what it answers | `assistant_knows_its_tools`, `assistant_reads_statements`, `assistant_reads_the_ledger_lines`, `ai_financial_assurance`, `ai_security`, `citations`, `figure_provenance`, `prompt_surfaces`, `tool_routing`, `response_lifecycle`, `scheduled_question`, `language`, `agent_resources`, `tokens`, `tokens_from_compatible_servers`, `provider_test`, `oci_provider`, `vision_invoice_extraction`, `vision_model_input`, `more` | 174 | 174 |
+| Questions over the books: the assistant, its tools and the checks on what it answers | `assistant_knows_its_tools`, `assistant_reads_statements`, `assistant_reads_the_ledger_lines`, `ai_financial_assurance`, `ai_security`, `citations`, `figure_provenance`, `prompt_surfaces`, `tool_routing`, `response_lifecycle`, `scheduled_question`, `language`, `agent_resources`, `tokens`, `tokens_from_compatible_servers`, `provider_test`, `oci_provider`, `vision_invoice_extraction`, `vision_model_input`, `more` | 178 | 178 |
 | Reconciliation, the close and statements | `assistant_reconciles_and_stops`, `close`, `statement_corpus`, `statement_date_order`, `check_invoice` | 53 | 53 |
 | Analysis: statements, KPIs, forecasts, cost centres, anomalies, the overview | `finance`, `finance_edge_cases`, `financial_analysis`, `financial_regression`, `kpi_units`, `cash_runway`, `weekly_cash_forecast`, `overview`, `anomalies_entered_or_paid_twice`, `cost_centres`, `pricing`, `year_in_review`, `chart_corpus`, `data`, `demo_company`, `customer_contacts` | 207 | 207 |
 | Scoring and measured probability (`desk_engine/decide`) | `calibration` | 14 | 14 |
@@ -30,18 +30,18 @@ belongs to:
 | Documents, search, memory and skills | `knowledge`, `knowledge_cache`, `search`, `memory` | 28 | 28 |
 | The desktop app's engine and the served interface | `api_desktop`, `ui_cache` | 14 | 14 |
 | Running a server: health, metrics, shutdown | `health`, `observability`, `shutdown_race` | 30 | 30 |
-| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_flow`, `agent_studio_interface`, `agent_studio_memory`, `agent_studio_performance`, `agent_studio_policy`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_saved`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 359 | 359 |
-| **All** | | **1,307** | **1,307** |
+| Agent Studio | `agent_studio_abilities`, `agent_studio_approvals`, `agent_studio_flow`, `agent_studio_interface`, `agent_studio_isolation`, `agent_studio_memory`, `agent_studio_performance`, `agent_studio_policy`, `agent_studio_propose`, `agent_studio_record`, `agent_studio_saved`, `agent_studio_security`, `agent_studio_teams`, `agent_studio_templates`, `agent_studio_test_run`, `agent_studio_timetable` | 370 | 370 |
+| **All** | | **1,322** | **1,322** |
 
-948 of these are outside the Studio's own fifteen files and 359 are in them. At T5 the two numbers were 948 and
-339: how an agent has done added 20 tests, 19 in a new file, `test_agent_studio_performance.py`, and one in
-`test_agent_studio_interface.py`, and none outside the Studio's files. The 948 are the 922 of the starting commit and 26 added since to the areas above by
-the corrections and the changes listed below. None failed, none was skipped, and none is marked as expected to
-fail.
+952 of these are outside the Studio's own sixteen files and 370 are in them. At T6 the two numbers were 948 and
+359: the pass at the end of phase 2 added 15 tests, 11 in a new file, `test_agent_studio_isolation.py`, and 4 in
+`test_figure_provenance.py`, which is a file of the product. The 952 are the 922 of the starting commit and 30
+added since to the areas above by the corrections and the changes listed below. None failed, none was skipped, and
+none is marked as expected to fail.
 
 ## Tests that existed before and were changed
 
-Ten files of tests and checks that were in the starting commit differ from it. Eight lines in them were changed:
+Eleven files of tests and checks that were in the starting commit differ from it. Eight lines in them were changed:
 one in each of the first four below, and four lines of what the fifth says of itself and prints. Everything else
 is added.
 
@@ -49,13 +49,14 @@ is added.
 |---|---|---|
 | `engine/tests/test_backup.py` | The schema number a backup reports: 26 became 32 | The Studio added migrations 27 to 32 |
 | `engine/tests/test_tenant_isolation.py` | `version` and `slot` were added to the path parameters that are not a resource of their own, and three families of routes were registered (`agents/{aid}`, a run of an agent, `agent-approvals/{approval}`) | The sweep refuses a route it does not know; every Studio route had to be put in it. A working copy's `slot` is found by the workspace and the person of the session as well, and `test_agent_studio_flow.py` asks for it as somebody else |
-| `e2e/ui_smoke.py` | The number of entries in the navigation rail: 19 + 2 became 20 + 2 | The rail has one more entry, Agent Studio |
+| `e2e/ui_smoke.py` | The number of entries in the navigation rail: 19 + 2 became 20 + 2. Added at T7: in a new conversation the assistant is asked what was said before, searches the workspace and repeats a table out of the earlier conversation, and the page lists its figures as found only in an earlier conversation | The rail has one more entry, Agent Studio. The added step is for the correction to the check of figures (below); it found that a snippet of several lines was only half taken as said |
 | `engine/tests/test_ui_cache.py` | Two names were added to the files that may be kept for a year: a part of the app that is loaded later and the code the parts share. Added: a file under `assets/` that the build does not have is answered as not found, in plain text, and is not kept | The interface is built in more than one file since the flow (below) |
 | `e2e/bundle_cache.py` | Added: every file the app's own files ask for by name was built, carries its content hash and is served as unchanging, and the page preloads what the app's first file imports. The sentences it ends with say so | The same |
 | `engine/tests/test_data.py` | Added: a quote written twice inside a CSV field is one quote and does not move the row's columns; a query that asks for nothing is refused | Two defects found while building the Studio, each corrected with its test (below) |
 | `engine/tests/test_knowledge.py` | Added: the same quote, when the first such field comes late in a file | The same defect, in the reader of documents |
 | `engine/tests/test_workflows.py` | Added: a schedule with no zone of its own follows the workspace when its time zone is changed | A defect found while building the timetable |
 | `engine/tests/test_approvals_and_audit.py` | Added: a message to a colleague links to its conversation only when the colleague can open it | A defect found in the security pass |
+| `engine/tests/test_figure_provenance.py` | Added: four tests. What was said in an earlier conversation is not evidence of a figure; an answer of the workspace search is taken apart by what its lines are; a figure an earlier answer made up is not found by searching for it; each thing a search finds is one line whatever it held | A defect found in the security pass of phase 2 (below) |
 | `engine/tests/test_search.py` | Added to one test: the workspace's automatic review of the files it builds is switched off before the test builds one. Nothing it asserts was changed | The test builds a file for the search to find, and that starts a review by the model in the background. When the review asked the model before the search did, it took the answer scripted for the search, and the test failed. Seen twice in runs of the whole suite here (below, "The runs"); the engine was not at fault and is not changed |
 
 No assertion of an existing test was removed, loosened or skipped. Four new test files cover code that existed
@@ -81,6 +82,7 @@ so that it can be merged without the Studio.
 | A bank statement added to a close keeps, for a date that reads both ways, the date it would have had read the other way. Statements already stored are not changed | `test_agent_studio_test_run.py`: `test_a_reading_the_engine_had_to_assume_is_worked_out_the_other_way_too`; the close's own tests are unchanged and pass |
 | A message the assistant sends to a colleague from a private conversation no longer carries a link the colleague cannot open | `test_approvals_and_audit.py` |
 | A dataset query with nothing to select is refused with the reason instead of answering with a server error | `test_data.py` |
+| Under an answer of the assistant, a figure found only in what a search of earlier conversations returned is listed as *found only in an earlier conversation, where somebody said it; not read from the books here*. It used to count as read, so a figure an earlier answer had made up was not listed when a later answer found it by searching. A figure found in a saved memory by searching counts as from memory. Each thing the `search_workspace` tool finds is one line of its answer; a snippet that ran over several lines is joined into one | `test_figure_provenance.py`; `e2e/ui_smoke.py` |
 | An approval **an agent** asked for shows its content to the agent's owner and to admins only. Approvals of conversations and of workflows are as they were, decided by any editor | `test_agent_studio_approvals.py`; the product's own `test_approvals_and_audit.py` is unchanged in what it asserts |
 | The interface is built as three files of script where it was one: the app, the code the app shares with its parts, and the flow view of Agent Studio, which a browser fetches when that view is first opened. The page names the first two, and every file still carries its content hash | `e2e/bundle_cache.py` |
 | A request for a file under `/assets/` that the build does not have is answered 404 in plain text and is not kept by the browser. It used to be answered with the app's page, like any address of the app. Every other address is as it was | `test_ui_cache.py`: `test_a_file_of_the_build_that_is_gone_is_not_answered_with_the_app` |
@@ -102,6 +104,14 @@ heading, which says that an agent of Agent Studio is told workspace memory too a
 me". `e2e/ui_smoke.py`, which visits the page, is unchanged and passes. What did change in behaviour is the
 Studio's own, of code that no release has carried: a run of an agent is no longer told its owner's personal
 memories (`04-security-threat-model.md`, row 4).
+
+The pass at the end of phase 2 (T7) changed one thing that was there before the Studio, told in the table above:
+what the check of figures makes of a search of conversations, with the line the chat shows for it. The other
+change of that pass is to the same tool, `search_workspace`, and only where an agent of the Studio calls it: in an
+agent's run it searches no conversation and of memory what the agent's version lets a run be told. Called by a
+person's own conversation, by a workflow or through MCP it searches what it searched
+(`test_agent_studio_isolation.py`: `test_a_persons_own_search_is_what_it_was`; the product's own
+`test_isolation.py`, `test_ai_financial_assurance.py`, `test_mcp.py` and `test_search.py` are unchanged and pass).
 
 How an agent has done (T6) changed no page and no code that was there before the Studio. It adds one route,
 which reads the rows of runs, approvals, conversations and token rates and writes none, and one part to an agent's
@@ -166,33 +176,35 @@ their result.
 
 Every number in this file is from these runs and from no other, all of 13 December 2026 on one machine (Python
 3.13.18 with library versions older than the pins; Node for the interface; headless Chromium through Playwright),
-on commit `66fd397` with the changes of T6 on top. CI has not run on any commit of this branch.
+on commit `04577b1` with the changes of T7 on top. CI has not run on any commit of this branch.
 
-- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,307 tests passed and 462 subtests, in 258 s. The table
+- `python -m pytest tests -q --junitxml=…` in `engine/`: 1,322 tests passed and 462 subtests, in 267 s. The table
   by area is counted from that file's test cases.
-- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,307 tests, none
-  failed, in 257 s. The two are both run since T1, because a test that asserted something the engine does a moment
+- `python -m unittest discover -s tests -t .` in `engine/`, which is how CI runs the same tests: 1,322 tests, none
+  failed, in 266 s. The two are both run since T1, because a test that asserted something the engine does a moment
   later passed under the first and failed under the second.
 - `ruff check --select S --ignore S101,S110,S314,S603,S608 desk_engine`, and `ruff check --select F` over `engine`,
   `e2e` and `fixtures`: clean.
-- In `ui/`: translations 3,022 of 3,022 in each of three languages; `npm test`: 56 passed; the build: three files
-  of script, `app-….js` 763,520 bytes (206,005 with `gzip -9`), the shared `chunk-….js` 1,260,309 (306,237) and
-  `Flow-….js` 6,123 (2,449), and `app-….css` 60,158 (11,672). A browser fetches the first two and the stylesheet
-  when the app opens, which is 2,023,829 bytes of script where T5 had 1,977,622; the third is fetched when the
+- In `ui/`: translations 3,023 of 3,023 in each of three languages; `npm test`: 56 passed; the build: three files
+  of script, `app-….js` 763,740 bytes (206,063 with `gzip -9`), the shared `chunk-….js` 1,261,164 (306,433) and
+  `Flow-….js` 6,123 (2,448), and `app-….css` 60,158 (11,672). A browser fetches the first two and the stylesheet
+  when the app opens, which is 2,024,904 bytes of script where T6 had 2,023,829; the third is fetched when the
   flow view is first opened. What each step added is in `20-implementation-progress.md`.
 - The eleven checks of the table above, one after another, each with exit code 0: `multi_tenant` (41 of 41),
   `ui_smoke`, `agent_studio`, `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` (21 of 21),
-  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified). For T6 they
-  were run once, with nothing beside them, and passed. Before that sequence the engine suite had been run by
-  itself twice while the step was written, and the first of those two runs had one failure:
-  `test_search.py`, `test_everything_search_and_cited_answer`, the test that had failed once at T5 beside another
-  job. This time nothing ran beside it, so it is not the load: the test shared the model's scripted answer with a
-  review the Desk starts in the background, and it was corrected (above, "Tests that existed before and were
-  changed"). The second of those runs and the two of the final sequence passed. (For T5 the final sequence was run
-  twice: the first time beside another job that kept the machine's two processors busy, when that test and the
-  Studio's journey `from_something_saved` failed; the second time, with nothing beside it, everything passed. What
-  each failure was is told in `20-implementation-progress.md`. For T4 they passed the first time. For T3 it took three times, for two reasons
-  that were not the engine's: a journey of the timetable that counted hours back from the clock in the last
-  seconds of an hour, which now waits for the hour to turn, and a journey written below the line that starts the
-  script.)
+  `figures_fit`, `site_check`, `site_serving`, `session_browser` (22 passed, 0 failed, 4 not verified). For T7 they
+  were run once, with nothing beside them, and passed. Before that sequence `ui_smoke` had been run by itself
+  while the step was written and had failed at the step this pass added to it, which is how a fault in the change
+  was found (`15-security-test-report.md`, "The runs"); the engine suite had been run by itself once, and passed.
+  (For T6 the sequence passed the first time; before it, the engine suite had been run by itself twice, and the
+  first of those runs had one failure, `test_search.py`, `test_everything_search_and_cited_answer`, the test that
+  had failed once at T5 beside another job. Nothing ran beside it that time, so it was not the load: the test
+  shared the model's scripted answer with a review the Desk starts in the background, and it was corrected, above,
+  "Tests that existed before and were changed". For T5 the final sequence was run twice: the first time beside
+  another job that kept the machine's two processors busy, when that test and the Studio's journey
+  `from_something_saved` failed; the second time, with nothing beside it, everything passed. What each failure
+  was is told in `20-implementation-progress.md`. For T4 they passed the first time. For T3 it took three times,
+  for two reasons that were not the engine's: a journey of the timetable that counted hours back from the clock
+  in the last seconds of an hour, which now waits for the hour to turn, and a journey written below the line that
+  starts the script.)
 - `python fixtures/validate.py`: 6 of 6 fixtures read as expected.

@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step T6: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T7: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -65,6 +65,31 @@ others: the figure is named there however many agents passed it on, before anyth
 (`tests/test_agent_studio_flow.py`: `test_a_figure_nothing_supports_is_not_made_good_by_being_handed_on`,
 `test_what_is_sent_is_what_was_approved_for_whom_it_was_approved`). The count beside it (`in_result`) is then of
 the figures in all those steps' results, not only of the ones in the text on the card.
+
+**A figure that was made up once is not found the next time** (T7). The check counted every answer of an ability
+as something read, and one ability answers with what people and models said: the search of the workspace, whose
+answer held lines out of earlier conversations. So a figure one agent made up, and which its own run named as
+found in nothing, was found by the next agent that searched for it, in the first one's own words, and that agent's
+result was passed on as checked. Two things were changed, each with its test
+(`tests/test_agent_studio_isolation.py`, `tests/test_figure_provenance.py`):
+
+- **An agent's search reads no conversation** (`05-permissions-and-governance.md`, "What an agent's search
+  reads"), so there is nothing said for it to find
+  (`test_a_figure_a_model_made_up_is_not_found_again_by_searching_for_it`: the second agent's result is held for a
+  person, and the card names the figure).
+- **What a search of conversations returns is not evidence, for anybody.** In a person's own conversation with the
+  assistant the search still reads conversations. Each thing it finds is one line of its answer, whatever the
+  thing held, and the check takes the answer apart by its lines: a line from a conversation is what somebody
+  said, a line from a memory is a memory, and the rest (files, datasets) is something read. A figure found only in
+  what was said is given a source of its own, `conversation`. It is not verified, nothing is worked out from it
+  and counted as checked, and the chat lists it under the answer as found only in an earlier conversation and not
+  read from the books (`test_what_was_said_in_an_earlier_conversation_is_not_evidence`,
+  `test_a_figure_an_earlier_answer_made_up_is_not_found_by_searching_for_it`,
+  `test_each_thing_a_search_finds_is_one_line_whatever_it_holds`). Should a result of an agent ever carry such a
+  figure, the Studio counts it with the ones found in nothing.
+
+A figure found in a memory by searching counts as from memory, and is named apart like one the run was told
+(`test_a_figure_found_only_in_a_memory_is_named_as_from_memory`).
 
 What this does and does not mean. A figure that is named may be right: it may come from something the check does
 not read, or be a rounding the check does not recognise. A person decides, which is the point. And a figure that
@@ -389,6 +414,9 @@ never handed what the failed try had read.
   figure in what the agent read; it does not read the sentence.
 - That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.
 - That a memory is true. A figure taken from one is named as from memory; nothing compares it with the books.
+- That nothing else an ability answers is something a model wrote. The search of conversations was the one found.
+  A document, a file or a dataset that a person or an earlier answer wrote a made-up figure into is read as a
+  document, a file or a dataset: the check finds the figure there.
 - That an agent is accurate. The counts of how it has done say what happened and what people decided. No number in
   the Desk says how often an agent's results were right, because nothing in the Desk knows what they should have
   been.

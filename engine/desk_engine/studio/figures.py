@@ -72,7 +72,10 @@ def of_thread(engine: Engine, thread_id: str | None) -> dict[str, Any] | None:
             continue
         if not isinstance(p.get("figure_provenance"), list) or not isinstance(p.get("unverified_figures"), list):
             return None
-        named = [str(f)[:FIGURE_CHARS] for f in p["unverified_figures"]]
+        # a figure that was only said in an earlier conversation has no source either. An agent's search reads
+        # no conversation, so there is none; were there ever one, it is named with the ones found in nothing
+        said = p.get("said_figures") if isinstance(p.get("said_figures"), list) else []
+        named = [str(f)[:FIGURE_CHARS] for f in [*p["unverified_figures"], *said]]
         return {"in_result": len(p["figure_provenance"]), "not_traced": named[:SHOWN], "not_traced_count": len(named)} \
             | from_memory(p["figure_provenance"])
     return None

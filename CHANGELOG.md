@@ -234,6 +234,19 @@ migrations are applied automatically on start-up and are never rewritten once re
     day). A suggestion is a sentence: nothing applies one, none says to give the agent more or to stop reading its
     results, and an agent changes only when a person saves a new version and switches it on.
     `docs/agent-studio/08-workflow-engine.md`, "How an agent has done".
+  - *The security pass of phase 2.* What going through teams, the flow, drafts, policies, memory and the counts
+    again found, each closed with its test (`docs/agent-studio/15-security-test-report.md`). **An agent that may
+    search the workspace searches what the workspace shares and nothing that is its owner's alone**: no
+    conversation (it used to search its owner's private ones, and the conversations its owner's other agents had
+    worked in, with everything those agents read), and of memory only what its version lets a run be told (it
+    used to find its owner's personal memories). The ability is now called *Search the workspace's saved memory,
+    files and datasets*. A person's own search is unchanged. **A figure one agent made up is not found by the next
+    agent that searches for it** (below, under Fixed, for the assistant itself). A working copy of the builder
+    refuses a number that is not one, which a hand-written request could send and which then could not be read
+    back. And two things are now held by tests that were not: every route of the Studio answers a viewer, another
+    editor, the agent's owner and an admin as the API reference says, with a route the reference does not list
+    failing the test; and what a team's run holds is in nothing a member who does not oversee the team is given,
+    and in no log, hook or audit entry.
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.
@@ -482,6 +495,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A figure the assistant made up is no longer found the next time it searches for it.** After each answer the
+  Desk lists the numbers it found in nothing that was read. It counted every answer of a tool as something read,
+  and `search_workspace` answers with lines out of earlier conversations: so a number an earlier answer had made
+  up was found, in that answer's own words, by a later answer that searched for it, and was no longer listed.
+  What a search of conversations returns is what somebody said, and is no longer evidence: a number found only
+  there is listed under the answer as *found only in an earlier conversation, where somebody said it; not read
+  from the books here*, and nothing is worked out from it and counted as checked. A number found in a saved
+  memory by searching counts as from memory. Each thing the search finds is now one line of its answer, so a line
+  break inside a conversation cannot start a line that reads like something else.
+  (`tests/test_figure_provenance.py`; `docs/SECURITY.md`, "Figures".)
 - **A message to a colleague no longer links into a conversation its reader cannot open.** The assistant's
   `message_colleague` leaves a notice for the colleague, and the notice linked to the conversation the message was
   sent from, whatever that conversation was. From a private conversation, which only its creator can open, the link

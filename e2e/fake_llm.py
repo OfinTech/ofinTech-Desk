@@ -184,6 +184,10 @@ async def chat(request):
         return sse(call("search_documents", {"query": last["content"]}))
     if "npv" in q or "irr" in q:
         return sse(call("calc_npv_irr", {"cashflows": [-50000, 12000, 15000, 18000, 16000], "discount_rate": 0.08}))
+    # Asked what was said before, it searches the workspace and repeats what it finds: a figure out of an earlier
+    # conversation, which the Desk names as said before and not read from the books.
+    if "what did we say" in q:
+        return sse(call("search_workspace", {"query": "hurdle", "sources": ["conversations"]}))
     if "remind" in q or "message" in q:
         return sse(call("message_colleague", {"member": "me@this-computer.local", "message": "Please post the March accruals by Friday."}))
     if "workbook" in q:
