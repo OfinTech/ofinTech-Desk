@@ -13,12 +13,14 @@ import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
+import httpx2 as httpx
 import numpy as np
 
 from ..db import dumps, loads, new_id, now
-from ..errors import AppError, Conflict, Invalid, NotFound
+from ..errors import AppError, Conflict, Invalid, NotFound, UpstreamError
 from .embed import workspace_embedder
 from .extract import Section, extract, mime_for
+from .rerank import workspace_reranker
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -29,6 +31,12 @@ CHUNK_CHARS = 1600
 OVERLAP_CHARS = 200
 MAX_FILE_MB = 50
 RRF_K = 60
+# A reranker gets this long in total, across connecting, sending and reading. The client's own timeout applies
+# to each of those phases separately, so it alone can let one call take longer than this.
+RERANK_DEADLINE_SECONDS = 10.0
+# After a reranker fails for a reason that may pass (an upstream error, a timeout, a network fault), searches
+# for that workspace go without it for this long. Otherwise one dead endpoint adds its full wait to every search.
+RERANK_PAUSE_SECONDS = 60.0
 SLOW_SEARCH_MS = 500   # a search slower than this is logged as a warning, not as routine information
 STOP = set("""a an and are as at be by for from has have how i in is it of on or our that the this to was were what when
 where which who why will with does do did can could should would about into than then there their these those your you
@@ -117,6 +125,9 @@ class Knowledge:
         # embedding matrix, which is float32 and grows with the number of chunks: an unbounded map of them
         # is how a server with many workspaces runs out of memory without any one workspace looking large.
         self._matrix_cache: OrderedDict[tuple[str, str], tuple[tuple[int, int], np.ndarray, list[int]]] = OrderedDict()
+        # (workspace, provider, model) -> monotonic time until which that reranker is skipped. Keyed by the
+        # configuration, so saving a different reranker is never held up by a failure of the previous one.
+        self._rerank_pause: dict[tuple[str, str | None, str | None], float] = {}
 
     # -- files ---------------------------------------------------------------------------------------
     @staticmethod
@@ -513,7 +524,7 @@ class Knowledge:
     async def search(self, workspace: dict[str, Any], query: str, *, top_k: int = 6, collection_id: str | None = None,
                      doc_ids: list[str] | None = None) -> list[dict[str, Any]]:
         ws_id = workspace["id"]
-        stats: dict[str, Any] = {"semantic": "off", "cache": "-", "scanned": 0}
+        stats: dict[str, Any] = {"semantic": "off", "cache": "-", "scanned": 0, "rerank": "off"}
         started = time.perf_counter()
         keyword = self._keyword(ws_id, query, collection_id, doc_ids, 50)
         keyword_ms = (time.perf_counter() - started) * 1000
@@ -532,24 +543,59 @@ class Knowledge:
             for rank, cid in enumerate(ranking):
                 fused[cid] = fused.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
         best = sorted(fused, key=lambda i: -fused[i])[: top_k * 2]
-        hits: list[dict[str, Any]] = []
+        rows: dict[int, dict[str, Any]] = {}
         if best:
             marks = ", ".join("?" for _ in best)
             rows = {r["id"]: r for r in self.engine.db.all(
                 f"SELECT c.id, c.document_id, c.page, c.heading, c.text, d.name, d.collection_id FROM doc_chunks c JOIN "
                 f"documents d ON d.id = c.document_id WHERE c.workspace_id = ? AND c.id IN ({marks})", [ws_id, *best])}
-            for cid in best:
-                r = rows.get(cid)
-                if r:
-                    hits.append({"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
-                                 "page": r["page"], "heading": r["heading"], "text": r["text"],
-                                 "score": round(fused[cid], 5), "match": ("keyword+semantic" if cid in keyword and cid in semantic
-                                                                          else "keyword" if cid in keyword else "semantic")})
-        hits.sort(key=lambda h: -h["score"])
+        # Fused order unless the workspace has a reranker; both are best-first, so no sort is needed below.
+        order = [cid for cid in best if cid in rows]
+        rerank_scores: dict[int, float] = {}
+        if order and workspace.get("rerank_model"):
+            order, rerank_scores = await self._rerank(workspace, query, order, rows, stats)
+        hits: list[dict[str, Any]] = []
+        for cid in order:
+            r = rows[cid]
+            hit = {"source": "documents", "chunk_id": cid, "document_id": r["document_id"], "name": r["name"],
+                   "page": r["page"], "heading": r["heading"], "text": r["text"],
+                   "score": round(fused[cid], 5),
+                   "match": ("keyword+semantic" if cid in keyword and cid in semantic
+                             else "keyword" if cid in keyword else "semantic")}
+            if cid in rerank_scores:   # only when reranked, so a search without a reranker returns what it did before
+                hit["rerank_score"] = round(rerank_scores[cid], 5)
+            hits.append(hit)
         hits = hits[:top_k]
         self._log_search(ws_id, stats, keyword_ms, semantic_ms, (time.perf_counter() - started) * 1000,
                          len(keyword), len(semantic), len(hits))
         return hits
+
+    async def _rerank(self, workspace: dict[str, Any], query: str, order: list[int], rows: dict[int, dict[str, Any]],
+                      stats: dict[str, Any]) -> tuple[list[int], dict[int, float]]:
+        """The candidates best-first by the workspace's reranker, and the score each one got. If it cannot answer,
+        the fused order stays (with no scores) and the search log records why, by error type only, since the
+        messages can echo the passages."""
+        key = (workspace["id"], workspace.get("rerank_provider_id"), workspace.get("rerank_model"))
+        if time.monotonic() < self._rerank_pause.get(key, 0.0):
+            stats["rerank"] = "paused"
+            return order, {}
+        try:
+            reranker = workspace_reranker(self.engine, workspace)
+            if reranker is None:
+                stats["rerank"] = "misconfigured"
+                return order, {}
+            scores = await asyncio.wait_for(reranker.rerank(query, [rows[cid]["text"] for cid in order]),
+                                            RERANK_DEADLINE_SECONDS)
+        except (TimeoutError, AppError, httpx.HTTPError) as exc:
+            # asyncio's own deadline is named as the httpx timeout it stands for, so the log reads the same either way
+            name = "TimeoutException" if isinstance(exc, TimeoutError) else type(exc).__name__
+            stats["rerank"] = f"fallback:{name}"
+            if isinstance(exc, TimeoutError | UpstreamError | httpx.HTTPError):
+                self._rerank_pause[key] = time.monotonic() + RERANK_PAUSE_SECONDS
+            return order, {}
+        stats["rerank"] = "ok"
+        ranked = sorted(zip(scores, order, strict=True), key=lambda pair: -pair[0])
+        return [cid for _, cid in ranked], {cid: score for score, cid in ranked}
 
     def _log_search(self, ws_id: str, stats: dict[str, Any], keyword_ms: float, semantic_ms: float,
                     total_ms: float, keyword_n: int, semantic_n: int, hits: int) -> None:
@@ -560,9 +606,10 @@ class Knowledge:
         log is the easiest place to leak the contents of the thing being searched."""
         rss = rss_mb()
         line = ("search ws=%s chunks=%s cache=%s semantic=%s keyword_ms=%.1f semantic_ms=%.1f total_ms=%.1f "
-                "cache_mb=%.1f keyword_hits=%s semantic_hits=%s returned=%s")
+                "cache_mb=%.1f keyword_hits=%s semantic_hits=%s returned=%s rerank=%s")
         args = (ws_id, stats.get("scanned", 0), stats.get("cache", "-"), stats.get("semantic", "off"),
-                keyword_ms, semantic_ms, total_ms, self.cache_bytes() / 1048576, keyword_n, semantic_n, hits)
+                keyword_ms, semantic_ms, total_ms, self.cache_bytes() / 1048576, keyword_n, semantic_n, hits,
+                stats.get("rerank", "off"))
         if rss is not None:
             line, args = line + " rss_mb=%.1f", (*args, rss)
         if total_ms >= SLOW_SEARCH_MS:

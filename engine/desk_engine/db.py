@@ -1032,6 +1032,12 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, user_id, slot)
     );
     """,
+    # 33 — optional reranking after retrieval fusion (desk_engine/knowledge/rerank.py): the provider and model a
+    #      workspace chose for its rerank endpoint. Both empty means no reranking, as before.
+    """
+    ALTER TABLE workspaces ADD COLUMN rerank_provider_id TEXT;
+    ALTER TABLE workspaces ADD COLUMN rerank_model TEXT;
+    """,
 ]
 
 
