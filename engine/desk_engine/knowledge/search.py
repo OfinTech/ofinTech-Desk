@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from ..conversations import OPEN_SQL
 from ..db import loads
-from .base import fts_query
+from ..textnorm import snippet
+from .base import fts_query, fts_terms
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -53,8 +54,11 @@ async def search_all(engine: Engine, workspace: dict[str, Any], user_id: str, qu
                              if h.get("document_id") else h.get("link"), "external": not h.get("document_id")}
                             for h in hits]
     if "conversations" in wanted and fq:
+        # the words are shown as the message was written, so the passage is taken from the message itself and not
+        # from the index, which holds the folded form of every word (textnorm.py)
+        terms = fts_terms(query)
         rows = engine.db.all(
-            "SELECT m.id, m.thread_id, m.role, m.created_at, t.title, snippet(messages_fts, 0, '«', '»', ' … ', 24) AS snip "
+            "SELECT m.id, m.thread_id, m.role, m.created_at, m.content, t.title "
             "FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid JOIN threads t ON t.id = m.thread_id "
             f"WHERE messages_fts MATCH ? AND t.workspace_id = ? AND {OPEN_SQL} "
             "ORDER BY bm25(messages_fts) LIMIT ?", (fq, ws_id, user_id, limit * 3))
@@ -64,7 +68,7 @@ async def search_all(engine: Engine, workspace: dict[str, Any], user_id: str, qu
             if r["thread_id"] in seen:
                 continue
             seen.add(r["thread_id"])
-            conv.append({"id": r["thread_id"], "title": r["title"], "snippet": r["snip"],
+            conv.append({"id": r["thread_id"], "title": r["title"], "snippet": snippet(r["content"], terms),
                          "who": "assistant" if r["role"] == "assistant" else "user", "at": r["created_at"],
                          "link": f"chat/{r['thread_id']}"})
         out["conversations"] = conv[:limit]

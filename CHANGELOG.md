@@ -530,6 +530,18 @@ migrations are applied automatically on start-up and are never rewritten once re
 - **Hooks an edition uses to change the Files page without patching it** (#65). `ui/src/lib/edition.ts`:
   `extendEdition` registers, once at start, the name of a rail entry in a given workspace and a component drawn
   above the folders. This repository registers nothing, so every page renders as before.
+- **Arabic is searched the way it is written** (#105). FTS5's tokenizer knows English and not Arabic orthography, so
+  «الفاتورة» and «فاتورة» were two different words, and a workspace with no embedding model found less in Arabic
+  than the same question found in English. Passages, memories and messages are now indexed with every word folded
+  to one form — the four alefs (أ إ آ ا), alef maqsura and yeh, teh marbuta and heh, tatweel, Arabic-Indic and
+  Persian digits — and with the forms a word may have been written with: the article and the particles joined to it
+  taken off, one particle only where three letters remain, so بنك، وصل، فرع and كشف keep theirs, and stacked
+  prefixes read too (وبالفاتورة and وللشركة are found by فاتورة and شركة). The query asks for the same forms, so
+  the two always agree. The text is stored as it was written, so a result shows «الفاتورة» and not the folded form.
+  `desk_engine/textnorm.py`; migration 34 folds and re-indexes what is already stored, and the same function builds
+  all three indexes. The cost is size: on 5,000 Arabic passages (184,000 words) the database goes from 3.8 to
+  7.0 MiB, and the index itself holds about half again as many words as the text.
+  `docs/KNOWLEDGE.md`.
 
 ### Changed
 
