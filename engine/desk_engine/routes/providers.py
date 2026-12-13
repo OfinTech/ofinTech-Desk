@@ -207,6 +207,9 @@ async def delete_provider(ctx: Ctx) -> None:
     ctx.engine.db.execute("DELETE FROM llm_providers WHERE id = ? AND workspace_id = ?", (pid, ctx.ws_id))
     if ctx.workspace["default_provider_id"] == pid:
         ctx.engine.db.update("workspaces", ctx.ws_id, {"default_provider_id": None, "default_model": None})
+    if ctx.workspace.get("rerank_provider_id") == pid:
+        # otherwise every later search would try a provider that no longer exists and fall back, silently
+        ctx.engine.db.update("workspaces", ctx.ws_id, {"rerank_provider_id": None, "rerank_model": None})
     ctx.engine.db.execute("UPDATE threads SET provider_id = NULL, model = NULL WHERE workspace_id = ? AND provider_id = ?",
                           (ctx.ws_id, pid))
     ctx.audit("provider.delete", pid)

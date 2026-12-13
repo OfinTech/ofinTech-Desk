@@ -1,5 +1,7 @@
+import asyncio
 import json
 import unittest
+from unittest import mock
 
 import httpx2 as httpx
 
@@ -45,10 +47,13 @@ class Reranking(unittest.TestCase):
         self.h.api("PUT", f"/api/w/{self.ws}/knowledge/reranker", json={"provider_id": self.provider, "model": "fake-rerank"})
         self.calls.clear()  # the check call made when it was saved is not part of any search
 
-    def search_log(self, query: str = "lease") -> str:
+    def search_logged(self, query: str = "lease") -> tuple[list[dict], str]:
         with self.assertLogs("desk.knowledge", "INFO") as logs:
-            self.search(query)
-        return "\n".join(logs.output)
+            hits = self.search(query)
+        return hits, "\n".join(logs.output)
+
+    def search_log(self, query: str = "lease") -> str:
+        return self.search_logged(query)[1]
 
     def test_without_a_reranker_no_request_is_made(self) -> None:
         names = [h["name"] for h in self.search()]
@@ -70,15 +75,17 @@ class Reranking(unittest.TestCase):
         baseline = [h["name"] for h in self.search()]
         self.enable()
         self.fail_with = httpx.Response(500, json={"error": "overloaded"})
-        self.assertEqual([h["name"] for h in self.search()], baseline)
-        self.assertIn("rerank=fallback:UpstreamError", self.search_log())
+        hits, log = self.search_logged()
+        self.assertEqual([h["name"] for h in hits], baseline)
+        self.assertIn("rerank=fallback:UpstreamError", log)
 
     def test_a_timeout_keeps_the_fused_order_and_the_log_says_so(self) -> None:
         baseline = [h["name"] for h in self.search()]
         self.enable()
         self.fail_with = httpx.TimeoutException("the rerank server is slow")
-        self.assertEqual([h["name"] for h in self.search()], baseline)
-        self.assertIn("rerank=fallback:TimeoutException", self.search_log())
+        hits, log = self.search_logged()
+        self.assertEqual([h["name"] for h in hits], baseline)
+        self.assertIn("rerank=fallback:TimeoutException", log)
 
     def test_a_sealed_workspace_sends_no_passage_to_a_cloud_reranker(self) -> None:
         baseline = [h["name"] for h in self.search()]
@@ -98,6 +105,51 @@ class Reranking(unittest.TestCase):
         self.assertIsNone(self.h.api("GET", f"/api/w/{self.ws}/knowledge/settings")["rerank_model"])
         self.search()
         self.assertEqual(self.calls, [])
+
+    def test_a_reranked_hit_carries_the_reranker_score_and_keeps_the_fused_score(self) -> None:
+        fused = {h["name"]: h["score"] for h in self.search()}
+        self.enable()
+        hits = self.search()
+        self.assertEqual(hits[0]["name"], "deposit.md")
+        self.assertEqual(hits[0]["rerank_score"], 0.9)
+        scores = [h["rerank_score"] for h in hits]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        self.assertEqual({h["name"]: h["score"] for h in hits}, fused)
+
+    def test_without_a_reranker_a_hit_has_no_rerank_score(self) -> None:
+        self.assertTrue(all(h["rerank_score"] is None for h in self.search()))
+
+    def test_deleting_the_reranker_provider_clears_the_reranker(self) -> None:
+        self.enable()
+        self.h.api("DELETE", f"/api/w/{self.ws}/providers/{self.provider}", expect=204)
+        self.assertIsNone(self.h.api("GET", f"/api/w/{self.ws}/knowledge/settings")["rerank_model"])
+        self.assertIn("rerank=off", self.search_log())
+        self.assertEqual(self.calls, [])
+
+    def test_after_a_failure_the_reranker_is_skipped_for_a_while(self) -> None:
+        baseline = [h["name"] for h in self.search()]
+        self.enable()
+        self.fail_with = httpx.Response(500, json={"error": "overloaded"})
+        self.search()   # the first failure pauses the reranker for this workspace
+        self.fail_with = None
+        calls_after_failure = len(self.calls)
+        self.assertEqual([h["name"] for h in self.search()], baseline)
+        self.assertEqual(len(self.calls), calls_after_failure)
+        self.assertIn("rerank=paused", self.search_log())
+
+    def test_a_reranker_slower_than_the_deadline_is_cut_off(self) -> None:
+        baseline = [h["name"] for h in self.search()]
+        self.enable()
+
+        async def never_answers(_self: object, query: str, passages: list[str]) -> list[float]:
+            await asyncio.sleep(60)
+            return []
+
+        with mock.patch("desk_engine.knowledge.base.RERANK_DEADLINE_SECONDS", 0.05), \
+                mock.patch("desk_engine.knowledge.rerank.Reranker.rerank", never_answers):
+            log = self.search_log()
+        self.assertIn("rerank=fallback:TimeoutException", log)
+        self.assertEqual([h["name"] for h in self.search()], baseline)
 
     def test_the_search_log_never_carries_the_query(self) -> None:
         self.enable()

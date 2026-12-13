@@ -49,7 +49,10 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
 - **Reranking (optional).** A workspace can point its search at a rerank endpoint (Cohere, Jina, vLLM and similar,
   `POST <base>/rerank`), set with `PUT /api/w/{ws}/knowledge/reranker`. The endpoint scores the top candidates
   against the question and they are ordered by that score. Without one, search is as before. If the call fails or
-  takes longer than ten seconds, the search keeps the fused order, and its log line says `rerank=fallback:<error>`.
+  takes longer than ten seconds in total, the search keeps the fused order, and its log line says `rerank=fallback:<error>`.
+  After such a failure the reranker is skipped for that workspace for a minute (`rerank=paused`), so one dead endpoint
+  does not add its wait to every search. Reranked hits carry a `rerank_score` next to the fused `score`. Deleting the
+  provider clears the setting. For now it is set through the API only, with no settings screen.
   A sealed workspace never sends passages to a cloud endpoint, the same rule embeddings follow.
 - **Collections** group documents, for example Contracts, Policies or Board. The assistant can search one collection,
   and the system prompt lists the collections.
