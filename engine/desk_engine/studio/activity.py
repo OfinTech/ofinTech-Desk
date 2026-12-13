@@ -1,9 +1,10 @@
 """Agent Studio: what an agent did, as a person can read it.
 
 Everything here is put together from what the engine kept: the run's own row and log, the calls recorded in the
-conversation the agent worked in, the approvals asked for in the run and what people did with them, and the audit
-log's entries about the agent itself. Each event is a code with its facts (which ability, how it went, who decided),
-and the interface says it in the reader's language.
+conversation the agent worked in, the memories the engine told it (kept with each result, as they read then), the
+approvals asked for in the run and what people did with them, and the audit log's entries about the agent itself.
+Each event is a code with its facts (which ability, how it went, who decided), and the interface says it in the
+reader's language.
 
 Nothing is taken from a model's own account of its work. The words a model wrote between its calls are not read
 here at all; its result is the one thing of its writing a person is shown, and it is served by the run itself. No
@@ -22,7 +23,7 @@ from ..db import dumps, loads, now
 from . import abilities, schedule
 from .abilities import ability_tools
 from .compile import DELIVER, REVIEW, WORK
-from .figures import WORDS as HELD
+from .figures import WORDS as HELD, from_memory
 from .scope import REAL
 from .teams import not_an_own_step
 from .trial import _cost
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
 PAGE, PAGE_MAX = 50, 100
 CALLS_MAX = 500                    # of one run; a run is stopped by the assistant's own limits long before
 ARGUMENT_CHARS = 200
+TOLD_MAX = 40                      # memories named in one run's account; a result is told fourteen at most
+MEMORY_CHARS = 500                 # as long as a memory may be
 
 # What the audit log says was done to an agent, as the feed tells it.
 LIFECYCLE = {"agent.create": "created", "agent.update": "changed", "agent.restore": "restored",
@@ -122,6 +125,7 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
     calls: list[dict[str, Any]] = []
     model: dict[str, Any] | None = None
     model_calls, figures = 0, None
+    remembered: dict[str, str] = {}             # what the run was told from memory, as each read at that moment
     for m in messages:
         if m["created_at"] > cut:
             break
@@ -131,7 +135,11 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
             model = model or {"name": p.get("model"), "provider_id": p.get("provider_id")}
             if not p.get("tool_calls") and not p.get("incomplete"):
                 figures = {"in_result": len(p.get("figure_provenance") or []),
-                           "not_traced": [_short(f, 60) for f in list(p.get("unverified_figures") or [])[:50]]}
+                           "not_traced": [_short(f, 60) for f in list(p.get("unverified_figures") or [])[:50]]} \
+                    | from_memory(p.get("figure_provenance"))
+            for told in p.get("memories") or []:
+                if isinstance(told, dict) and told.get("id") and len(remembered) < TOLD_MAX:
+                    remembered.setdefault(str(told["id"]), str(told.get("content") or "")[:MEMORY_CHARS])
         elif m["role"] == "tool" and len(calls) < CALLS_MAX:
             name = str(p.get("name") or "")
             tool = known.get(name)
@@ -209,11 +217,16 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
     tokens = {k: sum(int((loads(t["usage"], {}) or {}).get(k) or 0) for t in turns)
               for k in ("input_tokens", "output_tokens", "cache_read", "cache_write")}
     ended = run.get("finished_at")
+    use = engine.studio.memory_use(ws_id, run.get("agent_id"), run.get("agent_version"))
     return {
         "hidden": False, "events": events, "calls": calls, "decisions": decisions, "figures": figures,
         "inputs": {"version": run.get("agent_version"), "today": context.get("today"),
                    "abilities": [{"name": n, "title": abilities.title(n, lang)}
-                                 for n in engine.studio.abilities_of(ws_id, run.get("agent_id"), run.get("agent_version"))]},
+                                 for n in engine.studio.abilities_of(ws_id, run.get("agent_id"), run.get("agent_version"))],
+                   # what its version says it may be told from memory (nothing where the version says so, cannot
+                   # be read or is a team's), and what the results it wrote were told, as kept with each of them
+                   "memory": {"use": bool(use and use.use), "max_age_days": use.max_age_days if use else None,
+                              "told": [{"id": k, "content": v} for k, v in remembered.items()]}},
         "exceptions": [c for c in calls if c["status"] in ("error", "refused")],
         "error": run.get("error"), "reason": run.get("reason"),
         "duration": round(ended - run["started_at"], 3) if ended and run.get("started_at") else None,

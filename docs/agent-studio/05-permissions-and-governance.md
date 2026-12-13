@@ -1,6 +1,6 @@
 # Agent Studio: permissions
 
-**What this file is.** What an agent may do and who decides it, as the code stands after step T2. Governance
+**What this file is.** What an agent may do and who decides it, as the code stands after step T5. Governance
 (review of a version, separation of duties, the stops) is added here when E3 builds it.
 
 ## An ability is a tool of the registry
@@ -304,10 +304,39 @@ the workspace on the Documents page, so a reading shows nobody text they could n
   (the model or the plain rules) and how many rules were proposed and left out
   (`test_reading_a_policy_saves_nothing_and_changes_no_agent`).
 
+### Memory
+
+What a run of an agent is told from the workspace's memory, and who decides it
+(`engine/desk_engine/studio/memory.py`; `engine/tests/test_agent_studio_memory.py`;
+`07-agent-configuration-schema.md`, "Memory").
+
+- **Whose the memory is.** The workspace's. A memory is saved, corrected, put away and deleted on the Memory page,
+  by the people the Desk already lets do that: an editor or above for a workspace memory, each person for their
+  own. The Studio has no route that writes a memory, and saving one is not an ability an agent can be given
+  (`test_a_secret_is_not_stored`, `test_changing_it_is_a_new_version_and_saying_the_same_is_not`).
+- **What an agent's owner decides.** Whether the agent's runs are told anything of it, and how long ago a person
+  may last have saved or changed a memory for it to be told. Both are part of the version, so they change by its
+  owner saving a new one and switching it on, and by nothing else. The owner does not choose single memories.
+- **What nobody can set an agent up to be told.** A personal memory, its owner's own included; a memory that
+  waits for a person's decision, was turned down or was put away; a memory in which the detector finds what looks
+  like a secret (`test_a_run_is_told_what_the_workspace_saved_and_no_personal_memory_of_anybody`,
+  `test_what_looks_like_a_secret_is_not_told_even_where_a_row_holds_one`).
+- **A memory decides nothing.** It is told as text, under a sentence that says so. What the agent may call, who its
+  result goes to and whether a person reads it first are its version's, whatever a memory says
+  (`test_a_memory_gives_an_agent_no_ability_no_reader_and_no_way_round_a_reading`).
+- **Who reads what.** Every member reads what a run would be told now, which is what the Memory page shows them
+  already. Which memories a run was told is part of its account, for the agent's owner and the workspace's admins
+  (`test_the_page_of_an_agent_says_what_a_run_would_be_told_now_and_who_saved_it`,
+  `test_the_account_of_a_run_says_what_it_was_told_as_it_read_then`).
+- **A test.** It is told none, counts none as used and changes no row
+  (`test_a_test_run_writes_nothing`).
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
+| Whether an agent's runs are told what the workspace saved as memory, and how old a memory may be for it | Its owner, in the version |
+| What the workspace's memory holds | The people who save, correct and delete memories on the Memory page: an editor or above. Not an agent, and not the Studio |
 | Which abilities an agent has | Its owner, by saving a version and switching it on |
 | Starting an agent from something saved in the workspace | An editor or above, of that workspace. What they save is their own agent |
 | Having a policy document of the workspace read for rules | An editor or above, of that workspace. The answer is proposals; nothing is saved |
@@ -357,5 +386,6 @@ alone (a team's run has them); a team that names another person's agent with tha
 version by somebody other than its owner; a rule that the person who decides an agent's approval is not its
 owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
 server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
-off for every agent. An agent that runs alone is under the limits of any turn of the
+off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
+which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age. An agent that runs alone is under the limits of any turn of the
 assistant (16 steps a turn, a timeout for each tool) and the day a run may last.

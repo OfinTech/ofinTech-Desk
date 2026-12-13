@@ -282,6 +282,13 @@ async def compiled(ctx: Ctx) -> dict[str, Any]:
     return await ctx.engine.read(ctx.engine.studio.compiled, ctx.workspace, _aid(ctx))
 
 
+@router.get("/api/w/{ws}/agents/{aid}/memory", role="viewer")
+async def memory(ctx: Ctx) -> dict[str, Any]:
+    """What a run of this agent would be told from the workspace's memory if it started now. It shows what every
+    member reads on the Memory page and no personal memory; a memory is corrected, archived or deleted there."""
+    return await ctx.engine.read(ctx.engine.studio.memory_view, ctx.ws_id, _aid(ctx))
+
+
 @router.get("/api/w/{ws}/agents/{aid}/versions", role="viewer")
 async def versions(ctx: Ctx) -> dict[str, Any]:
     limit = _whole(ctx, "limit")

@@ -1,6 +1,6 @@
 # Agent Studio: financial integrity
 
-**What this file is.** How a figure an agent reports is kept right, as the code stands at step T4: where a figure
+**What this file is.** How a figure an agent reports is kept right, as the code stands at step T5: where a figure
 comes from, what happens to one that came from nowhere, what the abilities' answers were held against, what that
 comparison found, and what is not enforced. It says what the code does. It is not an audit and claims no standard.
 
@@ -152,6 +152,36 @@ with its test in `engine/tests/test_agent_studio_policy.py`:
   a person before it goes to anybody (`test_an_invoice_description_cannot_override_a_policy`).
 
 What is not shown: what a real model does with a rule, or with a note in the books that contradicts one.
+
+## A figure that rests on memory
+
+The workspace's memory holds sentences its people saved, and some hold a figure: a credit limit, a materiality
+threshold, a number of days. A run of an agent may be told such a memory
+(`07-agent-configuration-schema.md`, "Memory"). What is done about its figures, each with its test in
+`engine/tests/test_agent_studio_memory.py`:
+
+- **A figure found in a memory the run was told is traced.** The Desk's check has always counted an approved
+  memory as a source: a person approved the sentence. That is unchanged.
+- **It is named apart from the figures the run read.** Wherever the check's findings are shown (under the result,
+  in the run's account, on the card of a reading before delivery, in a team's report) the figures found in a
+  memory and in nothing the run read are listed as from saved memory, with the sentence that a person approved
+  each memory and that a memory may be out of date. A figure that is in the agent's own task, which its owner
+  wrote, is not among them (`test_a_figure_that_rests_on_memory_is_named_apart`,
+  `test_a_teams_report_names_the_figures_its_steps_took_from_memory`).
+- **Which memory, and what it said then.** The account of the run lists the memories its results were told, as
+  each read at that moment, so the figure can be looked up in the sentence it came from even after the memory was
+  corrected or deleted (`test_the_account_of_a_run_says_what_it_was_told_as_it_read_then`).
+- **With memory off, the same figure is found in nothing.** An agent set to run without memory is told none, so a
+  figure that only a memory holds is named with the ones found in nothing, and a result that holds it waits for a
+  person before it reaches anybody but its owner, as above.
+- **Nothing a model wrote becomes a memory by itself.** A run cannot save one. In a conversation the assistant
+  proposes, and a person reads the words and approves them or not; until then the proposal is told to nobody.
+- **A memory's age can be bounded.** An agent's owner can leave out what no person has saved or changed in so many
+  days (`test_a_memory_nobody_saved_or_changed_in_so_many_days_is_left_out`).
+
+What this does not mean. The Desk does not check a memory against the books: a credit limit saved last year and
+never corrected is told as it was saved, and a figure taken from it is traced. The line under the result says
+where it came from; whether it is still true is for the person who reads it.
 
 ## When the data is not there
 
@@ -330,6 +360,7 @@ never handed what the failed try had read.
 - That a figure which the check found is the right figure for the sentence it stands in. The check finds a
   figure in what the agent read; it does not read the sentence.
 - That the person who reads a held result looks the figure up. The card names it; what they do then is theirs.
+- That a memory is true. A figure taken from one is named as from memory; nothing compares it with the books.
 - That a test on a day in the past is what a run on that day would have been. It reads today's data cut by date.
 - That an agent made from a dashboard reports the figures the dashboard shows. The draft says what each widget
   asks; what a model does with those sentences was not tested.

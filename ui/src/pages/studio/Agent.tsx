@@ -8,8 +8,9 @@ import { Markdown } from "../../lib/markdown";
 import { lang, tr } from "../../lib/i18n";
 import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction, useLoad } from "../../components/ui";
 import {
-  PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, onSlotClock, readConfig, runEventWords, runReasonWords,
-  scheduleWords, slotWords, type Ability, type Agent, type AgentConfig, type AgentSummary, type PartOf, type RunActivity, type RunRow,
+  MEMORY_LEFT_OUT, PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, memoryLeftOutWords, memoryNothingWords,
+  memoryWhyWords, onSlotClock, readConfig, runEventWords, runReasonWords, scheduleWords, slotWords,
+  type Ability, type Agent, type AgentConfig, type AgentSummary, type MemoryView, type PartOf, type RunActivity, type RunRow,
   type TeamProgress,
 } from "../../lib/studio";
 import { PlanProgress, planNames } from "./Plan";
@@ -171,6 +172,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
       <div className="studio-cols">
         <div className="stack">
           <Described agent={a} newest={config} abilities={abilities} mine={mine} agents={agents} />
+          {!isTeam && <Remembered agent={a} stamp={runList.rows[0]?.id ?? ""} />}
           <section className="panel">
             <div className="panel-pad spread"><h2 className="h3" style={{ margin: 0 }}>{tr("Versions")}</h2>
               <span className="xs muted">{tr("Every save is kept. An earlier one can be read and brought back.")}</span></div>
@@ -272,6 +274,44 @@ function Described({ agent: a, newest, abilities, mine, agents }: { agent: Agent
       {atWork && !earlier.data ? (earlier.error ? null : <Loading />)
         : <Facts config={atWork && earlier.data ? readConfig(earlier.data.config) : newest} abilities={abilities} mine={mine} nextRun={a.next_run_at}
           agents={agents} />}
+    </section>
+  );
+}
+
+/** What a run of the agent would be told from the workspace's memory if it started now: each memory with who saved
+ *  it, and how many are left out and why. It shows what every member reads on the Memory page, where a memory is
+ *  corrected, put away or deleted; nothing is changed here. `stamp` changes when a run was added, so the list is
+ *  read again after one. */
+function Remembered({ agent: a, stamp }: { agent: Agent; stamp: string }): ReactNode {
+  const { ws } = useApp();
+  const seen = useLoad(() => get<MemoryView>(wsPath(ws, `/agents/${a.id}/memory`)), [ws.id, a.id, a.active_version, a.current_version, a.state, stamp]);
+  const v = seen.data;
+  const nothing = v ? memoryNothingWords(v, tr) : null;
+  return (
+    <section className="panel panel-pad studio-memory-view">
+      <h2 className="h3">{tr("What it would be told from memory")}</h2>
+      <ErrorBox error={seen.error} />
+      {!v ? (seen.error ? null : <Loading />) : (
+        <>
+          {v.told.length > 0 && <p className="xs muted">{tr("If it ran now, as version {n} says. Each of these was saved in this workspace and approved by a person; none is anybody's personal memory.", { n: v.version ?? 0 })}</p>}
+          {nothing && <p className="small muted">{nothing}</p>}
+          {v.told.length > 0 && (
+            <ul className="studio-plain">
+              {v.told.map((m) => (
+                <li key={m.id}>
+                  <a href={`#/memory?id=${m.id}`}><bdi>{m.content}</bdi></a>{" "}
+                  <span className={m.why === "pinned" ? "tag blue" : "tag"}>{memoryWhyWords(m.why, tr)}</span>
+                  <span className="xs muted studio-memory-by">{filled(tr("Saved by {name}. Last saved or changed {when}."), { name: m.saved_by || "—", when: fmtDateTime(m.changed_at) })}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {v.use && MEMORY_LEFT_OUT.filter((code) => (v.left_out[code] || 0) > 0).map((code) => (
+            <p key={code} className={code === "secret" ? "notice warn small" : "xs muted"}>{memoryLeftOutWords(code, v.left_out[code], v.max_age_days, tr)}</p>))}
+          {v.use && (a.in_teams || []).length > 0 && <p className="xs muted">{tr("As a step of a team's plan it is also told what bears on what it is handed.")}</p>}
+          <p className="xs muted" style={{ marginBottom: 0 }}><a href="#/memory">{tr("A memory is corrected, put away or deleted on the Memory page.")}</a></p>
+        </>
+      )}
     </section>
   );
 }
@@ -440,6 +480,18 @@ function RunDetails({ a }: { a: RunActivity }): ReactNode {
             <h4 className="small studio-part">{tr("What it was given")}</h4>
             <p style={{ margin: 0 }}>{tr("Version {n}.", { n: a.inputs.version ?? 0 })}{a.inputs.today ? <>{" "}{filled(tr("It was told that today is {day}."), { day: a.inputs.today })}</> : null}</p>
             <p className="muted" style={{ margin: "2px 0 0" }}>{tr("Abilities:")}{" "}{a.inputs.abilities.map((x) => x.title).join("; ") || "—"}</p>
+          </div>
+        )}
+        {a.inputs?.memory && (
+          <div>
+            <h4 className="small studio-part">{tr("What it was told from memory")}</h4>
+            {!a.inputs.memory.use ? <p className="muted" style={{ margin: 0 }}>{tr("It ran without memory.")}</p>
+              : a.inputs.memory.told.length === 0 ? <p className="muted" style={{ margin: 0 }}>{tr("None is kept with a result of this run.")}</p> : (
+                <>
+                  <ul className="studio-plain">{a.inputs.memory.told.map((m) => <li key={m.id}><bdi>{m.content}</bdi></li>)}</ul>
+                  <p className="xs muted" style={{ margin: "2px 0 0" }}>{tr("As each read when the run was told it. A person approved each one; no ability read them in this run.")}</p>
+                </>
+              )}
           </div>
         )}
         {(a.calls || []).length > 0 && (

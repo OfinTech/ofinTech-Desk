@@ -8,8 +8,9 @@ import { formatLocale } from "../../lib/format";
 import { lang, tr } from "../../lib/i18n";
 import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
-  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresWords, listed,
-  missedWords, policyPlace, problemWords, recipientsWords, refusalWords, reviewedFirst, scheduleWords, zoneOf,
+  KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresFromMemoryWords,
+  figuresWords, listed, memoryUse, memoryUseWords, missedWords, policyPlace, problemWords, recipientsWords, refusalWords, reviewedFirst,
+  scheduleWords, zoneOf,
   type Ability, type AgentConfig, type AgentState, type AgentSummary, type CallSeen, type Figures, type Problem, type Section,
 } from "../../lib/studio";
 import { PlanFacts } from "./Plan";
@@ -19,7 +20,13 @@ import { PlanFacts } from "./Plan";
 export function FiguresLine({ found, style }: { found: Figures | null | undefined; style?: CSSProperties }): ReactNode {
   const said = figuresWords(found, tr);
   if (!said) return null;
-  return <p className={said.warn ? "notice warn small" : "xs muted"} style={style}>{filled(said.text, { list: said.list })}</p>;
+  const remembered = figuresFromMemoryWords(found, tr);
+  return (
+    <>
+      <p className={said.warn ? "notice warn small" : "xs muted"} style={style}>{filled(said.text, { list: said.list })}</p>
+      {remembered && <p className="xs muted" style={{ margin: "4px 0 0" }}>{filled(remembered.text, { list: remembered.list })}</p>}
+    </>
+  );
 }
 
 /** The abilities an agent may be given, titled in the reader's language, with what stands in this reader's way. */
@@ -200,6 +207,10 @@ export function Facts({ config, abilities, mine, nextRun, agents = [] }: { confi
           <dd><ul>{config.knowledge.map((k) => <li key={k}><a href={`#/skills/${k}`}>{k}</a></li>)}</ul></dd>
         </div>
       )}
+      {!team && <div>
+        <dt>{tr("From memory")}</dt>
+        <dd>{memoryUseWords(memoryUse(config), tr)}</dd>
+      </div>}
       <div>
         <dt>{tr("When it runs")}</dt>
         <dd>{scheduleWords(config.schedule, tr, formatLocale())}

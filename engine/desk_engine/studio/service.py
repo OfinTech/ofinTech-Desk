@@ -44,10 +44,10 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import activity, figures, review, sandbox as sandboxes, schedule, trial
+from . import activity, figures, memory as agent_memory, review, sandbox as sandboxes, schedule, trial
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
-from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, Timetable
+from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, MemoryUse, Timetable
 from .schedule import SCHEDULED, SKIPPED, UNDER_WAY
 from .scope import REAL, TEST, AgentScope
 from . import teams, working
@@ -1020,6 +1020,24 @@ class Studio:
             return sorted(self._config(ws_id, agent_id or "", version).abilities)
         except (Invalid, NotFound):
             return []
+
+    def memory_use(self, ws_id: str, agent_id: str | None, version: Any) -> MemoryUse | None:
+        """What the runs of one version are told from the workspace's memory, as it was saved. None for a version
+        that cannot be read and for a team, which asks no model: a run of either is told nothing."""
+        try:
+            config = self._config(ws_id, agent_id or "", version)
+        except (Invalid, NotFound):
+            return None
+        return None if config.team is not None else config.memory
+
+    def memory_view(self, ws_id: str, agent_id: str) -> dict[str, Any]:
+        """What a run of this agent would be told from memory if it started now (``memory.view``): of the version
+        that is at work where the agent is switched on or paused, of the newest one otherwise. Every member reads
+        it, as every member reads the agent and the workspace's memory."""
+        row = self._row(ws_id, agent_id)
+        at_work = row["active_version"] if row["state"] in (ACTIVE, PAUSED) and row["active_version"] else None
+        version = at_work or row["current_version"]
+        return agent_memory.view(self.engine, ws_id, self._config(ws_id, agent_id, version), version)
 
     def run_activity(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str, lang: str | None) -> dict[str, Any]:
         """What one run did, in the order it happened. Those who oversee the agent read all of it; any other member

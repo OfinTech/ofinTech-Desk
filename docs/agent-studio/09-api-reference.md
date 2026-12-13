@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T4. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step T5. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -29,6 +29,7 @@ translates from.
 | `POST agents/{id}/archive` | editor | owner or admin | | The agent |
 | `POST agents/{id}/unarchive` | editor | owner | | The agent, a draft again |
 | `GET agents/{id}/compiled` | viewer | | | `{"version", "definition", "problems"}`: the workflow definition the newest version compiles to |
+| `GET agents/{id}/memory` | viewer | | | What a run of the agent would be told from the workspace's memory if it started now (below). Nothing is written |
 | `POST agents/{id}/run` | editor | owner; the agent is switched on and has no run under way | | `{"run_id"}` |
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=`. A time of the timetable that was passed over and a try that waits for its time are rows here too (below) |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its place on the timetable and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
@@ -184,7 +185,7 @@ it:
 
 | Field | Meaning |
 |---|---|
-| `figures` | What the check of the result's figures found: `{"in_result", "not_traced", "not_traced_count"}`: how many figures the result holds, the ones found in nothing the agent read (at most 50 of them, each cut to 60 characters) and how many those are. `null` beside a result means that no check is kept with it; `null` without a result means there is none yet |
+| `figures` | What the check of the result's figures found: `{"in_result", "not_traced", "not_traced_count", "from_memory"}`: how many figures the result holds, the ones found in nothing the agent read (at most 50 of them, each cut to 60 characters) and how many those are, and, only where there are some, the ones found in a memory the run was told and in nothing it read (`from_memory`, at most 50). Those are traced, since a person approved the memory; they are listed because nobody read them from the books in that run. `null` beside a result means that no check is kept with it; `null` without a result means there is none yet |
 
 `POST agents/{id}/run` is refused with `409 agent_missing_data` when an ability of the agent has nothing to work
 with now; `details` lists each such ability as a problem with the code `not_available`.
@@ -232,9 +233,9 @@ In a run's activity and in the workspace's feed an approval says which of five i
 | `events` | In the order they happened: `started` (with `how`: `hand`, `timetable`, `try`, or `team` for a step of a team's plan, and `late`), `called` (the ability's `name` and `title`, `status`), `asked`, `approved`, `rejected`, `changes`, `closed` (with `reason`), `result`, `held` (with `reason`: the result was given a reading because of its figures), `delivered` (`count`, `ways`), `retry`, `ended` (`status`, `reason`) |
 | `calls` | Each call of an ability: what the ability says of it, its arguments cut to 200 characters, how it went (`ok`, `error`, `rejected`, or `refused` for one that was not on its list and did not run), how long it took |
 | `decisions` | Each approval of the run, with who decided, the words they wrote and the comments |
-| `inputs` | The version, the day the run was told it is, and the abilities the version names |
+| `inputs` | The version, the day the run was told it is, the abilities the version names, and `memory`: `{"use", "max_age_days", "told"}`, what the version let the run be told of the workspace's memory and the memories its results were told, each `{"id", "content"}` as it read at that moment (at most 40) |
 | `exceptions` | The calls that failed or were refused |
-| `figures`, `duration`, `usage` | How many figures of the result were found in what was read to produce it; how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
+| `figures`, `duration`, `usage` | How many figures the result holds, the ones found in nothing that was read to produce it, and, where there are some, the ones found in a memory the run was told and in nothing it read (`from_memory`); how long the run took; the model's calls and tokens, and a cost only where the workspace entered a rate |
 
 Nothing in it was written by a model: not its words between calls, not its instructions, not a key or an address.
 Any other member gets `{"hidden": true, "events": [...]}` with only `started` and `ended`. A time that was passed
@@ -329,6 +330,25 @@ or the place of a rule in `against`, counted from 1. What each code means, and w
 
 A proposal becomes a rule by being saved in an agent's configuration as
 `{"text", "policy", "section", "page", "quote"}` under `policy_rules`, through the routes that save an agent.
+
+## What an agent would be told from memory
+
+`GET agents/{id}/memory`, for every member. It describes the version that is at work where the agent is switched
+on or paused, and the newest one otherwise (`07-agent-configuration-schema.md`, "Memory").
+
+| Field | Meaning |
+|---|---|
+| `version` | The version it describes |
+| `team` | `true` for a team, which asks no model and is told nothing: the other fields are then empty |
+| `use`, `max_age_days` | The version's setting: whether its runs are told anything, and how many days ago a person may last have saved or changed a memory for it to be told (`null`: however long) |
+| `saved` | How many memories the workspace has saved and a person approved. No personal memory is counted |
+| `left_out` | `{"old", "secret"}`: how many of them are not told because of their age, and because they look like a secret |
+| `told` | The ones a run would be told now, as a run is told them: each `{"id", "category", "content", "why", "saved_by", "changed_at", "last_used_at", "use_count"}`. `why` is `pinned` (a person set it to be told always) or `matches` (its words bear on the task); `saved_by` is the name of who approved it; `changed_at` is when a person last saved or changed it |
+
+It holds what `GET memories` shows every member, and no personal memory of anybody. A step of a team's plan is also
+told what bears on what it is handed, which is not known before it runs. A version this Desk cannot read answers
+`422 agent_unreadable`. A memory is corrected, put away or deleted through the Memory page's own routes
+(`docs/MEMORY.md`); the Studio has no route that writes one.
 
 ## A test's report
 

@@ -12,11 +12,12 @@ import inspect
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, config, figures, policy, propose, review, saved, schedule, service, sources, teams,
-                                templates, trial, working)
+from desk_engine.studio import (abilities, activity, config, figures, memory, policy, propose, review, saved, schedule, service, sources,
+                                teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
 
@@ -49,7 +50,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
             "responsibilities": config.MAX_RESPONSIBILITIES, "instructions": config.INSTRUCTIONS_CHARS,
             "abilities": config.MAX_ABILITIES, "knowledge": config.MAX_KNOWLEDGE, "note": routes.NOTE_CHARS,
             "policyRules": config.MAX_POLICY_RULES, "policyName": config.POLICY_NAME_CHARS, "policySection": config.SECTION_CHARS,
-            "policyQuote": config.QUOTE_CHARS})
+            "policyQuote": config.QUOTE_CHARS, "memoryDays": config.MEMORY_DAYS_MAX})
 
     def test_the_list_of_problem_codes_is_what_the_check_gives(self) -> None:
         source = inspect.getsource(service.problems)
@@ -381,6 +382,47 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(next(m.max_length for m in config.PolicyRule.model_fields["text"].metadata if getattr(m, "max_length", None)),
                          config.RESPONSIBILITY_CHARS)
         self.assertIn("maxLength={Math.min(LIMITS.responsibility, ", (PAGES / "Builder.tsx").read_text(encoding="utf-8"))
+
+    def test_what_is_said_of_memory_in_codes_has_words(self) -> None:
+        def listed(name: str) -> list[str]:
+            return re.findall(r'"([a-z_]+)"', self.block(f"export const {name} = [", "]"))
+
+        # why a saved memory is not told, and why one is: the engine's codes, in its order, each with words
+        self.assertEqual(listed("MEMORY_LEFT_OUT"), list(memory.LEFT_OUT))
+        self.assertEqual(listed("MEMORY_WHY"), list(memory.WHY))
+        self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function memoryLeftOutWords(", "\n}\n"))),
+                         set(memory.LEFT_OUT))
+        self.assertEqual(set(re.findall(r'why === "([a-z_]+)"', self.block("export function memoryWhyWords(", "\n}\n"))),
+                         {memory.PINNED})                                         # the other is what is said otherwise
+        source = inspect.getsource(memory)
+        self.assertEqual(set(re.findall(r"left\[([A-Z]+)\] \+= 1", source)), {"OLD", "SECRET"})
+        self.assertEqual({memory.OLD, memory.SECRET, memory.PINNED, memory.MATCHES}, {*memory.LEFT_OUT, *memory.WHY})
+        # the setting is a switch and a number of days on both sides, and the ages the form offers are ones the engine takes
+        self.assertEqual(set(re.findall(r"(\w+):", self.block("export type MemoryUse = {", "}"))), set(config.MemoryUse.model_fields))
+        ages = [int(n) for n in re.findall(r"\d+", self.block("export const MEMORY_AGES = [", "]"))]
+        self.assertEqual(ages, sorted(set(ages)))
+        for days in ages:
+            self.assertEqual(config.MemoryUse(max_age_days=days).max_age_days, days)
+        # what the page of an agent is given is what the interface expects, for an agent and for a team
+        plain = config.AgentConfig.model_validate({"name": "x", "responsibilities": ["Add up what is overdue."]})
+        row = {"id": "mem_1", "scope": "workspace", "category": "fact", "content": "Overdue means 30 days.", "pinned": 0,
+               "created_at": 1.0, "updated_at": 2.0, "last_used_at": None, "use_count": 0, "created_by_name": "A",
+               "approved_by_name": "B"}
+        seen = memory.view(SimpleNamespace(db=SimpleNamespace(all=lambda *_: [row])), "ws", plain, 1)
+        shown = self.block("export type MemoryView = {", "};")
+        self.assertEqual(set(re.findall(r"(\w+): ", shown)), set(seen))
+        self.assertEqual(set(seen), set(memory.view(None, "ws", config.AgentConfig.model_validate(      # type: ignore[arg-type]
+            {"name": "t", "team": {"steps": [{"id": "a", "agent_id": "ag_0123456789abcdef0123"}]}}), 1)))
+        self.assertEqual(set(re.findall(r"(\w+): ", self.block("export type MemoryTold = {", "};"))), set(seen["told"][0]))
+        self.assertEqual((seen["told"][0]["saved_by"], seen["told"][0]["changed_at"], seen["told"][0]["why"]), ("B", 2.0, memory.MATCHES))
+        # a run's account says what it was told, and the check of its figures names the ones that rest on memory
+        self.assertIn('"memory": {"use": ', inspect.getsource(activity.of_run))
+        self.assertIn("memory?: { use: boolean; max_age_days: number | null; told: { id: string; content: string }[] }", self.ts)
+        self.assertIn('| from_memory(p["figure_provenance"])', inspect.getsource(figures.of_thread))
+        self.assertEqual((figures.from_memory([{"figure": "50,000", "source": "memory"}, {"figure": "7", "source": "tool"}]),
+                          figures.from_memory([{"figure": "7", "source": "tool"}]), figures.from_memory(None)),
+                         ({"from_memory": ["50,000"]}, {}, {}))
+        self.assertIn("from_memory?: string[]", self.block("export type Figures = {", "};"))
 
     def test_a_timetable_the_form_writes_is_one_the_engine_reads(self) -> None:
         # the five shapes of ui/src/lib/studio.ts `cronOf`, at the edges of what the form offers

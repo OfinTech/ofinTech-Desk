@@ -1,8 +1,8 @@
 # Agent Studio: user guide
 
-**What this file is.** How to use Agent Studio as it stands after step T4: an agent made from a sentence, from a
+**What this file is.** How to use Agent Studio as it stands after step T5: an agent made from a sentence, from a
 template, from something already saved in the workspace or by hand, through the five steps of the builder, with a test before it is switched on and a timetable
-after; rules approved one by one from a policy document; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
+after; rules approved one by one from a policy document; what an agent is told from the workspace's memory; approvals and activity; and a team of agents with a plan, written as a list or as a flow, in which the Desk
 can read the books by itself, a condition can ask about a figure, and a communication waits for approval. It describes what the screens do today. Later
 steps add to it in the pull request that builds each part. The Arabic guide is `13-user-guide.ar.md`.
 
@@ -145,7 +145,7 @@ and **Save draft** is available at every step once the agent has a name. Nothing
 | Step | What it asks | Needed before the agent can be switched on |
 |---|---|---|
 | 1. The job | A name, one sentence on what the agent is for, and its responsibilities, one on each line | A name, and either a responsibility here or a rule in step 2 |
-| 2. How it works | Rules it follows, in your own words; the skills it reads each time it runs (at most 8); and rules you approve from a policy document (at most 12, below) | Nothing |
+| 2. How it works | Rules it follows, in your own words; the skills it reads each time it runs (at most 8); rules you approve from a policy document (at most 12, below); and whether its runs are told what the workspace remembers (below) | Nothing |
 | 3. What it may read and do | The abilities it may use (at most 40), by group. A box finds one by the words of its title, and the list can be narrowed to what reads, calculates, reads from outside the Desk, creates, or changes or sends | At least one ability, and each one usable by you now |
 | 4. When it runs and who hears | **When I start it** or **On a timetable**; who hears the result; through which channels; whether a person reads the result before it is delivered | Nothing |
 | 5. Check and save | The whole agent in plain words, and what is still left to finish | |
@@ -223,6 +223,37 @@ Worth knowing:
 If you leave the builder without saving, what you typed is still there when you come back to it in the same tab,
 with a button to start again from what is saved. Nothing of an agent's words is written to the browser's storage.
 
+### Memory
+
+The workspace has a **Memory** page: short sentences its people saved for the assistant to reuse (a materiality
+threshold, an account mapping, who approves what), each approved by a person. An agent's runs are told the ones
+that bear on its task, as the assistant is told them in a conversation. In step 2 of the builder, under
+**Memory**, you decide two things:
+
+- **Tell its runs what the workspace remembers.** Ticked unless you say otherwise. Unticked, its runs are told
+  nothing of the memory.
+- **How old a memory may be.** *However old it is*, or saved or changed in the last 30, 90, 180 or 365 days. A
+  memory nobody has saved or changed for longer is left out for this agent. It stays on the Memory page.
+
+Worth knowing:
+
+- **It is the workspace's memory, never a person's own.** A memory you saved as *Only me* is told to no agent,
+  yours included: what an agent writes is read by other people.
+- **Only what a person approved.** A memory that waits for approval, was discarded or was archived is not told.
+- **An agent cannot save or change a memory.** When one looks wrong to it, it is asked to say so in its result;
+  you correct it on the Memory page.
+- **A memory gives an agent no permission.** It is told as a sentence to work by. What the agent may use, who
+  hears its result and whether a person reads it first stay what you set, whatever a memory says; and where a
+  memory disagrees with the agent's own rules, the agent is asked to follow its rules and say so.
+- **A figure from a memory is named.** Under a result the Desk lists the figures it found in a memory and in
+  nothing the agent read in that run, and says that a memory may be out of date. With memory switched off, such a
+  figure is listed with the ones found in nothing.
+- **A test is told no memory**, and changes none.
+- The setting is part of the version: changing it is a new version, which works once you switch it on. A team has
+  no such setting; each of its agents has its own.
+- An agent is not told what its earlier runs said. If something from a run should be known next time, save it on
+  the Memory page.
+
 ## An agent's page
 
 - **Its state**: a draft (something is left to finish), ready (finished, not switched on), active, paused, or in the
@@ -239,8 +270,16 @@ with a button to start again from what is saved. Nothing of an agent's words is 
   the workspace sees that a run happened and how it went; what it produced is shown to the agent's owner, to
   admins, and to the people the result was delivered to. Somebody it was delivered to sees the result as it was
   delivered and nothing else of the run. Under the result the Desk says how many figures it holds and whether
-  each was found in what the agent read. The conversation in which the agent did the work is a private
+  each was found in what the agent read, and names the ones that come from saved memory. For the owner and for
+  admins, **The details of this run** list the memories the run was told, as each read then. The conversation in
+  which the agent did the work is a private
   conversation of its owner: **Open the conversation** is offered to the owner and to nobody else.
+- **What it would be told from memory**: the memories a run would be told if it started now, each with who saved
+  it, when it was last saved or changed, and whether it is always included or bears on the task; and how many are
+  left out for their age or because they look like a secret. Each leads to the Memory page, where it is
+  corrected, archived or deleted. Everybody in the workspace sees this list, and it holds nobody's personal
+  memory. While a newer version waits to be switched on, it describes the version that is at work. A team has no
+  such list.
 - **Tests**: shown to the owner and to admins. Each test with what it was tried on and how it ended; opening one
   shows its report (below).
 - **Versions**: every save, newest first, with who saved it, when, and the note they left.
@@ -602,6 +641,9 @@ people as if it had been checked. These are enforced by the engine on every step
   again from the file, and a table or a scan that was extracted badly is read badly. The plain rules know lists of
   words in English, Arabic, Spanish and French; a rule written another way is not proposed, and you can type it
   under **Rules it follows** yourself.
+- An agent's memory is the workspace's. No memory belongs to one agent, an agent is not told what its earlier
+  runs said, and no memory is deleted because of its age: the setting only leaves old ones out for that agent.
+  Which memories bear on a task is found from its words; you cannot choose them one by one.
 - A template is part of the Desk. There is no catalog to add templates from and no file to import one from yet.
 - The engine's own messages (for example why a field was refused) are in English in every language of the
   interface. What the Studio's own pages say is in English, Arabic, Spanish and French.

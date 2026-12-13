@@ -139,6 +139,14 @@ async def chat(request):
         owed = re.search(r"Owed by customers at \S+: ([\d,]+\.\d\d) (\w+)", task)
         return sse(text(f"Collections note: customers owe {owed.group(1)} {owed.group(2)} in all. Chase the oldest first." if owed
                         else "Collections note: nothing was handed to me."))
+    # An agent that watches credit limits (Agent Studio, memory). It reads nothing. What it says shows whether it was
+    # told the memory the workspace saved: with it, it repeats the limit and says where the figure is from; without
+    # it, it says that nobody told it the limit.
+    if "above their credit limit" in task:
+        told = "\n".join(str(m.get("content", "")) for m in msgs if m["role"] == "system")
+        if "The credit limit of Northwind is 50,000." in told:
+            return sse(text("Northwind owes 48,211.07 against a credit limit of 50,000 (per saved memory)."))
+        return sse(text("Northwind owes 48,211.07. Nobody told me its credit limit."))
     # An agent that writes to a named member of a Team Server (the same journeys): the message waits for a person.
     if "Write to Ada" in task and last["role"] == "user":
         return sse(call("message_colleague", {"member": "ada@alpha.test", "message": "The accruals are due on Friday."}))

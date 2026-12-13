@@ -201,6 +201,22 @@ migrations are applied automatically on start-up and are never rewritten once re
     from; it gives the agent no ability, and the Desk does not check a result against it. An agent's own rules
     and its rules from policies share 3,000 characters. `docs/agent-studio/07-agent-configuration-schema.md`,
     "Rules from a policy".
+  - *Memory.* What a run of an agent is told from the workspace's memory is narrower than what a conversation
+    is told, and its owner sets it. A run is told what the workspace saved and a person approved, where it bears
+    on the task, and **no personal memory of anybody, its owner's included**: what an agent writes is read by other
+    people. (Until now a run was told its owner's own memories too.) In the builder's second step, under
+    **Memory**, the owner can have the agent run without memory, or leave out what nobody has saved or changed in
+    the last 30, 90, 180 or 365 days; neither changes or removes a memory, and the setting is part of the version.
+    The agent's page lists what a run would be told now, with who saved each memory and how many are left out for
+    their age or because they look like a secret (`GET /api/w/{ws}/agents/{id}/memory`, for every member). The
+    account of a run lists what it was told, as each read then. **A figure of a result that rests on a memory and
+    on nothing the run read is named as from saved memory**, under the result, on the card of a reading before
+    delivery and in a team's report; it is still traced, since a person approved the memory. An agent cannot save
+    or propose a memory, a test is told none and changes none, a memory gives an agent no ability and no reader,
+    and a row that holds what looks like a secret is not told to a model. An agent is not told what its earlier
+    runs said. `engine/desk_engine/studio/learning.py` defines what a component that learnt from people's
+    decisions would be handed (codes and counts) and has nothing behind it.
+    `docs/agent-studio/07-agent-configuration-schema.md`, "Memory".
   - A decision in the middle of a team's plan is told about a figure nothing supports in any step it rests on,
     not only in the steps whose results it shows: a figure one agent made up and the next repeated is named
     before anything is read as checked or sent.

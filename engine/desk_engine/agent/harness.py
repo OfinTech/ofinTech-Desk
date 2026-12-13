@@ -697,7 +697,8 @@ class Agent:
 
         A test of a Studio agent (``trial``) is told of the copy it reads and of nothing else: the datasets of the
         copy, the company the copy is of, and the day the copy ends on as today. It is told of no document and of
-        no memory, and it marks none as used."""
+        no memory, and it marks none as used. A run of a Studio agent is told what its version lets it be told of
+        the workspace's memory, and no personal memory of anybody (``desk_engine.studio.memory``)."""
         engine = self.engine
         # a Studio agent cannot load a skill (that tool is not an ability), so it is not told of the ones it does
         # not pin; its pinned skills are loaded below like anybody's
@@ -737,8 +738,15 @@ class Agent:
         recent = [r["content"] or "" for r in engine.db.all(
             "SELECT content FROM messages WHERE thread_id = ? AND role = 'user' ORDER BY created_at DESC LIMIT 3",
             (thread["id"],))]
-        memories = engine.memory.relevant(workspace["id"], run["user_id"], recent)
-        mem_block = engine.memory.prompt_block(memories)
+        if "agent_scope" in state:
+            # a run of a Studio agent is told what its version says it may be told of the workspace's memory, and
+            # never a personal one: what it writes is read by other people (desk_engine.studio.memory)
+            from ..studio import memory as agent_memory
+            memories = agent_memory.for_run(engine, workspace["id"], state["agent_scope"], recent)
+            mem_block = agent_memory.block(memories)
+        else:
+            memories = engine.memory.relevant(workspace["id"], run["user_id"], recent)
+            mem_block = engine.memory.prompt_block(memories)
         if mem_block:
             dynamic += "\n\n" + mem_block
         return system, dynamic, context, datasets, memories

@@ -22,6 +22,8 @@ import {
   POLICY_AGAINST, POLICY_CHECK, POLICY_LEFT_OUT, POLICY_READ_AS, POLICY_UNCLEAR, approvedRule, policyCheckWords, policyConflictWords,
   policyLeftOutWords, policyPlace, policyPlaceWords, policyReadWords, policySourceWords, policyUnclearWords, rulesChars,
   POLICY_RULES_HEADING_CHARS,
+  MEMORY_AGES, MEMORY_LEFT_OUT, MEMORY_WHY, figuresFromMemoryWords, memoryAgeWords, memoryLeftOutWords, memoryNothingWords, memoryUse,
+  memoryUseWords, memoryWhyWords,
 } from "../src/lib/studio.ts";
 
 // a translator that changes nothing but fills the placeholders, so a test reads the English the page is written in
@@ -868,4 +870,78 @@ test("a rule from a policy is kept with where it is from, and every code of a re
   // an unknown code is shown as it is, never as an empty line
   assert.equal(policyCheckWords("something_new", tr), "something_new");
   assert.deepEqual(POLICY_AGAINST, { rules: 40, chars: 600 });
+});
+
+test("the setting for memory is a switch and an age, sent only where it says something, and its words say what a run is told", () => {
+  const draft = { ...emptyConfig(), name: "Credit watch", responsibilities: ["List who is over their limit."], abilities: ["calc_arithmetic"] };
+  // with no setting an agent is told what bears on its task, however old; the document it is saved as has no field for it
+  assert.deepEqual(memoryUse(draft), { use: true, max_age_days: null });
+  assert.equal("memory" in toSave(draft), false);
+  assert.equal("memory" in toSave({ ...draft, memory: { use: true, max_age_days: null } }), false);
+  assert.ok(sameConfig(draft, { ...draft, memory: { use: true, max_age_days: null } }));          // an untouched form is not a change
+  // switched off, or with an age, it is sent as it is and is a change
+  assert.deepEqual(toSave({ ...draft, memory: { use: false, max_age_days: null } }).memory, { use: false, max_age_days: null });
+  assert.deepEqual(toSave({ ...draft, memory: { use: true, max_age_days: 90 } }).memory, { use: true, max_age_days: 90 });
+  assert.deepEqual(toSave({ ...draft, memory: { use: false, max_age_days: 90 } }).memory, { use: false, max_age_days: 90 });   // the age is kept for when it is on again
+  assert.equal(sameConfig(draft, { ...draft, memory: { use: false, max_age_days: null } }), false);
+  // read back as it was kept; what the engine would not take is read as no setting, never as a number of the form's own
+  assert.deepEqual(readConfig({ ...toSave(draft), memory: { use: true, max_age_days: 30 } }).memory, { use: true, max_age_days: 30 });
+  assert.deepEqual(readConfig({ ...toSave(draft), memory: { use: false, max_age_days: null } }).memory, { use: false, max_age_days: null });
+  for (const kept of [undefined, null, "all", { use: true }, { use: true, max_age_days: null }, { use: true, max_age_days: 0 },
+    { use: true, max_age_days: 1.5 }, { use: true, max_age_days: "30" }, { use: true, max_age_days: LIMITS.memoryDays + 1 }]) {
+    assert.equal(readConfig({ ...toSave(draft), memory: kept }).memory, undefined, JSON.stringify(kept));
+  }
+  assert.equal(readConfig({ ...toSave(draft), memory: { use: true, max_age_days: LIMITS.memoryDays } }).memory.max_age_days, 3650);
+  // a team is told nothing and has no setting: one that came with the document is not sent back
+  const team = { ...emptyTeam(), name: "Month end", memory: { use: false, max_age_days: null } };
+  assert.equal("memory" in toSave(team), false);
+  assert.equal("memory" in readConfig({ ...toSave(emptyTeam()), memory: { use: false, max_age_days: null } }), false);
+
+  // the ages the form offers are whole days within what the engine takes, shortest first
+  assert.deepEqual([...MEMORY_AGES], [30, 90, 180, 365]);
+  assert.ok(MEMORY_AGES.every((d) => Number.isInteger(d) && d >= 1 && d <= LIMITS.memoryDays));
+  assert.deepEqual([null, ...MEMORY_AGES].map((d) => memoryAgeWords(d, tr)), ["However old it is", "Saved or changed in the last 30 days",
+    "Saved or changed in the last 90 days", "Saved or changed in the last 180 days", "Saved or changed in the last 365 days"]);
+
+  // what an agent's page says of it: three different sentences, and only the one with an age names a number
+  const said = [{ use: true, max_age_days: null }, { use: true, max_age_days: 90 }, { use: false, max_age_days: 90 }].map((u) => memoryUseWords(u, tr));
+  assert.equal(new Set(said).size, 3);
+  assert.ok(said[0].startsWith("Its runs are told what this workspace saved as memory") && !/\d/.test(said[0]));
+  assert.ok(said[1].endsWith("only what somebody saved or changed in the last 90 days."));
+  assert.ok(said[2].startsWith("It runs without memory") && !/\d/.test(said[2]));         // switched off, the age says nothing
+
+  // why a memory is told and why one is left out: a sentence for each of the engine's codes
+  assert.deepEqual([...MEMORY_WHY], ["pinned", "matches"]);
+  assert.deepEqual(MEMORY_WHY.map((w) => memoryWhyWords(w, tr)), ["always included", "bears on its task"]);
+  assert.deepEqual([...MEMORY_LEFT_OUT], ["old", "secret"]);
+  assert.equal(memoryLeftOutWords("old", 2, 30, tr), "Left out, since nobody has saved or changed them in the last 30 days: 2.");
+  assert.ok(memoryLeftOutWords("secret", 1, null, tr).startsWith("Left out, since they look like a secret: 1."));
+  assert.equal(memoryLeftOutWords("something_new", 4, null, tr), "Left out: 4.");               // a code this page does not know yet
+
+  // what the page says where it lists nothing: four different reasons, and nothing where it lists something
+  const view = (over) => ({ version: 1, team: false, use: true, max_age_days: null, saved: 0, left_out: { old: 0, secret: 0 }, told: [], ...over });
+  const one = { id: "mem_1", category: "fact", content: "x", why: "matches", saved_by: "A", changed_at: 1, last_used_at: null, use_count: 0 };
+  const nothing = [view({ team: true, use: false }), view({ use: false, saved: 3 }), view({ saved: 3 }), view({})].map((v) => memoryNothingWords(v, tr));
+  assert.deepEqual(nothing, ["A team asks no model and is told nothing from memory. Each of its agents has its own setting.",
+    "This agent runs without memory.", "Nothing this workspace saved bears on its task.", "This workspace has saved no memory yet."]);
+  assert.equal(memoryNothingWords(view({ saved: 1, told: [one] }), tr), null);
+});
+
+test("a figure that rests on memory is named apart, and the quiet line does not say it was read", () => {
+  // every figure was traced, one of them to a memory: not a warning, and not said to have been read
+  const all = { in_result: 2, not_traced: [], not_traced_count: 0, from_memory: ["50,000"] };
+  assert.deepEqual(figuresWords(all, tr),
+    { text: "Figures in the result: 2. Each was found in what was read to produce it or in saved memory.", warn: false, list: "" });
+  const apart = figuresFromMemoryWords(all, tr);
+  assert.equal(apart.list, "50,000");
+  assert.ok(apart.text.startsWith("From saved memory, and not read from the books in this run: {list}.") && apart.text.includes("may be out of date"));
+  // beside a figure found in nothing, the warning is what it was, and the figure from memory is still named
+  const mixed = { in_result: 2, not_traced: ["48,211.07"], not_traced_count: 1, from_memory: ["50,000", "30 days"] };
+  assert.deepEqual([figuresWords(mixed, tr).warn, figuresWords(mixed, tr).list], [true, "48,211.07"]);
+  assert.equal(figuresFromMemoryWords(mixed, tr).list, "50,000, 30 days");
+  // nothing from memory: the sentences are the ones they always were, and there is no second line
+  for (const found of [undefined, null, { in_result: 3, not_traced: [] }, { in_result: 3, not_traced: [], from_memory: [] }]) {
+    assert.equal(figuresFromMemoryWords(found, tr), null);
+  }
+  assert.equal(figuresWords({ in_result: 3, not_traced: [], from_memory: [] }, tr).text, "Figures in the result: 3. Each was found in what was read to produce it.");
 });

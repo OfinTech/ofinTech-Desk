@@ -998,7 +998,7 @@ class Teams:
         """What the checks of the steps' results found, taken together. None when a step that finished has no check
         kept with its result: the whole is then not checked. ``upto`` is a decision or a communication in the
         middle of the plan: the checks of every step it rests on (``rests_on``)."""
-        total, named, count = 0, [], 0
+        total, named, count, remembered = 0, [], 0, []
         wanted = Teams.rests_on(plan, upto) if upto is not None else None
         for step in plan.steps:
             state = steps[step.id]
@@ -1010,7 +1010,9 @@ class Teams:
             total += int(found.get("in_result") or 0)
             named += list(found.get("not_traced") or [])
             count += int(found.get("not_traced_count") or 0)
-        return {"in_result": total, "not_traced": named[:figures.SHOWN], "not_traced_count": count}
+            remembered += list(found.get("from_memory") or [])
+        return {"in_result": total, "not_traced": named[:figures.SHOWN], "not_traced_count": count} \
+            | ({"from_memory": list(dict.fromkeys(remembered))[:figures.SHOWN]} if remembered else {})
 
     def calls_seen(self, run: dict[str, Any], lang: str | None, *, until: float | None = None,
                    checkpoint: str | None = None) -> list[dict[str, Any]]:

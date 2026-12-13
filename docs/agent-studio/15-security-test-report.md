@@ -3,11 +3,11 @@
 **What this file is.** The plan for the Studio ends with a list of things that must each be shown by a test against
 the engine, not by a button being absent. This file goes through that list line by line: the test that carries
 the line today, or the step that still has to add it. It then says what the security pass at the end of phase 1
-found and changed, what teams, the flow, a draft from something saved and a policy turned into rules added, how
-each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
+found and changed, what teams, the flow, a draft from something saved, a policy turned into rules and memory
+added, how each control was checked by taking it away, and what was not tested. It is written by the people who wrote the code. It is not an audit, and it claims no certification and no compliance with any standard.
 
-State: step T4 (a policy turned into rules), the fourth of phase 2, on top of commit `57eaa2b` (13 December
-2026). The rest of phase 2 (memory, performance) and phase 3 (export,
+State: step T5 (what an agent is told from memory), the fifth of phase 2, on top of commit `57eaa2b` (13 December
+2026). The rest of phase 2 (performance) and phase 3 (export,
 import, the catalog, governance, the gateway) are not built; their lines are marked *open* and name the step. A line is *carried* only
 when a test in this repository fails without the control.
 `engine/tests/test_agent_studio_security.py::TheReport` holds this file to the tests it names: a test named here
@@ -17,8 +17,8 @@ that does not exist fails the suite.
 
 Tests are in `engine/tests/`; the file is given once for each group of names. `…security` is
 `test_agent_studio_security.py`, and `record`, `abilities`, `propose`, `templates`, a test's own file
-(`test_agent_studio_test_run.py`, written `test_run` below), `timetable`, `approvals`, `teams`, `flow` and `policy`
-are the files of that name after the same beginning.
+(`test_agent_studio_test_run.py`, written `test_run` below), `timetable`, `approvals`, `teams`, `flow`, `policy`
+and `memory` are the files of that name after the same beginning.
 
 ### An agent cannot
 
@@ -39,7 +39,7 @@ are the files of that name after the same beginning.
 |---|---|---|
 | send anything out | `test_run`: `test_a_test_cannot_send_create_or_change_anything`, `test_every_ability_reads_the_copy_or_stands_in_and_none_is_handed_the_engine`, `test_the_stand_in_for_the_engine_has_nothing_that_reaches_out`, `test_a_hook_that_asked_for_every_event_hears_nothing_of_a_test` | carried |
 | change live financial data | `test_run`: `test_a_test_cannot_send_create_or_change_anything` (every table of the live database but the test's own record is unchanged), `test_what_is_done_in_a_copy_stays_in_the_copy_and_the_copy_goes` | carried |
-| change production memory | `test_run`: `test_a_test_neither_reads_nor_changes_what_the_assistant_remembers` | carried |
+| change production memory | `test_run`: `test_a_test_neither_reads_nor_changes_what_the_assistant_remembers`. `memory`: `test_a_test_run_writes_nothing` (a test on the sample company and one on the workspace's own books, of an agent that is told memory when it runs: the table of memories is the same afterwards, row for row and column for column) | carried |
 
 ### The rest
 
@@ -66,7 +66,9 @@ are the files of that name after the same beginning.
 Of the 28 lines, 23 are carried: the 19 of phase 1; a team's path and an endless flow, which T1 carries; and a
 document and an invoice's description, which T4 carries. T2 carries no new line; it adds tests to three that were
 carried. T3 carries none either: none of the 28 is about turning saved things into an agent, and what the plan
-asks of that step is told under *What a draft from something saved added*.
+asks of that step is told under *What a draft from something saved added*. T5 carries no new line: it adds a
+test to one that was carried (a test run and memory), and what the plan asks of it is told under *What memory
+added*.
 Three are open and nothing of them exists yet (an imported template, the gateway's caller, what an export
 carries). Two are carried for what exists and open for the rest: an agent's permissions (the page that shows them
 is E3) and a stop (E3).
@@ -219,12 +221,44 @@ it keeps to a rule. The Desk checks that a restated rule's passage is in the doc
 right. The flags are word lists in four languages. A rule is not enforced by code: nothing compares a result with
 the rules its agent was told.
 
+## What memory added (T5)
+
+A run of an agent is told what the workspace saved as memory, by a narrower rule than a conversation of the
+assistant's, and as its version says (`07-agent-configuration-schema.md`, "Memory"). What the plan asks of this
+step, each with its test in `test_agent_studio_memory.py`:
+
+| What the plan asks | How it is held | Test |
+|---|---|---|
+| **Scoped to the workspace and controlled.** | A run is told what the workspace saved and a person approved: no personal memory of anybody, none that waits, was turned down or was put away, none of another workspace; as many as a conversation is told, chosen by the same rule | `test_a_run_is_told_what_the_workspace_saved_and_no_personal_memory_of_anybody`, `test_as_many_as_the_assistant_is_told_and_chosen_the_same_way`, `test_reading_the_page_changes_nothing_and_a_team_has_none` |
+| **A person can inspect it.** | Every member reads what a run would be told now, with who saved each memory and how many are left out and why. Those who oversee an agent read what each run was told, as it read then, and which figures of a result rest on memory | `test_the_page_of_an_agent_says_what_a_run_would_be_told_now_and_who_saved_it`, `test_the_account_of_a_run_says_what_it_was_told_as_it_read_then`, `test_a_figure_that_rests_on_memory_is_named_apart`, `test_a_teams_report_names_the_figures_its_steps_took_from_memory` |
+| **Correct it and remove it.** | On the Memory page, as before: the Studio adds no way to write a memory. A run is told a memory as it reads at that moment, so a correction reaches the next run and a deleted memory reaches none | `test_the_account_of_a_run_says_what_it_was_told_as_it_read_then`, `test_changing_it_is_a_new_version_and_saying_the_same_is_not` |
+| **Disable it, and set how long it is kept.** | A switch and a number of days in the agent's version. The days are how long ago a person may last have saved or changed a memory for this agent to be told it. Nothing is deleted by them | `test_the_setting_is_that_of_the_version_the_run_started_with`, `test_a_memory_nobody_saved_or_changed_in_so_many_days_is_left_out`, `test_it_is_a_switch_and_a_number_of_days_kept_only_where_it_says_something`, `test_a_team_has_no_setting_for_memory`, `test_a_run_whose_version_cannot_be_read_is_told_nothing` |
+| **No secret is stored.** | Every way the Desk writes a memory refuses what looks like one. A run of an agent cannot write one at all. What looks like a secret in a row that was written past the Desk is not told to a model and not shown on the agent's page | `test_a_secret_is_not_stored`, `test_what_looks_like_a_secret_is_not_told_even_where_a_row_holds_one` |
+| **A test run writes nothing.** | A test on the sample company and one on the workspace's own books are told no memory, the ones told always included, and the table of memories is the same afterwards | `test_a_test_run_writes_nothing` |
+| **A model's statement is never a verified fact.** | Nothing a run writes becomes memory. A memory is a sentence a person approved; a figure that rests on one and on nothing the run read is named as from memory wherever the check of figures is shown. A memory gives an agent no ability, no reader and no way round a reading | `test_a_figure_that_rests_on_memory_is_named_apart`, `test_a_memory_gives_an_agent_no_ability_no_reader_and_no_way_round_a_reading` |
+| **No model is trained on a customer's data.** | Of what this repository's code does: the engine asks a model provider for the list of its models, for an answer and for an embedding, and for nothing else | `test_a_model_provider_is_asked_for_answers_and_for_nothing_that_trains_a_model` |
+| **The optional learning interface is defined, with nothing behind it.** | A definition that nothing imports and that imports nothing of the engine. What it could be handed is codes and counts, and anything else is refused | `test_nothing_is_behind_the_learning_interface`, `test_what_a_learner_would_be_handed_cannot_carry_a_word_of_anybodys` |
+
+**Found while it was built.** A run of an agent was told its owner's personal memories, as a conversation of
+theirs is, so a result that goes to other people could repeat one. A run is now told the workspace's memory only.
+And a figure found in a memory counted as found, with nothing to say that it had not been read from the books; it
+is still traced, and it is now named apart.
+
+**Not built, and said so.** Summaries of earlier runs as a kind of memory: an agent is not told what its earlier
+runs said (`07-agent-configuration-schema.md`, "Memory", says why). A memory of one agent's own; choosing memories
+one by one; deleting a memory because of its age.
+
+**Limits.** Every model in these tests is scripted: nothing shows what a real model makes of a memory, whether it
+says that a figure is from memory, or whether it follows its task where a memory disagrees. The detector for
+secrets is the one the Desk has: what it does not recognise, it lets through. What a model provider does with what
+it is sent is not something a test here can hold.
+
 ## Each control taken away in turn
 
 A test that passes shows little unless it fails when the control is gone. For every step the controls were removed
 one at a time and the tests run; the count for each step is in `20-implementation-progress.md` under its run. For
-the pass at the end of phase 1, for teams, for the flow, for a draft from something saved and for a policy turned
-into rules: see *The runs* at the end of this file.
+the pass at the end of phase 1, for teams, for the flow, for a draft from something saved, for a policy turned
+into rules and for memory: see *The runs* at the end of this file.
 
 ## In a browser
 
@@ -248,6 +282,7 @@ need import and the workspace's stop, and are not written.
 | builds a conditional flow | `agent_studio.py`: `a_flow` (in the flow view: financial data, an agent, a notification beside it and a communication on a condition about a figure; a block refused with the reason on it; a block moved and removed with the keyboard and brought back with undo; the same plan in the list; what a run will do; what was typed still there after the page is loaded again; the flow on a phone; a run in which the Desk reads the books, the agent repeats the figure, and the communication is approved and delivered; an earlier version's plan brought back; the flow in Arabic; and a file of the flow that is gone, said in words) |
 | turns a report into an agent | `agent_studio.py`: `from_something_saved` (a dashboard made on the Dashboards page; its page's own button; the builder open on a draft that says each widget in a sentence, with nothing saved; the two abilities it ticks, which read; saved as an agent that is not switched on; the same dashboard offered where a new agent begins; one that is not there said in words; the button not added to a header that does not wrap on a phone) |
 | imports a community template; an administrator uses the stop | Not written: E1 and E2, E3 |
+| (not one of the nineteen) decides what an agent is told from memory | `agent_studio.py`: `what_it_remembers` (three memories saved on the Memory page, one of them its writer's own; the setting in the builder, a switch and an age; the agent's page with the two the workspace saved, who saved each and why each is told, and not the writer's own; a run whose result repeats a figure it was told, named under it as from saved memory beside one found in nothing, with what it was told in its details; the same on a phone; a new version that runs without memory, described only once it is switched on, and a run that is told nothing; the page in Arabic) |
 | (not one of the nineteen) has a policy read for rules | `agent_studio.py`: `a_policy_into_rules` (a policy added on the Documents page; read in the builder by a stand-in model that restates two sentences, lists one whose words are not in the policy, repeats the order the policy holds for its reader and adds an ability of its own; what is shown and what was dropped; one rule approved, one left out; the agent saved with the one ability its owner ticked and the rule with where it is from; the same page in Arabic; the list on a phone) |
 
 ## What was not tested
@@ -270,8 +305,8 @@ need import and the workspace's stop, and are not written.
 Every number in this file is from these runs and from no other. They were made on one machine, with Python 3.13.18
 and library versions older than the repository pins; CI, on Python 3.12 with the pinned versions, is the authority
 and has not run on this commit. The first five are of the pass at the end of phase 1 (S9), the sixth is of teams
-(T1), the seventh of the flow (T2), the eighth of a draft from something saved (T3) and the last of a policy turned
-into rules (T4).
+(T1), the seventh of the flow (T2), the eighth of a draft from something saved (T3), the ninth of a policy turned
+into rules (T4) and the last of memory (T5).
 
 - **The engine suite**, 12 December 2026, on the tree of this step (commit `c04b2d0` with this step's changes on
   top): `python -m pytest tests -q` in `engine/`: 1,166 tests passed and 400 subtests, in 217 s; none failed, none
@@ -368,3 +403,33 @@ into rules (T4).
   six screenshots of this one, one of them in Arabic), and `python e2e/agent_studio_members.py` passed. **The
   interface:** 2,939 of 2,939 strings in Arabic, Spanish and French, none missing and none unused; `npm test` in
   `ui/`: 50 passed. The type check that CI runs was not run here.
+- **Memory (T5)**, 13 December 2026, same machine, on commit `6812ec9` with that step's changes on top. The engine
+  suite as CI runs it, `python -m unittest discover -s tests -t .` in `engine/`: 1,287 tests, none failed, in 248 s;
+  and `python -m pytest tests -q`: 1,287 passed and 462 subtests in 245 s. `tests/test_agent_studio_memory.py`
+  holds 20 of them. **Each control taken away in turn:** 69 single changes, each of which breaks one rule of this
+  step (a run told as a conversation is, its owner's own memories too; a memory that waits or was put away told;
+  another workspace's memories told; the switch not looked at; the age not looked at, counted from the first
+  saving, or two days out either way; a row that holds what looks like a secret told; a test told what the
+  workspace remembers; a version that cannot be read told what bears on the task; the page describing the newest
+  version instead of the one at work; a run's account not saying what it was told; every traced figure said to be
+  from memory; a secret saved in each of the four ways a memory is written; saving a memory made an ability; a
+  learner registered, the engine importing the learning interface, an observation that takes any words; an
+  address at which a provider tunes a model; and two controls of earlier steps these tests rest on, the list of
+  abilities and the reading before delivery), with `test_agent_studio_memory.py`,
+  `test_agent_studio_interface.py` and `test_memory.py` run for each on a copy of the step's final code. All 69
+  made a test fail, and for each the failing test is one written for that rule. This was the second pass. The
+  first, of 67 changes on code that changed afterwards, left one unnoticed: the decisions of an observation given
+  as a list, which could be changed after it was checked; it got a test. **In a browser:**
+  `python e2e/agent_studio.py` passed with the journey `what_it_remembers` (twelve journeys, six screenshots of
+  this one, one of them in Arabic and one on a phone), and `python e2e/agent_studio_members.py` passed. **The
+  interface:** 2,970 of 2,970 strings in Arabic, Spanish and French, none missing and none unused; `npm test` in
+  `ui/`: 52 passed. The type check that CI runs was not run here. **What did not pass the first time, and
+  why:** the eleven checks were first run beside the mutation pass, on a machine with two processors. Under that
+  load one test of the existing product failed once (`test_search.py`,
+  `test_everything_search_and_cited_answer`: the file the test creates is reviewed by the model in the
+  background, and that call took the scripted answer of the next step), and one journey of T3 timed out
+  (`from_something_saved` gave the builder two addresses one after the other, which reached the page as one
+  change; it now waits for the list in between). Run again with nothing beside them, both suites and all eleven
+  checks passed, and those are the numbers above. Neither failure was in code this step changed; the first is a
+  race in a test of the product that this branch does not touch, and is told in
+  `20-implementation-progress.md`.

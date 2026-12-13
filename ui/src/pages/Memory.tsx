@@ -25,6 +25,7 @@ export function MemoryPage(): ReactNode {
     <div className="page" style={{ maxWidth: 980 }}>
       <PageHead title={tr("Memory")} sub={tr("What the assistant may reuse across conversations. Nothing is saved without a person's approval; every entry shows where it came from, who saved it and how often it was used.")}
         actions={<button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />{tr("Add memory")}</button>} />
+      <p className="xs muted" style={{ marginTop: -8 }}>{tr("An agent of Agent Studio is told workspace memory too, where it bears on its task, unless its owner set it to run without. It is never told a memory saved as “Only me”, and it cannot save one.")}</p>
       <div className="row wrap" style={{ marginBottom: 12 }}>
         <div className="seg" role="tablist">
           {TABS.map(([key, label]) => (

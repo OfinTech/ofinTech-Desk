@@ -176,6 +176,7 @@ def main() -> int:
                 a_flow(pg, browser, base, out, ws)
                 from_something_saved(pg, base, out, ws)
                 a_policy_into_rules(pg, base, out, ws)
+                what_it_remembers(pg, base, out, ws)
             except Exception:
                 pg.screenshot(path=str(out / "studio-failure.png"), full_page=True)
                 raise
@@ -1710,13 +1711,17 @@ def from_something_saved(pg: Page, base: str, out: Path, ws: str) -> None:
 
     # -- one that is not there is said in words, and the form stays empty ------------------------------------------------
     MEANT.append((404, "POST", "/agent-saved"))
+    # (the list is waited for in between: the builder reads the address when it opens, and two addresses given one
+    # after the other can reach the page as one change, with the builder never having closed)
     pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("ul.list a.item")
     pg.goto(f"{base}/#/agents/new?from=dashboard:db_not_there")
     pg.wait_for_selector("text=Dashboard not found.")
     assert pg.url.endswith("#/agents/new") and field(pg, "Name").input_value() == ""
     assert pg.locator(".studio-proposal").count() == 0
     # and a kind that is no kind is not asked of the engine at all
     pg.goto(f"{base}/#/agents")
+    pg.wait_for_selector("ul.list a.item")
     pg.goto(f"{base}/#/agents/new?from=datasets:{board}")
     pg.wait_for_selector("h2:text-is('Start from a sentence')")
     assert pg.locator(".studio-proposal").count() == 0 and not MEANT, MEANT
@@ -1857,6 +1862,157 @@ def a_policy_into_rules(pg: Page, base: str, out: Path, ws: str) -> None:
     assert rule in arabic and table["The policy's words:"] in arabic and "Rules from policies" not in arabic, arabic
     no_sideways_scroll(pg, "an agent with a rule from a policy, in Arabic")
     shot(pg, out / "studio-ar-policy-agent.png")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="English").click()
+    pg.wait_for_selector("html[lang=en]", state="attached")
+
+
+def what_it_remembers(pg: Page, base: str, out: Path, ws: str) -> None:
+    """Memory. Three sentences are saved on the Memory page: two for the workspace and one of its writer's own. An
+    agent is built that is told what the workspace saved in the last 90 days, and its page says which memories a
+    run would be told and who saved each; the writer's own is not among them. A run repeats a figure it was told,
+    and the page names that figure as from memory, apart from the one found in nothing. Then the agent is set to
+    run without memory, and its next run is told none."""
+    limit = "The credit limit of Northwind is 50,000."
+    overdue = "Overdue means more than 30 days past the due date."
+    own = "I read every overdue balance in thousands."
+
+    # -- what the workspace remembers, saved by a person on the Memory page -------------------------------------------
+    pg.goto(f"{base}/#/memory")
+    pg.get_by_role("button", name="Add memory").wait_for()
+    for content, who, always in ((limit, "Everyone in the workspace", True), (overdue, "Everyone in the workspace", False),
+                                 (own, "Only me", True)):
+        pg.get_by_role("button", name="Add memory").click()
+        field(pg, "What should the assistant remember?").fill(content)
+        pg.get_by_label("Who it is for").select_option(label=who)
+        if always:
+            pg.get_by_label("Always include").check()
+        pg.get_by_role("button", name="Save", exact=True).click()
+        pg.wait_for_selector(f"p.memory-text:text-is({q(content)})")
+    saved = {m["content"]: m["id"] for m in api(base, "GET", f"/api/w/{ws}/memories")["memories"]}
+    me = api(base, "GET", "/api/session")["user"]["name"]
+
+    # -- a new agent: the setting is a switch and an age, in the step that holds its rules ----------------------------
+    pg.goto(f"{base}/#/agents/new")
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    field(pg, "Name").fill("Credit watch")
+    pg.get_by_label("Responsibility 1", exact=True).fill("List the customers whose overdue balance is above their credit limit.")
+    pg.get_by_role("button", name="Next", exact=True).click()
+    pg.wait_for_selector("text=Step 2 of 5: How it works")
+    part = pg.locator("fieldset.studio-memory")
+    said = part.inner_text()
+    for words in ("Memory", "each approved by a person", "It is told nobody's personal memory, and it cannot save or change one."):
+        assert words in said, f"the builder does not say {words!r}:\n{said}"
+    assert part.get_by_label("Tell its runs what the workspace remembers").is_checked()     # as an agent does with no setting
+    assert field(pg, "How old a memory may be").input_value() == ""                          # however old
+    offered = field(pg, "How old a memory may be").locator("option").all_inner_texts()
+    assert offered == ["However old it is", "Saved or changed in the last 30 days", "Saved or changed in the last 90 days",
+                       "Saved or changed in the last 180 days", "Saved or changed in the last 365 days"], offered
+    field(pg, "How old a memory may be").select_option(label="Saved or changed in the last 90 days")
+    every_control_is_named(pg, "the setting for memory")
+    whole(pg, part, out / "studio-memory-setting.png")
+    pg.locator(".wizard-steps").get_by_role("button", name="What it may read and do").click()
+    pg.wait_for_selector(".studio-pick input[type=checkbox]")
+    catalogue = {a["id"]: a for a in api(base, "GET", f"/api/w/{ws}/agent-abilities?lang=en")}
+    pg.get_by_label(catalogue["calc_arithmetic"]["title"], exact=True).check()
+    pg.locator(".wizard-steps").get_by_role("button", name="Check and save").click()
+    facts = pg.locator(".facts").inner_text()
+    told_90 = ("Its runs are told what this workspace saved as memory, where it bears on the task: only what somebody saved or "
+               "changed in the last 90 days.")
+    assert "From memory" in facts and told_90 in facts, facts
+    pg.get_by_role("button", name="Save and switch on").click()
+    pg.wait_for_selector("h1:text-is('Credit watch')")
+    pg.wait_for_selector(".studio-state .tag.green:text-is('active')")
+    agent_id = pg.url.rsplit("/", 1)[1]
+    made = api(base, "GET", f"/api/w/{ws}/agents/{agent_id}")
+    assert made["config"]["memory"] == {"use": True, "max_age_days": 90}, made["config"]
+
+    # -- its page: what a run would be told now, who saved each, and where a memory is corrected ----------------------
+    view = pg.locator("section.studio-memory-view")
+    view.locator("ul.studio-plain li").first.wait_for()
+    shown = view.inner_text()
+    for words in ("What it would be told from memory", "If it ran now, as version 1 says.", "none is anybody's personal memory",
+                  limit, overdue, "always included", "bears on its task", f"Saved by {me}. Last saved or changed",
+                  "A memory is corrected, put away or deleted on the Memory page."):
+        assert words in shown, f"the page does not say {words!r}:\n{shown}"
+    assert own not in pg.locator(".main").inner_text()                          # its writer's own memory is told to no agent
+    assert view.locator("ul.studio-plain li").count() == 2
+    assert view.locator(f"a[href='#/memory?id={saved[limit]}']").count() == 1   # each leads to where it is corrected
+    no_sideways_scroll(pg, "an agent's page with what it would be told from memory")
+    every_control_is_named(pg, "an agent's page with what it would be told from memory")
+    whole(pg, view, out / "studio-memory-view.png")
+
+    # -- a run: it repeats what it was told, and the page says which figure is from memory -----------------------------
+    pg.get_by_role("button", name="Run now").click()
+    panel = pg.locator("section[aria-label='Run']")
+    panel.locator(".tag.green:text-is('done')").wait_for(timeout=60000)
+    produced = pg.locator(".studio-result").inner_text()
+    assert "against a credit limit of 50,000 (per saved memory)" in produced, produced
+    result = panel.inner_text()
+    for words in ("Figures in the result: 2. Not found in anything that was read to produce it: 48,211.07.",
+                  "From saved memory, and not read from the books in this run: 50,000. A person approved each memory, and a "
+                  "memory may be out of date."):
+        assert words in result, f"the run does not say {words!r}:\n{result}"
+    panel.locator("summary:has-text('The details of this run')").click()
+    details = panel.locator("details").inner_text()
+    for words in ("What it was told from memory", limit, overdue, "As each read when the run was told it."):
+        assert words in details, f"the details of the run do not say {words!r}:\n{details}"
+    assert own not in details
+    no_sideways_scroll(pg, "a run that was told a memory")
+    shot(pg, out / "studio-memory-run.png")
+    whole(pg, panel, out / "studio-memory-run-panel.png")
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    no_sideways_scroll(pg, "an agent's page with what it would be told from memory, on a phone")
+    whole(pg, view, out / "studio-memory-view-phone.png")
+    pg.set_viewport_size({"width": 1360, "height": 900})
+
+    # -- without memory: a new version, and its next run is told nothing ----------------------------------------------
+    pg.get_by_role("button", name="Edit").click()
+    pg.wait_for_selector("text=Step 1 of 5: The job")
+    pg.locator(".wizard-steps").get_by_role("button", name="How it works").click()
+    part = pg.locator("fieldset.studio-memory")
+    assert field(pg, "How old a memory may be").input_value() == "90"           # the form opens on what was saved
+    part.get_by_label("Tell its runs what the workspace remembers").uncheck()
+    assert "Its runs are told nothing from memory." in part.inner_text()
+    assert pg.locator("label:has(> span:text-is('How old a memory may be'))").count() == 0
+    pg.locator(".wizard-steps").get_by_role("button", name="Check and save").click()
+    assert "It runs without memory: its runs are told nothing of what this workspace saved." in pg.locator(".facts").inner_text()
+    pg.get_by_role("button", name="Save", exact=True).last.click()
+    pg.wait_for_selector("text=Version 2 is saved but not switched on. The agent still works as version 1 says.")
+    # until its owner switches the new version on, the page describes the one that is at work
+    view = pg.locator("section.studio-memory-view")
+    view.locator("ul.studio-plain li").first.wait_for()
+    assert "If it ran now, as version 1 says." in view.inner_text() and limit in view.inner_text()
+    pg.get_by_role("button", name="Switch on version 2").click()
+    pg.locator(".modal").get_by_role("button", name="Switch on").click()
+    pg.wait_for_selector("text=Switched on. It runs version 2.")
+    pg.wait_for_selector("section.studio-memory-view >> text=This agent runs without memory.")
+    assert pg.locator("section.studio-memory-view ul.studio-plain").count() == 0
+    assert "It runs without memory" in pg.locator(".studio-cols .facts").inner_text()
+    pg.get_by_role("button", name="Run now").click()
+    panel = pg.locator("section[aria-label='Run']")
+    pg.wait_for_selector(".studio-result >> text=Nobody told me its credit limit.", timeout=60000)
+    panel.locator("summary:has-text('The details of this run')").click()
+    details = panel.locator("details").inner_text()
+    assert "It ran without memory." in details and limit not in details, details
+    assert "From saved memory" not in panel.inner_text()
+    whole(pg, panel, out / "studio-memory-run-without.png")
+    # nothing that was saved is gone: the setting is the agent's, and the memory is the workspace's
+    assert {m["content"] for m in api(base, "GET", f"/api/w/{ws}/memories")["memories"]} == {limit, overdue, own}
+
+    # -- the same page in Arabic ---------------------------------------------------------------------------------------
+    table = dictionary("ar")
+    pg.goto(f"{base}/#/settings/account")
+    pg.get_by_role("button", name="العربية").click()
+    pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
+    pg.goto(f"{base}/#/agents/{agent_id}")
+    pg.wait_for_selector(f"h2:text-is({q(table['What it would be told from memory'])})")
+    arabic = pg.locator("section.studio-memory-view").inner_text()
+    assert table["This agent runs without memory."] in arabic and "runs without memory" not in arabic, arabic
+    assert table["From memory"] in pg.locator(".studio-cols .facts").inner_text()
+    no_sideways_scroll(pg, "an agent's page with what it would be told from memory, in Arabic")
+    shot(pg, out / "studio-ar-memory-agent.png")
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="English").click()
     pg.wait_for_selector("html[lang=en]", state="attached")

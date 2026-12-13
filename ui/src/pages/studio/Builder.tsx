@@ -17,6 +17,7 @@ import {
   SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords, type SavedKind, type SavedThing,
   POLICY_AGAINST, POLICY_LEFT_OUT, approvedRule, policyCheckWords, policyConflictWords, policyLeftOutWords,
   policyReadWords, policySourceWords, policyUnclearWords, rulesChars, type PolicyProposal, type PolicyReading,
+  MEMORY_AGES, memoryAgeWords, memoryUse,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
 import { Facts, PolicyPlace, Problems, said, translated, useAgents, useCatalog } from "./parts";
@@ -651,7 +652,32 @@ function HowItWorks({ draft, set, skills }: StepProps & { skills: Skill[] }): Re
         )}
       </fieldset>
       <PolicyRules draft={draft} set={set} />
+      <MemorySetting draft={draft} set={set} />
     </>
+  );
+}
+
+/** What the agent's runs are told from the workspace's memory. The setting is a switch and an age: which memories
+ *  there are and what they say is decided on the Memory page, by the people who saved them. */
+function MemorySetting({ draft, set }: StepProps): ReactNode {
+  const use = memoryUse(draft);
+  const ages: (number | null)[] = [null, ...MEMORY_AGES];
+  if (use.max_age_days !== null && !ages.includes(use.max_age_days)) ages.push(use.max_age_days);   // a setting made elsewhere
+  return (
+    <fieldset className="studio-rows studio-memory">
+      <legend>{tr("Memory")}</legend>
+      <p className="xs muted">{tr("What this workspace's people saved on the Memory page, each approved by a person. A run is told the ones that bear on its task. It is told nobody's personal memory, and it cannot save or change one.")}</p>
+      <label className="check"><input type="checkbox" checked={use.use} onChange={(e) => set({ memory: { ...use, use: e.target.checked } })} />
+        <span>{tr("Tell its runs what the workspace remembers")}</span></label>
+      {use.use ? (
+        <Field label={tr("How old a memory may be")} hint={tr("A memory nobody has saved or changed for longer than this is left out. It stays on the Memory page.")}>
+          <select className="select" value={use.max_age_days ?? ""}
+            onChange={(e) => set({ memory: { ...use, max_age_days: e.target.value ? Number(e.target.value) : null } })}>
+            {ages.map((days) => <option key={days ?? "any"} value={days ?? ""}>{memoryAgeWords(days, tr)}</option>)}
+          </select>
+        </Field>
+      ) : <p className="small muted">{tr("Its runs are told nothing from memory. A figure that only a memory holds is then named as not found in what was read.")}</p>}
+    </fieldset>
   );
 }
 

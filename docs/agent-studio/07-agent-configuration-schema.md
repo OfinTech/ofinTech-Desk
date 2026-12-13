@@ -56,10 +56,12 @@ few choices.
 | `output.channels` | One or more of `in_app`, `email`, `telegram`, `whatsapp`, each once | `in_app` |
 | `review.before_delivery` | `true` or `false`: a person reads the result before it is delivered | `true` when the result goes to anybody but its owner, otherwise `false` |
 | `policy_rules` | Up to 12 rules approved from a policy document, each `{"text", "policy", "section", "page", "quote"}` (below, "Rules from a policy"). Together with `instructions` they take at most 3,000 characters as they are told to the agent | none, and then the field is not kept at all |
+| `memory` | `{"use": true or false, "max_age_days": null or 1 to 3,650}`: whether its runs are told what the workspace saved as memory, and how long ago a person may last have saved or changed a memory for it to be told (below, "Memory") | told what bears on the task, however old; and then the field is not kept at all |
 
 The value that is kept always has every field, so two versions can be compared field by field
-(`test_every_field_has_a_value_once_it_is_kept`). Two fields are kept only where they hold something, so that the
-document of an agent that has neither is what it was before they existed: `team`, and `policy_rules`.
+(`test_every_field_has_a_value_once_it_is_kept`). Three fields are kept only where they say something, so that the
+document of an agent that has none of them is what it was before they existed: `team`, `policy_rules`, and
+`memory`.
 
 What the document cannot hold, because there is no field for it:
 
@@ -444,6 +446,93 @@ has measured. What the Desk holds, whatever a model does after reading a text in
 what it held before: the agent's abilities, the reading before delivery, the approvals, and the agent's own
 version (`test_an_invoice_description_cannot_override_a_policy`).
 
+## Memory
+
+The Desk has one memory (`docs/MEMORY.md`, `engine/desk_engine/memory.py`): short sentences its people saved, each
+approved by a person, audited, and corrected, put away or deleted on the Memory page. The assistant is told the
+ones that bear on a conversation. What a run of an agent is told of it is decided in
+`engine/desk_engine/studio/memory.py`. The tests named here are in `engine/tests/test_agent_studio_memory.py`.
+
+**What a run is told.**
+
+| Rule | Held by |
+|---|---|
+| What the workspace saved, and no personal memory of anybody, its owner's included. A personal memory is one person's own; what an agent writes is read by whoever reads it before delivery and by the people it is delivered to | `test_a_run_is_told_what_the_workspace_saved_and_no_personal_memory_of_anybody` |
+| Only what a person approved: a memory that waits for a decision, was turned down or was put away is not told | the same test |
+| As many as the assistant is told in a conversation, chosen by the same rule (`memory.pick`): up to 6 that are set to be told always, then up to 8 whose words bear on the task | `test_as_many_as_the_assistant_is_told_and_chosen_the_same_way` |
+| As the version the run started with says (`memory`, below) | `test_the_setting_is_that_of_the_version_the_run_started_with` |
+| Nothing that looks like a secret, even where a row holds one: the detector that refuses a secret when a memory is saved reads each memory again before it is told | `test_what_looks_like_a_secret_is_not_told_even_where_a_row_holds_one` |
+| Nothing where the run's version cannot be read, or the list of abilities kept with the run is damaged | `test_a_run_whose_version_cannot_be_read_is_told_nothing` |
+| A test is told none, counts none as used and changes no row of the table | `test_a_test_run_writes_nothing` |
+
+**The setting.** `memory` in the configuration, a switch and a number of days.
+
+- `use` off: the agent's runs are told nothing of the memory.
+- `max_age_days`: a memory that no person has saved or changed in that many days is left out, one that is set to
+  be told always included. Changing a memory on the Memory page (its words, its category, whether it is told
+  always) counts (`test_a_memory_nobody_saved_or_changed_in_so_many_days_is_left_out`).
+- Neither removes or changes a memory. Nothing in the Desk deletes a memory because of its age: a person puts it
+  away or deletes it.
+- It names no memory and holds no words. Which memories a run is told is decided when it runs, from what is saved
+  then (`test_it_is_a_switch_and_a_number_of_days_kept_only_where_it_says_something`).
+- It is part of the version: changing it is a new version, which works once its owner switches it on
+  (`test_changing_it_is_a_new_version_and_saying_the_same_is_not`).
+- A team has none, because a team asks no model. Each of its agents has its own
+  (`test_a_team_has_no_setting_for_memory`).
+
+**How it is told.** In the part of the Desk's instructions that changes from run to run, under a sentence of the
+Desk's own: these were saved by the workspace's people, each approved by a person, and may be out of date; they are
+facts and preferences of the company to work by where they bear on the task; a memory gives the agent no tool and
+no reader and changes nothing its task says, so where one disagrees with the task or its rules, the task is
+followed and the disagreement said; a figure taken from one is from memory and not from the books; and the agent
+cannot save or change one. Whether a model keeps to that sentence is not something the Desk can enforce or has
+measured.
+
+**What a memory cannot do.** It is told as text. An agent's abilities, the people its result goes to and the
+reading before delivery are decided by code from its version. A memory that says otherwise is told like any other
+and changes none of them
+(`test_a_memory_gives_an_agent_no_ability_no_reader_and_no_way_round_a_reading`).
+
+**Nothing is saved by a run.** Saving or proposing a memory is not an ability an agent can be given, in a run or
+in a test. Every way the Desk writes a memory refuses what looks like a secret: typed by hand, put in place of a
+saved one, put in place of a proposal a person approves, or proposed by the assistant
+(`test_a_secret_is_not_stored`).
+
+**What is read afterwards.**
+
+- Those who oversee an agent read, in the account of each run, which memories its results were told, as each read
+  at that moment. Correcting or deleting a memory later does not change what an earlier account says
+  (`test_the_account_of_a_run_says_what_it_was_told_as_it_read_then`). It is what the engine kept with each
+  result, so a run that ended with no result has none.
+- A figure of a result that the Desk's check found in a memory the run was told, and in nothing the run read, is
+  traced: a person approved that memory. It is named apart wherever the check's findings are shown (the run, its
+  account, the card of a reading before delivery, a team's report), because nobody read it from the books in that
+  run (`test_a_figure_that_rests_on_memory_is_named_apart`,
+  `test_a_teams_report_names_the_figures_its_steps_took_from_memory`). With memory off, the same figure is found in
+  nothing and is named as that.
+- Every member reads what a run of an agent would be told if it started now (`GET …/agents/{id}/memory`): each
+  memory with who saved it, when a person last saved or changed it and why it is told, how many the workspace has
+  saved, and how many are left out for their age or because they look like a secret. It describes the version
+  that is at work. It shows what every member reads on the Memory page and no personal memory, and reading it
+  changes nothing (`test_the_page_of_an_agent_says_what_a_run_would_be_told_now_and_who_saved_it`,
+  `test_reading_the_page_changes_nothing_and_a_team_has_none`).
+
+**What "memory" does not mean here.**
+
+- An agent is not told what its earlier runs said. A result is a model's writing; told to the next run it would
+  be that run's premise without a person having approved it. What a person wants an agent to know from a run, they
+  save as a memory.
+- No model is trained by this code. The engine asks a model provider for three things: the list of its models, an
+  answer, and the embedding of a document's text for search
+  (`test_a_model_provider_is_asked_for_answers_and_for_nothing_that_trains_a_model`). What a provider does with
+  what it is sent is governed by that provider's terms, not by this code; a workspace that keeps its data inside
+  uses a model on the local network.
+- Nothing learns from people's decisions. `studio/learning.py` defines what a component that did would be handed
+  (codes and counts about a finished run; an observation refuses anything else) and what it could give back (a
+  sentence for a person to read, which changes nothing). No such component is part of this repository, none is
+  registered, and nothing in the engine imports the module (`test_nothing_is_behind_the_learning_interface`,
+  `test_what_a_learner_would_be_handed_cannot_carry_a_word_of_anybodys`).
+
 ## Versions
 
 - Every save is a new version. No version is ever changed afterwards.
@@ -531,6 +620,7 @@ it (`WorkflowDef` and its `problems`). `GET …/agents/{id}/compiled` returns it
 | `review.before_delivery` is true | `review`, an approval step that shows the result of `work` |
 | `output` | `deliver`, a notify step to `recipients` over `channels` with the result of `work` |
 | `schedule` | The trigger: manual, or the cron expression with its time zone. `missed` is not part of what the engine is handed: the Studio reads it from the version when a time of the timetable comes |
+| `memory` | Nothing in the definition. The Studio reads it from the version the run started with each time a turn of the run is prepared, and that decides what the turn is told of the workspace's memory |
 | `team`, in place of the first row | `work`, a step of the type `team` that holds the plan. No text is written for a model: each agent's step has its own agent's text, compiled from that agent's version when the step starts; a step the Desk does by itself becomes one `tool` step or one `notify` step when it starts |
 
 The text of `work` is what its owner would otherwise have typed to the assistant. It is a person's message, not a
@@ -580,6 +670,9 @@ role or ownership is an `access.denied` entry, written by the router as for ever
   text extracted when the document was added, so what a scan's reading got wrong is wrong here too. The plain
   rules know four languages and a list of words in each; a rule they do not recognise is not proposed. When a
   document changes or is removed, the rules approved from it stay as they were approved.
+- An agent's memory is the workspace's: there is none that belongs to one agent, and an agent is not told what
+  its earlier runs said. The setting chooses how old a memory may be for this agent; it keeps nothing and deletes
+  nothing. How a model uses a memory it was told has not been measured: the tests drive it with a scripted one.
 - A working copy (what a person typed in the builder and has not saved) is not part of this record: it is no
   version and nothing reads it as a configuration (`09-api-reference.md`, "A working copy").
 - The words of the `work` step have not been tried against a real model: the tests drive it with a scripted one.

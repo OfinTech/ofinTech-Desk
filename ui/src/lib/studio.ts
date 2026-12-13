@@ -41,6 +41,10 @@ export type TeamPlan = { steps: TeamStep[]; limits: TeamLimits };
  *  the heading and the page it was under, and the words of the policy it rests on (config.PolicyRule). */
 export type PolicyRule = { text: string; policy: string; section: string; page: number | null; quote: string };
 
+/** What a run is told from the workspace's memory (config.MemoryUse): not at all, or leaving out what no person has
+ *  saved or changed in so many days. It is a switch and a number of days: it names no memory and holds no words. */
+export type MemoryUse = { use: boolean; max_age_days: number | null };
+
 export type AgentConfig = {
   schema_version: 1;
   name: string;
@@ -53,6 +57,7 @@ export type AgentConfig = {
   output: { recipients: Recipients; channels: Channel[] };
   review: { before_delivery: boolean | null };   // null: the engine decides (a result for other people is reviewed)
   policy_rules?: PolicyRule[];                   // rules approved from a policy document; left out when there are none
+  memory?: MemoryUse;                            // left out where it says what an agent does without it: told what bears on its task
   team?: TeamPlan;                               // a team: a plan of steps, and no work of its own
 };
 
@@ -89,7 +94,7 @@ export type Ability = {
 // ---- the engine's limits (desk_engine/studio/config.py; engine/tests keeps the two the same) -------------------
 export const LIMITS = {
   name: 120, description: 600, responsibility: 300, responsibilities: 12, instructions: 3000, abilities: 40,
-  knowledge: 8, note: 300, policyRules: 12, policyName: 120, policySection: 120, policyQuote: 400,
+  knowledge: 8, note: 300, policyRules: 12, policyName: 120, policySection: 120, policyQuote: 400, memoryDays: 3650,
 } as const;
 
 /** What a team's plan may hold (config.py, teams.py), and what one run of it may use: the least, the most and what
@@ -197,20 +202,43 @@ export function readConfig(stored: unknown): AgentConfig {
   const channels = CHANNELS.filter((c) => names(s.output?.channels).includes(c));
   const team = readPlan(s.team);
   const rules = readPolicyRules(s.policy_rules);
+  const memory = readMemoryUse(s.memory);
   return {
     schema_version: 1, name: text(s.name), description: text(s.description), responsibilities: names(s.responsibilities),
     instructions: text(s.instructions), abilities: names(s.abilities), knowledge: names(s.knowledge), schedule,
     output: { recipients, channels: channels.length ? channels : ["in_app"] },
     review: { before_delivery: typeof s.review?.before_delivery === "boolean" ? s.review.before_delivery : null },
     ...(rules.length && !team ? { policy_rules: rules } : {}),
+    ...(memory && !team ? { memory } : {}),
     ...(team ? { team } : {}),
   };
 }
 
+/** The setting for memory as it was kept, or nothing where it says what an agent does without one. A number of
+ *  days that is not a whole number the engine takes is read as no limit, and the engine says so when it is saved. */
+function readMemoryUse(raw: unknown): MemoryUse | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  const days = typeof m.max_age_days === "number" && Number.isInteger(m.max_age_days) && m.max_age_days >= 1
+    && m.max_age_days <= LIMITS.memoryDays ? m.max_age_days : null;
+  const use = m.use !== false;
+  return use && days === null ? null : { use, max_age_days: days };
+}
+
+/** What an agent's runs are told from memory, said or not: with no setting, whatever bears on the task, however old. */
+export function memoryUse(config: AgentConfig): MemoryUse {
+  return config.memory ?? { use: true, max_age_days: null };
+}
+
+/** The ages the builder offers, in days; a setting made elsewhere with another number is shown beside them. */
+export const MEMORY_AGES = [30, 90, 180, 365] as const;
+
 /** What is sent when the person saves: their words with the edges trimmed and the empty rows of the form left out.
  *  The engine cleans and checks them again; this only keeps an untouched row from being sent as a responsibility. */
 export function toSave(draft: AgentConfig): AgentConfig {
-  const { team, policy_rules, ...rest } = draft;
+  const { team, policy_rules, memory, ...rest } = draft;
+  // the setting for memory is sent only where it says something: an agent without it is told what bears on its task
+  const told = memory && (!memory.use || memory.max_age_days !== null) ? { use: memory.use, max_age_days: memory.max_age_days } : null;
   // a rule whose words were emptied in the form is a rule taken out; an agent with none is sent without the field
   const rules = (policy_rules || []).map((r) => ({ ...r, text: r.text.trim().split(/\s+/).join(" ") })).filter((r) => r.text);
   const out: AgentConfig = {
@@ -223,7 +251,7 @@ export function toSave(draft: AgentConfig): AgentConfig {
         missed: draft.schedule.missed === "skip" ? "skip" : "run" }
       : { type: "manual" },
   };
-  if (!team) return rules.length ? { ...out, policy_rules: rules } : out;
+  if (!team) return { ...out, ...(rules.length ? { policy_rules: rules } : {}), ...(told ? { memory: told } : {}) };
   // a team has a plan and nothing else to do: the engine refuses a team with work of its own
   const ids = new Set(team.steps.map((s) => s.id));
   return {
@@ -1284,7 +1312,9 @@ export type CallSeen = { at: number; name: string; title: string; kind: string |
   arguments: Record<string, unknown>; error: string | null; ms: number | null; approval_id: string | null;
   step?: string };          // on a team's card: the step of its plan the call was made in
 /** What the check of a result's figures found: how many it holds and the ones found in nothing the agent read. */
-export type Figures = { in_result: number; not_traced: string[]; not_traced_count?: number };
+/** What the Desk's check of a result's figures found (studio/figures.py). `from_memory` are the figures found in a
+ *  memory the run was told and in nothing it read: a person approved them once, and no ability read them now. */
+export type Figures = { in_result: number; not_traced: string[]; not_traced_count?: number; from_memory?: string[] };
 /** An approval as its reader may see it. Everything after `hidden` is there for those who decide it, and only them. */
 export type ApprovalCard = {
   id: string; status: string; kind: "review" | "action"; created_at: number; expires_at: number | null; expired: boolean;
@@ -1399,7 +1429,9 @@ export type Decision = { approval_id: string; what: string; title: string | null
   asked_at: number; decided_at: number | null; by: string; note: string | null; void: string | null; round: number;
   comments: { at: number; by: string; text: string }[] };
 export type RunActivity = { hidden: boolean; events: RunEvent[]; calls?: CallSeen[]; decisions?: Decision[]; figures?: Figures | null;
-  inputs?: { version: number | null; today: string | null; abilities: { name: string; title: string }[] };
+  inputs?: { version: number | null; today: string | null; abilities: { name: string; title: string }[];
+    // what its version let it be told from memory, and what its results were told, as each read at that moment
+    memory?: { use: boolean; max_age_days: number | null; told: { id: string; content: string }[] } };
   exceptions?: CallSeen[]; error?: string | null; reason?: string | null; duration?: number | null;
   usage?: { model: string | null; model_calls: number; tokens: Record<string, number>; money: { amount: number; currency: string } | null } };
 export type FeedItem = { at: number; kind: "run" | "approval" | "agent"; agent: { id: string | null; name: string | null; deleted: boolean };
@@ -1436,11 +1468,69 @@ export function figuresWords(found: Figures | null | undefined, tr: Tr): { text:
   if (found === null) return { text: tr("The figures of this result could not be checked against what the agent read."), warn: true, list: "" };
   if (found.in_result <= 0) return null;
   if (found.not_traced.length === 0) {
-    return { text: tr("Figures in the result: {n}. Each was found in what was read to produce it.", { n: found.in_result }), warn: false, list: "" };
+    // a figure found in a memory was not read in this run: the sentence does not say that it was
+    return { text: found.from_memory?.length
+      ? tr("Figures in the result: {n}. Each was found in what was read to produce it or in saved memory.", { n: found.in_result })
+      : tr("Figures in the result: {n}. Each was found in what was read to produce it.", { n: found.in_result }), warn: false, list: "" };
   }
   const more = (found.not_traced_count ?? found.not_traced.length) - found.not_traced.length;
   return { text: tr("Figures in the result: {n}. Not found in anything that was read to produce it: {list}.", { n: found.in_result }), warn: true,
     list: found.not_traced.join(", ") + (more > 0 ? ` (+${more})` : "") };
+}
+
+/** The figures of a result that rest on saved memory, as the sentence shown under the one above. They are traced: a
+ *  person approved the memory. They are named apart because no ability read them in this run. Nothing when there are none. */
+export function figuresFromMemoryWords(found: Figures | null | undefined, tr: Tr): { text: string; list: string } | null {
+  if (!found || !found.from_memory?.length) return null;
+  return { text: tr("From saved memory, and not read from the books in this run: {list}. A person approved each memory, and a memory may be out of date."),
+    list: found.from_memory.join(", ") };
+}
+
+// ---- memory ---------------------------------------------------------------------------------------------------
+/** One memory a run would be told (studio/memory.py `view`): why it is told, who saved it, and when it was last saved
+ *  or changed. */
+export type MemoryTold = { id: string; category: string; content: string; why: string; saved_by: string | null; changed_at: number;
+  last_used_at: number | null; use_count: number };
+/** What a run of an agent would be told from memory if it started now, for the agent's page. */
+export type MemoryView = { version: number | null; team: boolean; use: boolean; max_age_days: number | null; saved: number;
+  left_out: Record<string, number>; told: MemoryTold[] };
+/** Why a saved memory is not told to an agent, and why one is told (studio/memory.py LEFT_OUT, WHY). */
+export const MEMORY_LEFT_OUT = ["old", "secret"] as const;
+export const MEMORY_WHY = ["pinned", "matches"] as const;
+
+/** What an agent does with memory, in one sentence: on its page, in an earlier version and at the end of the builder. */
+export function memoryUseWords(use: MemoryUse, tr: Tr): string {
+  if (!use.use) return tr("It runs without memory: its runs are told nothing of what this workspace saved.");
+  return use.max_age_days === null
+    ? tr("Its runs are told what this workspace saved as memory, where it bears on the task.")
+    : tr("Its runs are told what this workspace saved as memory, where it bears on the task: only what somebody saved or changed in the last {n} days.", { n: use.max_age_days });
+}
+
+/** Why a memory is told, as the tag beside it. One that is told always is called what the Memory page calls it. */
+export function memoryWhyWords(why: string, tr: Tr): string {
+  return why === "pinned" ? tr("always included") : tr("bears on its task");
+}
+
+/** How many saved memories are not told, and why. */
+export function memoryLeftOutWords(code: string, n: number, days: number | null, tr: Tr): string {
+  switch (code) {
+    case "old": return tr("Left out, since nobody has saved or changed them in the last {days} days: {n}.", { days: days ?? 0, n });
+    case "secret": return tr("Left out, since they look like a secret: {n}. A person should correct or delete them on the Memory page.", { n });
+    default: return tr("Left out: {n}.", { n });
+  }
+}
+
+/** What an age the builder offers is called. */
+export function memoryAgeWords(days: number | null, tr: Tr): string {
+  return days === null ? tr("However old it is") : tr("Saved or changed in the last {n} days", { n: days });
+}
+
+/** What the page says where it lists no memory, or null where it lists some. */
+export function memoryNothingWords(view: MemoryView, tr: Tr): string | null {
+  if (view.team) return tr("A team asks no model and is told nothing from memory. Each of its agents has its own setting.");
+  if (!view.use) return tr("This agent runs without memory.");
+  if (view.told.length) return null;
+  return view.saved ? tr("Nothing this workspace saved bears on its task.") : tr("This workspace has saved no memory yet.");
 }
 
 /** One event of a run, as a sentence. `{name}` and `{title}` are left for the page to fill. */

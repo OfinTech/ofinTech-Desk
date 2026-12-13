@@ -168,6 +168,21 @@ def rank(memories: list[dict[str, Any]], queries: list[tuple[str, float]]) -> li
     return scored
 
 
+def pick(rows: list[dict[str, Any]], text: str | list[str], limit: int = MAX_IN_PROMPT) -> list[dict[str, Any]]:
+    """Of ``rows`` (saved memories, newest first): the pinned ones, up to MAX_PINNED, then up to ``limit`` of the
+    others that best match ``text``. One rule for everything that is told memories (``Memory.relevant`` for a
+    conversation, ``desk_engine.studio.memory`` for a run of an agent), so the two cannot come to choose differently."""
+    out = [m for m in rows if m["pinned"]][:MAX_PINNED]
+    texts = [text] if isinstance(text, str) else list(text)
+    queries = [(t, 1.0 if i == 0 else 0.4) for i, t in enumerate(texts[:3]) if t]
+    seen = {m["id"] for m in out}
+    for _, m in rank([r for r in rows if r["id"] not in seen], queries):
+        if len(out) >= limit + len(seen):
+            break
+        out.append(m)
+    return out
+
+
 class Memory:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -210,15 +225,7 @@ class Memory:
         rows = self.engine.db.all(
             f"SELECT m.* FROM memories m WHERE m.workspace_id = ? AND m.status = 'active' AND {self.visible_sql()} "
             "ORDER BY m.updated_at DESC LIMIT 5000", (ws_id, user_id))
-        out = [m for m in rows if m["pinned"]][:MAX_PINNED]
-        texts = [text] if isinstance(text, str) else list(text)
-        queries = [(t, 1.0 if i == 0 else 0.4) for i, t in enumerate(texts[:3]) if t]
-        seen = {m["id"] for m in out}
-        for _, m in rank([r for r in rows if r["id"] not in seen], queries):
-            if len(out) >= limit + len(seen):
-                break
-            out.append(m)
-        return out
+        return pick(rows, text, limit)
 
     def prompt_block(self, memories: list[dict[str, Any]]) -> str | None:
         if not memories:

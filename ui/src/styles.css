@@ -930,6 +930,12 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-policy-proposals > li { display: grid; gap: 4px; min-width: 0; padding-block: var(--s2); border-top: 1px solid var(--rule); }
 .studio-policy-proposals ul { margin: 0; padding-inline-start: 1.2em; font-size: var(--t-sm); }
 .studio-policy-proposals .row { display: flex; gap: var(--s2); flex-wrap: wrap; }
+/* Memory: the setting in the builder, and what a run would be told on the agent's page. A memory is another
+   person's sentence, often long: it wraps, and who saved it stands on a line of its own beneath it. */
+.studio-memory .select { max-width: 360px; }
+.studio-memory-view .studio-plain { margin-block: var(--s2); gap: var(--s2); }
+.studio-memory-view .studio-plain > li { min-width: 0; overflow-wrap: anywhere; }
+.studio-memory-by { display: block; }
 
 .studio-proposal li + li { margin-top: 4px; }
 /* a notice with something to press beside it: the buttons go under the words when there is no room for both */

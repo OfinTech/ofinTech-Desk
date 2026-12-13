@@ -11,6 +11,9 @@ is what an agent's run does with it, in code and whatever the agent's instructio
   check is kept with the result at all: what could not be checked is not passed on as if it had been.
 * **Whoever reads the result is told.** The run gives the count of its figures and the ones found in nothing to
   everybody it gives the result to, and a message that leaves by e-mail or a chat app ends with the same sentence.
+* **A figure from memory is named as that.** A figure found in a memory the run was told, and in nothing it read,
+  is traced: a person approved that memory. It is listed apart for the same readers, because it was not read from
+  the books in this run.
 
 It does not judge whether a figure is right. A figure that is named here may be correct and come from somewhere the
 check does not read; a person decides. And it changes no figure: the result is delivered as it was written or not
@@ -70,8 +73,19 @@ def of_thread(engine: Engine, thread_id: str | None) -> dict[str, Any] | None:
         if not isinstance(p.get("figure_provenance"), list) or not isinstance(p.get("unverified_figures"), list):
             return None
         named = [str(f)[:FIGURE_CHARS] for f in p["unverified_figures"]]
-        return {"in_result": len(p["figure_provenance"]), "not_traced": named[:SHOWN], "not_traced_count": len(named)}
+        return {"in_result": len(p["figure_provenance"]), "not_traced": named[:SHOWN], "not_traced_count": len(named)} \
+            | from_memory(p["figure_provenance"])
     return None
+
+
+def from_memory(provenance: Any) -> dict[str, list[str]]:
+    """The figures of a result that the check found in a memory the run was told and in nothing the run read, as
+    what is added to the check's findings: ``from_memory``, and nothing where there are none. They are traced,
+    since a person approved the memory; they are named apart all the same, because nobody read them from the books
+    in this run and a memory may be out of date."""
+    found = [str(f.get("figure"))[:FIGURE_CHARS] for f in provenance or []
+             if isinstance(f, dict) and f.get("source") == "memory" and f.get("figure") is not None]
+    return {"from_memory": list(dict.fromkeys(found))[:SHOWN]} if found else {}
 
 
 def of_run(engine: Engine, run: dict[str, Any]) -> dict[str, Any] | None:
