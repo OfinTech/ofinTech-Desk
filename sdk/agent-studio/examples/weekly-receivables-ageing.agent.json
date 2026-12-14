@@ -1,0 +1,30 @@
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "name": "Weekly receivables ageing",
+    "description": "Every Monday morning, lists what customers owe by how late it is.",
+    "responsibilities": [
+      "List what each customer owes, by how many days it is overdue.",
+      "Name the customers more than 60 days late, with the amount."
+    ],
+    "instructions": "Use the ledger as it is. Say what is missing rather than guessing a figure.",
+    "abilities": [
+      "ageing_report",
+      "calc_arithmetic"
+    ],
+    "knowledge": [
+      "ar-collections"
+    ],
+    "schedule": {
+      "type": "schedule",
+      "cron": "0 8 * * 1",
+      "missed": "run"
+    },
+    "memory": {
+      "use": true,
+      "max_age_days": 90
+    }
+  }
+}

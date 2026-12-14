@@ -65,7 +65,7 @@ export type Problem = { field: string; code: string; message: string; name?: str
 export type AgentState = "draft" | "ready" | "active" | "paused" | "archived";
 export type RunBrief = { id: string; status: string; started_at: number; finished_at: number | null };
 export type Action = "edit" | "activate" | "pause" | "resume" | "archive" | "unarchive" | "delete" | "duplicate" | "export" | "run"
-  | "stop" | "test" | "tests";
+  | "stop" | "test" | "tests" | "history";
 
 export type AgentSummary = {
   id: string; name: string; description: string; state: AgentState; kind: "agent" | "team";
@@ -75,7 +75,9 @@ export type AgentSummary = {
   created_at: number; updated_at: number;
 };
 export type Agent = AgentSummary & { config: unknown; problems: Problem[]; can: Record<Action, boolean>;
-  in_teams?: { id: string; name: string }[] };   // the teams whose newest plan names this agent
+  in_teams?: { id: string; name: string }[];     // the teams whose newest plan names this agent
+  review?: Review;                               // of its newest version, where the workspace asks for a second person
+  stopped?: StopReason | null };                 // why no agent of the workspace runs now, or null
 
 export type AbilityKind = "calculate" | "read" | "read_outside" | "create" | "write";
 /** What a figure of a financial data source is counted in (desk_engine/studio/sources.py UNITS). */
@@ -399,7 +401,7 @@ export const RUN_PASSED_OVER = "skipped";
 export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
   "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
   "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
-  "team_limit_time", "team_path"] as const;
+  "team_limit_time", "team_path", "workspace_stopped", "server_stopped"] as const;
 
 /** Why the Studio passed a time over or ended a run, said to a person; null for a reason this page has no words
  *  for, where the engine's own sentence is shown. */
@@ -427,6 +429,8 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr): strin
     case "team_limit_budget": return tr("It reached the tokens its plan allows, so it was stopped.");
     case "team_limit_time": return tr("It reached the time its plan allows, so it was stopped.");
     case "team_path": return tr("An agent of the plan was gone or no longer its owner's own, so the run stopped before that step. Nothing was handed on.");
+    case "workspace_stopped": return tr("An admin stopped every agent of this workspace, so it did not go on.");
+    case "server_stopped": return tr("The operator of this server stopped every agent, so it did not go on.");
     default: return null;
   }
 }
@@ -641,6 +645,11 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_file_fields": return tr("This file holds something an agent's file never holds, so none of it was read.");
     case "agent_file_team": return tr("A team has no file: its plan names agents of its own workspace. Take out each of its agents instead.");
     case "agent_file_invalid": return tr("Some of this file cannot be kept as an agent, so none of it was read: a word too long, a placeholder, something that looks like a secret, or a name that is not one.");
+    case "agents_stopped": return tr("Agents are stopped, so this was not done. Nothing runs until the stop is lifted.");
+    case "agent_governance_needs_two": return tr("A second person needs two admins in this workspace. Make another member an admin first.");
+    case "agent_version_not_reviewed": return tr("This version has not been reviewed. An admin who is not the agent's owner reads it first.");
+    case "agent_review_own": return tr("A version is reviewed by an admin who is not the agent's owner.");
+    case "approval_needs_another": return tr("This workspace asks for a second person: an admin who is not the agent's owner approves this. You can still reject it.");
     case "saved_name_refused": return tr("Its name cannot be used in an agent's words as it is: it is too long, or it holds a placeholder, something that looks like a secret or a character nobody can see. Rename it and try again.");
     default:
       // an approval that no longer stands is refused with the reason its run ended for
@@ -1552,7 +1561,8 @@ export type RunActivity = { hidden: boolean; events: RunEvent[]; calls?: CallSee
     memory?: { use: boolean; max_age_days: number | null; told: { id: string; content: string }[] } };
   exceptions?: CallSeen[]; error?: string | null; reason?: string | null; duration?: number | null;
   usage?: { model: string | null; model_calls: number; tokens: Record<string, number>; money: { amount: number; currency: string } | null } };
-export type FeedItem = { at: number; kind: "run" | "approval" | "agent"; agent: { id: string | null; name: string | null; deleted: boolean };
+export type FeedItem = { at: number; kind: "run" | "approval" | "agent" | "workspace";
+  agent: { id: string | null; name: string | null; deleted: boolean } | null;      // null for what was done to all of them at once
   run_id?: string; approval_id?: string; status?: string; reason?: string | null; how?: string; attempt?: number;
   late?: number | null; finished_at?: number | null; by?: string | null; what?: string; title?: string | null;
   void?: string | null; did?: string };
@@ -1798,7 +1808,9 @@ export function callSeenWords(status: string, tr: Tr): string {
 
 /** Everything the feed says was done to an agent (activity.LIFECYCLE). */
 export const LIFECYCLE = ["created", "changed", "restored", "switched_on", "paused", "resumed", "archived", "unarchived", "deleted",
-  "run_stopped"] as const;
+  "reviewed", "run_stopped"] as const;
+/** What the feed says was done to every agent of the workspace at once (activity.WORKSPACE). */
+export const FEED_WORKSPACE = ["stopped", "lifted", "stopped_by_operator", "second_person_on", "second_person_off"] as const;
 
 /** One line of the workspace's feed. `{name}` is the person, `{agent}` the agent, `{title}` an ability. */
 export function feedWords(i: FeedItem, tr: Tr): string {
@@ -1815,6 +1827,13 @@ export function feedWords(i: FeedItem, tr: Tr): string {
           : i.what === "sending" ? tr("{agent} asked for approval of a communication before sending it.")
             : tr("{agent} asked for approval: {title}.");
   }
+  if (i.kind === "workspace") {
+    return i.did === "stopped" ? tr("{name} stopped every agent of this workspace.")
+      : i.did === "lifted" ? tr("{name} lifted the stop. Agents run again from their next time.")
+        : i.did === "stopped_by_operator" ? tr("The operator of this server stopped every agent, which ended what was under way here.")
+          : i.did === "second_person_on" ? tr("{name} decided that this workspace asks for a second person.")
+            : tr("{name} decided that this workspace no longer asks for a second person.");
+  }
   switch (i.did) {
     case "created": return tr("{name} created {agent}.");
     case "changed": return tr("{name} saved a new version of {agent}.");
@@ -1825,6 +1844,7 @@ export function feedWords(i: FeedItem, tr: Tr): string {
     case "archived": return tr("{name} put {agent} in the archive.");
     case "unarchived": return tr("{name} took {agent} out of the archive.");
     case "deleted": return tr("{name} deleted {agent}.");
+    case "reviewed": return tr("{name} reviewed a version of {agent}.");
     default: return tr("{name} stopped a run of {agent}.");
   }
 }
@@ -1837,5 +1857,89 @@ export function approvalStandsWords(status: string, tr: Tr): string {
     case "rejected": return tr("rejected by {name}");
     case "changes": return tr("{name} asked for changes");
     default: return tr("closed");
+  }
+}
+
+// ---- what a workspace decides for all of its agents, and the stops (desk_engine/studio/governance.py) -----------
+/** Why no agent of a workspace runs now: an admin stopped them all, or the server's operator did (schedule.STOPS). */
+export const STOP_REASONS = ["workspace_stopped", "server_stopped"] as const;
+export type StopReason = (typeof STOP_REASONS)[number];
+
+/** The stops and the rule as every member reads them (`GET agent-governance`); `can` is whether this member may
+ *  change them. The operator's stop is a setting of the server: no page lifts it. */
+export type Governance = { stopped: boolean; stopped_by: string | null; stopped_at: number | null; note: string;
+  server_stopped: boolean; second_person: boolean; deciders: number; can: { stop: boolean; decide: boolean } };
+/** As long as the note left with a stop may be (governance.NOTE_CHARS). */
+export const STOP_NOTE_CHARS = 200;
+/** How many people who could be the second one a workspace needs before it can ask for one. */
+export const SECOND_PERSON_NEEDS = 2;
+
+/** The review of an agent's newest version: whether the workspace asks for one, whether it was given and by whom,
+ *  and whether this reader may give it (an admin who is not the agent's owner). */
+export type Review = { needed: boolean; reviewed: boolean; by: string | null; at: number | null; can: boolean };
+
+/** What stops every agent, in a sentence for the page that meets the stop. */
+export function stopWords(reason: StopReason, tr: Tr): string {
+  return reason === "server_stopped" ? tr("The operator of this server has stopped every agent.")
+    : tr("Every agent of this workspace is stopped.");
+}
+
+/** What an agent may do as things stand now (`GET agents/{id}/permissions`): worked out when asked, from the
+ *  version that is at work (or the newest where none is) and from the workspace as it is. */
+export type Permissions = {
+  version: number; of: "active" | "newest";
+  runs_as: { id: string; name: string | null; role: string | null; can_act: boolean };
+  abilities: { id: string; title: string; kind: AbilityKind | null; state: string | null; needs_approval: boolean; sends_out: boolean }[];
+  knowledge: { name: string; on: boolean }[];
+  memory: MemoryUse | null;
+  hears: { recipients: Recipients; channels: Channel[]; read_first: boolean };
+  decides: Decides;
+  limits: { steps_a_turn: number; run_seconds: number; test_seconds: number; team: TeamLimits | null };
+  stops: { agent: boolean; workspace: boolean; server: boolean };
+  review: Review;
+};
+/** Who decides what an agent asks approval for. */
+export const DECIDES = ["owner_or_admin", "another_admin"] as const;
+export type Decides = (typeof DECIDES)[number];
+
+export function decidesWords(who: Decides, tr: Tr): string {
+  return who === "another_admin" ? tr("An admin who is not its owner. Its owner can still reject.")
+    : tr("Its owner or an admin of the workspace.");
+}
+
+/** Why an ability this agent was given cannot be used at this moment, said of the agent's owner and not of the
+ *  reader; null when it can. */
+export function abilityStandsWords(state: string | null, tr: Tr): string | null {
+  if (state === null) return null;
+  return state === "role_too_low" ? tr("Needs a higher role than its owner has") : reasonWords(state, tr);
+}
+
+/** One entry of an agent's history (`GET agents/{id}/history`): what the audit log holds of it. The log keeps none
+ *  of an agent's words, so neither does an entry. */
+export type HistoryItem = { at: number; action: string; by: { id: string; name: string | null } | null;
+  detail: Record<string, unknown> | null };
+/** What of the audit log an agent's history shows (governance.HISTORY_ACTIONS). */
+export const HISTORY_ACTIONS = ["agent.create", "agent.update", "agent.restore", "agent.activate", "agent.pause", "agent.resume",
+  "agent.archive", "agent.unarchive", "agent.run.stop", "agent.test.stop", "agent.export", "agent.version.review"] as const;
+
+/** One entry in words. `{name}` is the person; the version is the entry's own. Null for an action this page has no
+ *  words for, which is then shown by its name. */
+export function historyWords(item: HistoryItem, tr: Tr): string | null {
+  const n = typeof item.detail?.version === "number" ? item.detail.version : "?";
+  switch (item.action) {
+    case "agent.create": return tr("{name} created it.");
+    case "agent.update": return tr("{name} saved version {n}.", { n });
+    case "agent.restore": return tr("{name} brought back version {from} as version {n}.",
+      { n, from: typeof item.detail?.restored_from === "number" ? item.detail.restored_from : "?" });
+    case "agent.activate": return tr("{name} switched version {n} on.", { n });
+    case "agent.pause": return tr("{name} paused it.");
+    case "agent.resume": return tr("{name} resumed it.");
+    case "agent.archive": return tr("{name} put it in the archive.");
+    case "agent.unarchive": return tr("{name} took it out of the archive.");
+    case "agent.run.stop": return tr("{name} stopped a run of it.");
+    case "agent.test.stop": return tr("{name} stopped a test of it.");
+    case "agent.export": return tr("{name} took version {n} out as a file.", { n });
+    case "agent.version.review": return tr("{name} reviewed version {n}.", { n });
+    default: return null;
   }
 }

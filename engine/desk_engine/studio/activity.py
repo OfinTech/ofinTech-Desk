@@ -41,7 +41,12 @@ MEMORY_CHARS = 500                 # as long as a memory may be
 LIFECYCLE = {"agent.create": "created", "agent.update": "changed", "agent.restore": "restored",
              "agent.activate": "switched_on", "agent.pause": "paused", "agent.resume": "resumed",
              "agent.archive": "archived", "agent.unarchive": "unarchived", "agent.delete": "deleted",
-             "agent.run.stop": "run_stopped"}
+             "agent.version.review": "reviewed", "agent.run.stop": "run_stopped"}
+# What the audit log says was done to every agent of the workspace at once (governance.py): a stop an admin made or
+# lifted, a stop of the operator's that ended something here, and the decision to ask for a second person.
+FOR_ALL = {"agent.stop.workspace": "stopped", "agent.stop.lifted": "lifted", "agent.stop.server": "stopped_by_operator",
+           "agent.governance.second_person": "second_person"}
+WORKSPACE = ("stopped", "lifted", "stopped_by_operator", "second_person_on", "second_person_off")   # as the feed tells them
 
 # A time that was passed over and a try that waits for its time have a row and never ran: their account does not
 # say that they started.
@@ -247,7 +252,8 @@ def outline(run: dict[str, Any]) -> dict[str, Any]:
 
 def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None = None, limit: int = PAGE) -> dict[str, Any]:
     """What the workspace's agents did and what was done to them, newest first: each run, each approval an agent
-    asked for, and each change to an agent. Every member reads it; it holds no words of a run or of an approval."""
+    asked for, each change to an agent, and what was decided for all of them at once (a stop, a second person).
+    Every member reads it; it holds no words of a run or of an approval, and none of the note left with a stop."""
     limit = max(1, min(limit, PAGE_MAX))
     top = before if before is not None else now() + 1
     items: list[dict[str, Any]] = []
@@ -264,9 +270,10 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
     asked = engine.db.all("SELECT a.id, a.tool, a.status, a.created_at, a.decided_by, a.result, a.arguments, b.kind, b.void, "
                           "b.agent_id, b.run_id FROM approvals a JOIN agent_approvals b ON b.approval_id = a.id WHERE "
                           "a.workspace_id = ? AND a.created_at < ? ORDER BY a.created_at DESC LIMIT ?", (ws_id, top, limit + 1))
-    marks = ", ".join("?" for _ in LIFECYCLE)
-    done = engine.db.all(f"SELECT action, target, user_id, created_at FROM audit_log WHERE workspace_id = ? AND action IN "  # noqa: S608
-                         f"({marks}) AND created_at < ? ORDER BY id DESC LIMIT ?", (ws_id, *LIFECYCLE, top, limit + 1))
+    told = (*LIFECYCLE, *FOR_ALL)
+    marks = ", ".join("?" for _ in told)
+    done = engine.db.all(f"SELECT action, target, user_id, detail, created_at FROM audit_log WHERE workspace_id = ? AND action IN "  # noqa: S608
+                         f"({marks}) AND created_at < ? ORDER BY id DESC LIMIT ?", (ws_id, *told, top, limit + 1))
     names = _names(engine, {r["started_by"] for r in runs} | {a["decided_by"] for a in asked} | {d["user_id"] for d in done})
     for r in runs:
         trigger = loads(r["trigger"], {}) or {}
@@ -282,6 +289,13 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
                       "status": "changes" if a["status"] == "rejected" and changes else a["status"], "void": a["void"],
                       "by": names.get(a["decided_by"] or "")})
     for d in done:
+        if d["action"] in FOR_ALL:
+            did = FOR_ALL[d["action"]]
+            if did == "second_person":
+                did += "_on" if (loads(d["detail"], {}) or {}).get("on") else "_off"
+            items.append({"at": d["created_at"], "kind": "workspace", "agent": None, "did": did,
+                          "by": names.get(d["user_id"] or "")})
+            continue
         items.append({"at": d["created_at"], "kind": "agent", "agent": agent(d["target"]), "did": LIFECYCLE[d["action"]],
                       "by": names.get(d["user_id"] or "")})
     items.sort(key=lambda i: i["at"], reverse=True)

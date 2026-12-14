@@ -19,6 +19,7 @@ import {
   TELLING_KINDS, UNITS, comparisonWords, conditionsAgainst, emptyHistory, figureWords, historyChange, historyRedo, historyUndo, kindWords,
   planCatalog, planRows, planWaits, readWhen, sourceOf, stepFinished, tidySteps, unitWords,
   SAVED_KINDS, savedFromAddress, savedKindWords, savedThingWords,
+  DECIDES, FEED_WORKSPACE, HISTORY_ACTIONS, STOP_NOTE_CHARS, STOP_REASONS, abilityStandsWords, decidesWords, historyWords, stopWords,
   POLICY_AGAINST, POLICY_CHECK, POLICY_LEFT_OUT, POLICY_READ_AS, POLICY_UNCLEAR, approvedRule, policyCheckWords, policyConflictWords,
   policyLeftOutWords, policyPlace, policyPlaceWords, policyReadWords, policySourceWords, policyUnclearWords, rulesChars,
   POLICY_RULES_HEADING_CHARS,
@@ -293,7 +294,7 @@ test("every reason a run was ended or passed over has words, and a test says an 
   assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
     "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
     "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
-    "team_limit_time", "team_path"]);
+    "team_limit_time", "team_path", "workspace_stopped", "server_stopped"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
   assert.ok(runReasonWords("deadline", tr).includes("a day"));
   assert.ok(testReasonWords("deadline", tr).includes("an hour"));
@@ -388,7 +389,7 @@ test("what a run did is said one event at a time, and never in a model's words",
 
 test("the feed says who did what to which agent, and how an approval stands", () => {
   assert.deepEqual([...LIFECYCLE], ["created", "changed", "restored", "switched_on", "paused", "resumed", "archived", "unarchived",
-    "deleted", "run_stopped"]);
+    "deleted", "reviewed", "run_stopped"]);
   const agent = { id: "ag_1", name: "Overdue invoices", deleted: false };
   const done = LIFECYCLE.map((did) => feedWords({ at: 1, kind: "agent", agent, did, by: "Sara" }, tr));
   assert.equal(new Set(done).size, LIFECYCLE.length);
@@ -403,6 +404,34 @@ test("the feed says who did what to which agent, and how an approval stands", ()
   assert.equal(feedWords({ at: 1, kind: "approval", agent, what: "action", title: "Send an e-mail" }, tr), "{agent} asked for approval: {title}.");
   assert.deepEqual(["pending", "approved", "executed", "rejected", "changes", "expired"].map((s) => approvalStandsWords(s, tr)),
     ["waiting for a decision", "approved by {name}", "approved by {name}", "rejected by {name}", "{name} asked for changes", "closed"]);
+  // what was done to every agent at once names nobody's agent, and each is said in a sentence of its own
+  const all = FEED_WORKSPACE.map((did) => feedWords({ at: 1, kind: "workspace", agent: null, did, by: "Sara" }, tr));
+  assert.equal(new Set(all).size, FEED_WORKSPACE.length);
+  assert.ok(all.every((s) => !s.includes("{agent}")));
+  assert.ok(feedWords({ at: 1, kind: "workspace", agent: null, did: "stopped_by_operator", by: null }, tr).startsWith("The operator"));
+});
+
+test("a stop, a second person and an agent's history are said in words, and a history entry names its version", () => {
+  assert.deepEqual([...STOP_REASONS], ["workspace_stopped", "server_stopped"]);
+  assert.notEqual(stopWords("workspace_stopped", tr), stopWords("server_stopped", tr));
+  for (const code of ["agents_stopped", "agent_governance_needs_two", "agent_version_not_reviewed", "agent_review_own",
+    "approval_needs_another"]) assert.ok(refusalWords(code, tr), code);
+  assert.ok(refusalWords("approval_needs_another", tr).includes("still reject"));
+  assert.deepEqual(DECIDES.map((d) => decidesWords(d, tr)).length, 2);
+  assert.ok(decidesWords("another_admin", tr).includes("not its owner"));
+  // an ability's state is said of its owner, since a reader may be somebody else
+  assert.equal(abilityStandsWords(null, tr), null);
+  assert.ok(abilityStandsWords("role_too_low", tr).includes("its owner"));
+  assert.equal(abilityStandsWords("ability_off", tr), reasonWords("ability_off", tr));
+  // every action of the history has words; one the page does not know is left to its name
+  const entry = (action, detail = null) => historyWords({ at: 1, action, by: { id: "u", name: "Sara" }, detail }, tr);
+  assert.ok(HISTORY_ACTIONS.every((a) => entry(a, { version: 2 })));
+  assert.equal(new Set(HISTORY_ACTIONS.map((a) => entry(a, { version: 2 }))).size, HISTORY_ACTIONS.length);
+  assert.equal(entry("agent.update", { version: 4 }), "{name} saved version 4.");
+  assert.equal(entry("agent.restore", { version: 5, restored_from: 2 }), "{name} brought back version 2 as version 5.");
+  assert.equal(entry("agent.update"), "{name} saved version ?.");
+  assert.equal(entry("agent.something_new"), null);
+  assert.equal(STOP_NOTE_CHARS, 200);
 });
 
 test("a figure found in nothing the agent read is named wherever the result is read, and never said to be checked", () => {

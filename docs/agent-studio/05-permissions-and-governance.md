@@ -417,10 +417,63 @@ What a person can start from, as it was shipped with this Desk (`engine/desk_eng
   cannot add to it or take from it.
 - **What it says of who wrote an entry.** The entry's own word, and that nothing is signed.
 
+### Governance
+
+What a workspace decides for all of its agents at once, and the stops (`engine/desk_engine/studio/governance.py`;
+`engine/tests/test_agent_studio_governance.py`; the page `#/agents/rules`).
+
+- **The workspace's stop.** An admin stops every agent of the workspace, with a note of at most 200 characters, and
+  any admin lifts it. While it holds, nothing starts: by hand, as a test, by a team or when a time of a timetable
+  comes (that time is passed over with the reason `workspace_stopped`). When it is made, what waits for a person is
+  ended and its approvals are closed, a try that waits for its time is not made, and a turn of the assistant that
+  is under way is cut. What is in the middle of one step, such as an approved action being carried out, finishes
+  that step and goes no further. Each owner whose runs were ended is told once
+  (`test_a_stop_blocks_pending_runs`, `test_a_turn_of_the_assistant_that_is_under_way_is_cut_and_a_test_with_it`,
+  `test_an_action_that_is_being_carried_out_is_finished_and_nothing_comes_after_it`,
+  `test_a_stop_reaches_a_team_and_every_step_of_its_plan`).
+- **Checked again before anything leaves.** A decision that comes during a stop is refused (`409 agents_stopped`)
+  and ends the run it was for; an approval given before a stop is not taken for execution after it; and a stop
+  made a moment after a decision passed its checks is met before the result is delivered
+  (`test_a_stop_that_comes_after_the_decision_is_met_before_anything_leaves`).
+- **Lifting it.** Nothing that was ended starts again, and the times that came during the stop are not made up for.
+  Each agent runs again from its next time.
+- **The operator's stop.** `DESK_AGENTS_STOPPED=1` in the server's environment stops every agent of every
+  workspace (`14-deployment.md`). It is read when the server starts; no route and no page lifts it. What was under
+  way when the server came up is ended the first time the scheduler comes round, and written to that workspace's
+  audit log as `agent.stop.server` (`test_the_operators_stop_holds_every_workspace_and_no_route_lifts_it`,
+  `test_the_operators_stop_reaches_what_was_under_way_when_the_server_came_up`).
+- **A second person.** An admin may decide that the workspace asks for one; it needs two admins whose accounts are
+  enabled (`409 agent_governance_needs_two`), and switching it off needs nobody else. Under the rule, a version is
+  switched on or resumed only after an admin who is not the agent's owner has reviewed it, and each new version,
+  a version brought back included, needs its own review; what was switched on before the rule goes on until it is
+  paused. What an agent asks approval for is approved by an admin who is not its owner; its owner can still reject,
+  and an approval its owner gave before the rule is not carried out after it
+  (`test_it_needs_two_people_who_could_be_the_second`, `test_a_version_is_switched_on_only_after_somebody_else_has_read_it`,
+  `test_an_owner_does_not_approve_what_their_own_agent_asks_for`).
+- **What an agent may do now.** Every member reads, on the agent's page, what it may do as things stand: whose role
+  it works with, each ability and whether it can be used now, whether it waits for a person and whether it can
+  send outside, its knowledge and memory, who hears it, who decides what it asks, its limits and what stops it. It
+  is worked out when asked, from the version at work and the workspace as it is
+  (`test_an_agents_page_says_what_it_may_do_as_things_stand`).
+- **Its history.** Its owner and admins read what the audit log holds of the agent: who created, changed, brought
+  back, switched on, paused, archived, took out as a file or reviewed it, and when. None of its words
+  (`test_an_agents_history_is_what_the_audit_log_holds_of_it_and_none_of_its_words`).
+- **The feed.** Every member reads that the agents were stopped, that the stop was lifted and that a second person
+  was asked for or no longer is, and by whom. The note left with a stop is on the rules page and not in the feed
+  (`test_the_workspaces_feed_tells_of_a_stop_a_rule_and_a_review_and_keeps_the_note_to_itself`).
+
+What there is not: limits on an agent's calls, tokens or time when it runs alone (a team's run has them);
+retention of runs by age (a run is kept as long as the workspace, and a test as long as its owner keeps it);
+approval thresholds by amount; a narrower scope of data than what an ability reads.
+
 ## Who decides what
 
 | Decision | Who |
 |---|---|
+| Stopping every agent of the workspace, and lifting the stop | An admin (`POST` and `DELETE /api/w/{ws}/agent-stop`). Every member reads that it holds and why |
+| Stopping every agent of the server | The server's operator, with `DESK_AGENTS_STOPPED`. Nobody from a page |
+| Whether the workspace asks for a second person | An admin; it needs two admins to ask for one |
+| Reviewing a version under that rule | An admin who is not the agent's owner |
 | Taking an agent out as a file | An editor or above, of that workspace: whoever could make a copy of it there. Not a viewer |
 | What an agent made from a file may read and do | The person who brings the file in, in the builder, from what the Desk allows them there. Not the file |
 | Reading how an agent has done: the counts of its runs, what people decided, what it used and what that cost | Its owner and the workspace's admins. Nobody else |
@@ -437,7 +490,7 @@ What a person can start from, as it was shipped with this Desk (`engine/desk_eng
 | Starting a run by hand | The owner, and only while the agent is switched on and no run of it is under way |
 | Stopping a run or a test that is under way, or a try that waits for its time | Whoever may pause the agent: its owner or an admin (`POST …/runs/{run}/stop`). When an admin does, the owner is told who. Pausing the agent stops a run at its next step instead |
 | What a timetable does with a run the Desk could not start on time | Its owner, in the version: run it once when the Desk is back, or leave it out |
-| Deciding an approval an agent asked for: the result before it is delivered, or a call that writes or sends | The agent's owner or an admin of the workspace (below, "An approval an agent asked for"). Any other approval of the workspace: an editor or above, as before |
+| Deciding an approval an agent asked for: the result before it is delivered, or a call that writes or sends | The agent's owner or an admin of the workspace (below, "An approval an agent asked for"); under the second-person rule, an admin who is not its owner, and its owner may only reject. Any other approval of the workspace: an editor or above, as before |
 | Asking for changes to what an agent prepared, or commenting on its approval | The same two. Changes cannot be asked of a team's report, which is several agents' work: it is approved or rejected |
 | Which agents a team's plan names | The team's owner, from their own agents that are switched on |
 | Starting, stopping and pausing a team | As for an agent: its owner starts a run; its owner or an admin stops one or pauses the team, and every step that is under way stops with it |
@@ -459,7 +512,10 @@ Shown by `tests/test_agent_studio_security.py`, and listed line by line in `15-s
 - **Its own permissions.** Nothing a model asks for changes the agent's abilities, its owner, its state, a role, an
   approval or the workspace's switched-off abilities. The registry has no tool for any of them, none of the 58
   abilities takes an agent, a role, an approval or a policy as an argument, and a call for a tool that does not
-  exist is refused and written down by name (`test_an_agent_cannot_change_its_own_permissions`).
+  exist is refused and written down by name (`test_an_agent_cannot_change_its_own_permissions`). Nor a stop, the
+  second-person rule or a review: no ability is about any of them, and a run that asks for every tool that would
+  change them leaves everything the database keeps about what agents may do as it was
+  (`test_no_ability_is_about_what_an_agent_may_do`, `test_a_run_changes_nothing_that_says_what_its_agent_may_do`).
 - **An account of another workspace.** A connection is found by its id *and* its workspace. An ability that names
   another workspace's connection is answered that there is none, and nothing is sent with that connection's key
   (`test_an_agent_cannot_reach_an_unauthorised_account`).
@@ -472,10 +528,7 @@ Shown by `tests/test_agent_studio_security.py`, and listed line by line in `15-s
 ## Not built
 
 A search of the workspace's shared conversations for an agent: an agent searches none. A scope of data narrower than what an ability reads; limits on calls, tokens and time for an agent that runs
-alone (a team's run has them); a team that names another person's agent with that person's consent; review of a
-version by somebody other than its owner; a rule that the person who decides an agent's approval is not its
-owner (a team's owner may approve the communication of their own team); a stop for a whole workspace or a
-server; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
+alone (a team's run has them); a team that names another person's agent with that person's consent; a way for an admin to say which sources or which audiences a plan may use, beyond switching an ability
 off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
 which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a
 catalog fetched from outside the Desk, or entries a workspace adds to its own catalog; a file

@@ -7,7 +7,7 @@ all that is claimed.
 
 ## Where the work stands
 
-Steps S0 to S9 are done, which is phase 1, T1 to T7, which is phase 2, and E1 and E2 of phase 3. S0 read the
+Steps S0 to S9 are done, which is phase 1, T1 to T7, which is phase 2, and E1 to E4 of phase 3. S0 read the
 repository, recorded the tests of the starting commit and wrote three
 documents. S1 added the agent record: two tables, a typed and versioned configuration, the states, who may do what,
 and compiling a version to a workflow definition. S2 added the catalog of abilities and connected an agent to the
@@ -56,7 +56,7 @@ words and names and nothing of the workspace it left, and what a draft from one 
 arrives, for the person who brings it in. E2 added the catalog: everything the Desk was shipped with that an agent
 can be started from, the five templates and five more kept as data files in four languages, under ten
 categories. It is read from the Desk's own files and fetches nothing; a file of it is as untrusted as any file a
-person brings in; and nothing in it is signed, which every entry says. E3 to E6 are not started.
+person brings in; and nothing in it is signed, which every entry says. E3 added governance: an admin's stop for a workspace and the operator's for a server, a second person who reviews a version before it is switched on and approves what an agent asks for, and what an agent may do now and its history on its page. E4 published the format of an agent's file for developers, as a package of data held by the engine's suite to what the Desk reads. E5 and E6 are not started.
 
 ## The steps
 
@@ -95,8 +95,8 @@ Each step is one pull request. It carries its tests, its documents and this file
 |---|---|---|---|---|---|---|
 | E1 | An agent as a file: taken out of a Desk (`GET agents/{id}/export`) and brought into another as a draft (`POST agent-files`). One JSON document: the format's name, its version, and nine named parts of a configuration | Implemented | `engine/desk_engine/studio/portable.py`; `studio/service.py`, `config.py`, `routes/studio.py`; `desk_engine/web.py` (a body that is not JSON); `ui/src/pages/studio/Agent.tsx`, `Builder.tsx`, `ui/src/lib/studio.ts`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_portable.py` (12): what is taken out (5), what is brought in (3), nothing but data (3), from one Desk to another (1). `test_agent_studio_interface.py`: 1 more. `test_adversarial.py`: 1 more. In a browser: `from_a_file` | 3, 5, 7, 8, 17, 28, 29, 30, 31, and rows 1 and 2 for the two routes | Two more of the plan's 28 lines are carried, 25 now: an imported template cannot run code, and what a file carries from where it came. **Decided:** below. **Found in the product:** a body that is not UTF-8 or is nested too deep ended in a server error on every route with a body; corrected. **Limits:** one agent a file, never a team; a file is not signed and the Desk does not say who wrote one; its words are a stranger's and are not read for what they mean; no setting by which an admin stops editors taking agents out |
 | E2 | The catalog: what the Desk was shipped with that an agent can be started from (`GET agent-catalog`, `GET agent-catalog/{id}`), the five built-in templates and the files of a bundled folder, under ten categories; searched, narrowed, read before use, and opened in the builder as a draft. A file may say of itself (`about`) and hold its words in other languages (`translations`) | Implemented | `engine/desk_engine/studio/catalog.py`, `studio/catalog/*.agent.json` (5), `studio/portable.py`, `routes/studio.py`, `studio/service.py`; `engine/pyproject.toml`, `engine/packaging/build_engine.py`; `ui/src/pages/studio/Catalog.tsx`, `Builder.tsx`, `List.tsx`, `ui/src/pages/Studio.tsx`, `ui/src/lib/studio.ts`, `styles.css`, the three dictionaries; `e2e/agent_studio.py` | `tests/test_agent_studio_catalog.py` (10): what is shipped (4), the catalog (2), a folder of other people's files (4). `test_agent_studio_interface.py`: 1 more. In a browser: `from_the_catalog` | 17, 23, 37 | No new line of the plan's 28: 25 still, one of them with more tests. **Decided:** below. **Not built, on purpose:** a catalog fetched from outside the Desk, and a setting for one. **Limits:** the five files were written for this step and are not tried on the synthetic books; their Arabic, Spanish and French have not been read by a native speaker; nothing is signed, and who contributed a file is known from the repository's history only; a workspace cannot add to the catalog |
-| E3 | Governance: effective permissions, review of a version, limits, retention, and stopping an agent or a workspace | Not started | | A stop blocks pending runs; an agent cannot change its own permissions | 2, 6 | |
-| E4 | The developer SDK: interfaces, types, schemas, examples, fixtures | Not started | | The examples run in CI | 37 | |
+| E3 | Governance and the stops: a workspace's stop made and lifted by an admin, and the operator's for a server (`DESK_AGENTS_STOPPED`), each checked when a run would start, before each step, before each decision and again before anything is delivered; a second person, by which a version is switched on only after an admin who is not its owner has reviewed it and what an agent asks for is approved by such an admin; what an agent may do as things stand, on its page; its history from the audit log; the feed's lines for a stop, the rule and a review | Implemented | `engine/desk_engine/studio/governance.py` (new), `service.py`, `schedule.py`, `review.py`, `activity.py`; `routes/studio.py` (seven routes), `config.py`, `db.py` (migration 35); `ui/src/pages/studio/Rules.tsx` (new), `Agent.tsx`, `List.tsx`, `Activity.tsx`, `parts.tsx`, `ui/src/pages/Studio.tsx`, `ui/src/lib/studio.ts`, `ui/src/i18n/`; `e2e/agent_studio_members.py` | `tests/test_agent_studio_governance.py` (19): the stop (10), a team too (1), not by the agent (2), a second person (3), told to every member (1), what it may do now and its history (2). In `test_agent_studio_interface.py`: one more, and three holding the two stops, the five refusals and the feed's new lines to the interface. `ui/test/studio.test.mjs`: one more, 61 in all. In a browser: the journey `an_administrator_uses_the_stop` | 2, 6; added to 5, 9, 16, 19 and 21 | The plan's two lines for this step are carried: a stop blocks pending runs (`test_a_stop_blocks_pending_runs`) and an agent cannot change its own permissions (`test_a_run_changes_nothing_that_says_what_its_agent_may_do`). **Decided:** approval thresholds are the second-person rule, not amounts; limits and retention are as they were and are said so (`05`, "Governance"); the operator's stop is a setting, not a screen. **Limits:** no stop for one agent but pausing it; no limits on calls, tokens or time for an agent that runs alone; runs are kept as long as the workspace; what is in the middle of one step finishes that step; every model is scripted; migration 35 |
+| E4 | The developer SDK: the format of an agent's file as a package of data, `sdk/agent-studio` (`@ofintech/agent-studio-sdk` 1.0.0): the format as a JSON Schema generated from the engine's own models (`portable.json_schema()`), its constants, a checker with no dependency, TypeScript types, three examples and fixtures (2 valid, 16 refused, each named by the reason the Desk gives); the other interfaces the plan names are said where they already are (`10-developer-sdk.md`) | Implemented | `sdk/agent-studio/` (new: `src/index.js`, `src/index.d.ts`, `schemas/v1/agent-file.schema.json`, `examples/` (3), `fixtures/` (18), `test/` (2), `README.md`, `package.json`); `engine/desk_engine/studio/portable.py` (`json_schema`); `.github/workflows/build.yml` (the `sdk` job runs the package's tests); `docs/agent-studio/10-developer-sdk.md` (new), `09` | `tests/test_agent_studio_sdk.py` (5): the schema is the engine's own, the constants are the engine's, every example is read in each of its languages, every fixture is refused for the reason its name gives, and nothing of the engine opens the package. In the package: 6 tests (`npm test` in `sdk/agent-studio`), now run by the `sdk` job | 37 | The plan's line for this step: the examples run in CI, by the engine's suite in `test` and by the package's tests in `sdk`. No new line of the plan's 28: 27 still. **Decided:** the SDK is the file format only, because a file is the one interface of the Studio a developer writes for and the Desk reads as data; no client for the API (the API reference is that) and no way to add an ability or a skill from outside the build (`10`, "Not built"). **Limits:** the JSON Schema cannot say what a cron expression is, so a timetable of four fields passes it and is refused by the checker and the Desk; the checker checks shape, and the Desk checks the words, the timetable and the abilities; the package is not published to a registry; the three examples were written for this step and their Arabic, Spanish and French have not been read by a native speaker |
 | E5 | Studio agents over the embedded gateway: reading and test runs first | Not started | | A caller cannot go from reading to running | 13 | |
 | E6 | The final review, the reports, the README section | Not started | | | | A review by the authors, not an audit |
 
@@ -750,6 +750,68 @@ Numbers in this file come from these runs and from no other.
   `test_agent_studio_interface.py` (a test for the step's own words and shapes) and
   `test_agent_studio_security.py` (the journey `from_the_catalog` is among those the report must name). None
   outside the Studio's files. No assertion was loosened.
+- **E4, local run of 13 December 2026**, same machine, on `main` at `7e700a0` with E3 and the step's changes on
+  top. Engine suite as CI runs it: 1,372 tests, none failed, in 382 s. The same under pytest: 1,372 passed and 482
+  subtests in 394 s (1,367 at E3; 5 in the new file `test_agent_studio_sdk.py`). ruff S and F clean.
+  `python fixtures/validate.py`: 6 of 6. `npm test` in `sdk/agent-studio`: 6 passed. All eleven browser and server
+  checks were run one after another and passed the first time: `multi_tenant` 41 of 41, `ui_smoke`, `agent_studio`,
+  `agent_studio_members`, `bundle_cache`, `installable`, `install_sh` 21 of 21, `figures_fit`, `site_check`,
+  `site_serving`, `session_browser`. The engine's files hashed the same before and after the sequence. No file of
+  the interface was changed, so its translations, tests and build were not measured again (E3's are below). The
+  engine's reader (`portable.checked`) and the package's checker were each given all 21 files of the package: both
+  accept the 3 examples and 2 valid fixtures in every language they are written in, and both refuse each of the 16
+  invalid fixtures for the reason its name begins with. Validated against the shipped schema, the 5 are accepted
+  and 15 of the 16 refused; the one it accepts is the timetable of four fields, which a JSON Schema cannot tell
+  from a cron expression. Not run here: the type check with React's own types, the secret scan, the dependency
+  audits, the desktop app's tests and builds, the embedded agent's SDK's tests and the server image.
+- **E4, each control removed in turn** (same day, same machine): 38 single changes, made in the tree and undone
+  after each (the tree compared before and after), with `test_agent_studio_sdk` and the package's own tests run
+  for each: 16 to the package's constants, 15 to its checker, 4 to the schema (3 in the engine's function, 1 in the
+  shipped file), and 3 to an example or a fixture. All 38 made a test fail the first time. The constants and the
+  schema are caught by the engine's suite, the checker by the package's tests, and the examples and fixtures by
+  both; so a change to the checker is caught only where the `sdk` job runs. The script is not in the repository.
+- **E4, tests of earlier steps that were changed**: none.
+- **E3, local run of 13 December 2026**, same machine, on `main` at `7e700a0` (where E2 was merged) with the step's
+  changes on top. Engine suite as CI runs it: 1,367 tests, none failed, in 448 s. The same under pytest: 1,367
+  passed and 482 subtests in 425 s (1,347 at E2; 19 in the new file `test_agent_studio_governance.py` and 1 more in
+  `test_agent_studio_interface.py`). ruff S and F clean. Translations: 3,153 of 3,153 in each language, none
+  missing and none unused (71 written). `npm test` in `ui/`: 61 passed (1 new, and two existing tests given the
+  new reasons and the feed's new line). `python fixtures/validate.py`: 6 of 6. All eleven browser and server checks
+  were run one after another; ten passed and `agent_studio` failed at once (below). After the correction it was
+  run again with `agent_studio_members`, which reads the same page, and both passed: `agent_studio` (fifteen
+  journeys) and `agent_studio_members` (five journeys, with the new `an_administrator_uses_the_stop` and four
+  screenshots of it). The others: `multi_tenant` 41 of 41, `ui_smoke`, `bundle_cache`, `installable`, `install_sh`,
+  `figures_fit`, `site_check`, `site_serving`, `session_browser`. Not run here: the type check with React's own
+  types, the secret scan, the dependency audits, the desktop app's tests and builds, the SDK's tests and the server
+  image.
+- **E3, what failed while the step was written, and why.** The new tests were written against what a probe of the
+  engine showed, and failed nine times on their own expectations while being written (a state named `draft` where
+  the engine says `ready`, the list of abilities read as an object where the route answers a list, a person's
+  approval counted twice). Two existing tests of the interface failed as expected, on the schema number (35) and on
+  the list of reasons a run ends for, and were given the new ones. In the final sequence `agent_studio` failed in
+  its first journey: the agent's page now has a second list of facts ("What it may do now"), and the journey read
+  `.facts` expecting one. The new panel's list was given a class of its own with the same look, and nothing in the
+  journey was changed.
+- **E3, each control removed in turn** (same day, same machine): 49 single changes, four of them made in two places
+  at once because a route's least role and the module's own check each hold alone, with
+  `test_agent_studio_governance`, `test_agent_studio_interface`, `test_agent_studio_isolation` and
+  `test_agent_studio_record` run for each on a copy of the step's final code (the copy's engine and interface
+  compared with the tree by their hashes before and after). All 49 made a test fail in the second pass. The first,
+  of 49 on code that changed afterwards, left seven unnoticed: three were the two-layer rules changed in one layer
+  only, so a combined change was made for each and for the rule's fourth route; two were equivalent, because
+  lifting a stop clears who made it and its note while the page also hid them, so the page's own hiding was taken
+  out; one was a page of history with no upper size, which needed more than a hundred entries to show, and has a
+  test now; and one was the operator's stop written down when what it found was only in the middle of a step,
+  which has a test now. The script is not in the repository.
+- **E3, tests of earlier steps that were changed**: `test_backup.py` (the schema number, 35),
+  `test_agent_studio_interface.py` (24 reasons a run ends for where there were 22, the five refusals of governance,
+  the feed's new lines, and a test for the step's own words), `test_agent_studio_isolation.py` (54 routes where
+  there were 47), `test_agent_studio_record.py` (`history` among what a reader may do) and
+  `test_agent_studio_security.py` (the journey `an_administrator_uses_the_stop`). In `ui/test/studio.test.mjs` two
+  lists were given the new codes. No assertion was loosened.
+- **E3, the size of the interface**, same build: `app-….js` 782,414 bytes (210,670 with `gzip -9`), `chunk-….js`
+  1,341,897 (323,375), `Flow-….js` 6,123 (2,449) and `app-….css` 61,213 (11,829). A browser fetches 2,124,311 bytes
+  of script when the app opens, 52,164 more than at E2.
 - **E2, the size of the interface**, same build: `app-….js` 773,189 bytes (208,444 with `gzip -9`), `chunk-….js`
   1,298,958 (315,533), `Flow-….js` 6,123 (2,449) and `app-….css` 60,976 (11,790). Together 2,078,270 bytes of
   script, 20,440 more than at E1, of which a browser fetches 2,072,147 when the app opens. The three dictionaries

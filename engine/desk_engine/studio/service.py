@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
+from ..agent.harness import MAX_STEPS
 from ..agent.tools import ToolContext
 from ..conversations import TEST as TEST_CONVERSATION
 from ..db import dumps, loads, new_id, now
@@ -44,8 +45,9 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import activity, figures, memory as agent_memory, performance, portable, review, sandbox as sandboxes, schedule, trial
-from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, switched_off
+from . import (activity, figures, governance, memory as agent_memory, performance, portable, review, sandbox as sandboxes,
+               schedule, trial)
+from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, kind as abilities_kind, switched_off, title as abilities_title
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
 from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, MemoryUse, Timetable
 from .schedule import SCHEDULED, SKIPPED, UNDER_WAY
@@ -202,7 +204,8 @@ class Studio:
         text = str(version)
         number = int(text) if text.isascii() and text.isdigit() and len(text) <= 9 else 0
         row = self.engine.db.one(
-            "SELECT v.*, u.name AS created_by_name FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by "
+            "SELECT v.*, u.name AS created_by_name, r.name AS reviewed_by_name FROM agent_versions v "
+            "LEFT JOIN users u ON u.id = v.created_by LEFT JOIN users r ON r.id = v.reviewed_by "
             "WHERE v.agent_id = ? AND v.workspace_id = ? AND v.version = ?", (agent_id, ws_id, number)
         ) if number > 0 else None
         if row is None:
@@ -254,7 +257,9 @@ class Studio:
                 "stop": may_stop,
                 # a test is the owner's own trial of the newest version; its report is read by those who oversee
                 "test": mine and state != ARCHIVED,
-                "tests": row["owner_id"] == user_id or role_at_least(role, "admin")}
+                "tests": row["owner_id"] == user_id or role_at_least(role, "admin"),
+                # what the audit log holds of the agent is read by the same people
+                "history": row["owner_id"] == user_id or role_at_least(role, "admin")}
 
     @staticmethod
     def _summary(row: dict[str, Any], stored: Any, issues: list[dict[str, str]],
@@ -299,8 +304,11 @@ class Studio:
         if isinstance(stored, dict) and stored.get("team"):
             can["test"] = False             # a team has no test of its own: each of its agents has
             can["export"] = False           # nor a file: its plan names agents of this workspace
-        return self._summary(row, stored, issues, last) | {"config": stored, "problems": issues, "can": can,
-                                                           "in_teams": self.teams.naming(workspace["id"], agent_id)}
+        return self._summary(row, stored, issues, last) | {
+            "config": stored, "problems": issues, "can": can, "in_teams": self.teams.naming(workspace["id"], agent_id),
+            # the review of its newest version, where the workspace asks for a second person, and what stops it now
+            "review": governance.review_of(self.engine, workspace["id"], row, user_id, role),
+            "stopped": governance.stopped(self.engine, workspace["id"])}
 
     def versions(self, ws_id: str, agent_id: str, *, before: int | None = None,
                  limit: int = VERSIONS_PAGE) -> dict[str, Any]:
@@ -310,7 +318,8 @@ class Studio:
         limit = max(1, min(limit, VERSIONS_PAGE_MAX))
         rows = self.engine.db.all(
             "SELECT v.version, v.note, v.restored_from, v.created_by, u.name AS created_by_name, v.created_at, "
-            "v.activated_at, v.activated_by FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by "
+            "v.activated_at, v.activated_by, v.reviewed_by, v.reviewed_at, r.name AS reviewed_by_name "
+            "FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by LEFT JOIN users r ON r.id = v.reviewed_by "
             "WHERE v.agent_id = ? AND v.workspace_id = ? AND v.version < ? ORDER BY v.version DESC LIMIT ?",
             (agent_id, ws_id, before if before is not None else row["current_version"] + 1, limit + 1))
         more = len(rows) > limit
@@ -323,6 +332,8 @@ class Studio:
         return {"version": v["version"], "note": v["note"], "restored_from": v["restored_from"],
                 "created_by": {"id": v["created_by"], "name": v.get("created_by_name")}, "created_at": v["created_at"],
                 "activated_at": v["activated_at"], "activated_by": v["activated_by"],
+                # who read it as the second person, and when (governance.review); None where nobody has
+                "reviewed": {"by": v.get("reviewed_by_name"), "at": v.get("reviewed_at")} if v.get("reviewed_by") else None,
                 "current": v["version"] == agent["current_version"],
                 "active": agent["state"] in (ACTIVE, PAUSED) and v["version"] == agent["active_version"]}
 
@@ -474,6 +485,64 @@ class Studio:
         return self.get(workspace, self._insert(workspace, user_id, config, "", {"copied_from": agent_id}),
                         user_id, role)
 
+    # -- what a workspace decides for all of its agents (``governance``) ------------------------------------------
+    def stopped(self, ws_id: str) -> str | None:
+        """Why no agent of this workspace may run now, or None."""
+        return governance.stopped(self.engine, ws_id)
+
+    def review_version(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, version: Any) -> dict[str, Any]:
+        """An admin who is not the agent's owner says they have read this version."""
+        row = self._row(workspace["id"], agent_id)
+        found = self._version_row(workspace["id"], agent_id, version)
+        governance.review(self.engine, workspace["id"], row, user_id, role, found["version"])
+        return self.get(workspace, agent_id, user_id, role)
+
+    def history(self, ws_id: str, agent_id: str, user_id: str, role: str, *, before: float | None = None,
+                limit: int = governance.HISTORY_PAGE) -> dict[str, Any]:
+        """What the audit log holds about this agent, for those who oversee it."""
+        row = self._row(ws_id, agent_id)
+        if not self._oversees(row, user_id, role):
+            raise Forbidden("Only the agent's owner or an admin reads its history.", code="not_agent_owner")
+        return governance.history(self.engine, ws_id, agent_id, before=before, limit=limit)
+
+    def permissions(self, workspace: dict[str, Any], agent_id: str, user_id: str, role: str, lang: str | None) -> dict[str, Any]:
+        """What this agent may do as things stand now, in one place: who it works as, each ability it was given and
+        whether that ability can be used at this moment, what it is told, who hears, who decides what it asks for,
+        the limits it runs under and what stops it. It is worked out from the version that is switched on, or from
+        the newest one where none is, and from the workspace as it is: nothing here is kept, so nothing here can
+        say something that stopped being true."""
+        ws_id = workspace["id"]
+        row = self._row(ws_id, agent_id)
+        running = row["state"] in (ACTIVE, PAUSED) and row["active_version"] is not None
+        version = row["active_version"] if running else row["current_version"]
+        config = self._config(ws_id, agent_id, version)
+        live = self.live(workspace, row["owner_id"])
+        tools = ability_tools(self.engine)
+        owner = self.engine.db.one("SELECT u.name, m.role FROM users u LEFT JOIN members m ON m.user_id = u.id AND "
+                                   "m.workspace_id = ? WHERE u.id = ?", (ws_id, row["owner_id"])) or {}
+        given = []
+        for name in config.abilities:
+            tool = tools.get(name)
+            given.append({"id": name, "title": abilities_title(name, lang), "kind": abilities_kind(tool) if tool else None,
+                          "state": live.abilities.get(name, "unknown_ability"),
+                          "needs_approval": bool(tool and tool.needs_approval()),
+                          "sends_out": bool(tool and tool_sends_out(tool))})
+        return {
+            "version": version, "of": "active" if running else "newest",
+            "runs_as": {"id": row["owner_id"], "name": owner.get("name"), "role": owner.get("role"), "can_act": live.owner_acts},
+            "abilities": given,
+            "knowledge": [{"name": name, "on": name in live.skills} for name in config.knowledge],
+            "memory": None if config.team is not None else config.memory.model_dump(mode="json"),
+            "hears": {"recipients": config.output.recipients, "channels": list(config.output.channels),
+                      "read_first": bool(config.review.before_delivery)},
+            "decides": "another_admin" if governance.second_person(self.engine, ws_id) else "owner_or_admin",
+            "limits": {"steps_a_turn": MAX_STEPS, "run_seconds": self.run_seconds(REAL), "test_seconds": self.run_seconds(TEST),
+                       "team": config.team.limits.model_dump(mode="json") if config.team is not None else None},
+            # what holds it back now: it is not switched on, an admin stopped the workspace's agents, the operator stopped all
+            "stops": {"agent": row["state"] != ACTIVE, "workspace": bool(governance.row(self.engine, ws_id)["stopped"]),
+                      "server": bool(self.engine.settings.agents_stopped)},
+            "review": governance.review_of(self.engine, ws_id, row, user_id, role)}
+
     # -- an agent as a file ---------------------------------------------------------------------------------
     def export(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> dict[str, Any]:
         """The newest version of an agent as a file (``portable.py``), what the file is called, and what of the
@@ -505,6 +574,7 @@ class Studio:
         if issues:
             raise Invalid("Finish the agent before you switch it on: " + " ".join(i["message"] for i in issues[:5]),
                           code="agent_incomplete", details=issues)
+        governance.must_be_reviewed(self.engine, workspace["id"], row, version)
         return config, compile_agent(config)
 
     def _anchor_on(self, c: Any, workspace: dict[str, Any], row: dict[str, Any], config: AgentConfig,
@@ -668,6 +738,8 @@ class Studio:
         row = self.engine.db.one("SELECT * FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
         if row is None:
             raise Conflict("This agent was deleted.", code="agent_deleted")
+        # nothing begins during a stop: a run by hand, a time of a timetable, a try, a test, a team, a step of a plan
+        governance.refuse_while_stopped(self.engine, ws_id)
         if mode == TEST:
             test = (trigger or {}).get("test") or {}
             steps = compile_agent(self._config(ws_id, row["id"], row["current_version"])).model_dump(mode="json")["steps"]
@@ -802,6 +874,11 @@ class Studio:
                                  (agent_id, ws_id))
         if row is None:
             return schedule.DELETED, schedule.WORDS[schedule.DELETED]
+        halted = governance.stopped(self.engine, ws_id)
+        if halted:
+            # the workspace's stop or the operator's: asked here, so that it is asked before every step, before
+            # every turn of the assistant and before a decision is acted on, whatever the run is
+            return halted, schedule.WORDS[halted]
         if mode == REAL and row["state"] != ACTIVE:
             what = {PAUSED: "paused", ARCHIVED: "put in the archive"}.get(row["state"], "switched off")
             return schedule.NOT_ACTIVE, f"This agent was {what}, so its run stopped."
@@ -830,6 +907,7 @@ class Studio:
     # -- the timetable --------------------------------------------------------------------------------------
     # The rules are in ``schedule``. These are the doors the workflow engine and the routes come through.
     async def out_of_time(self, ts: float) -> None:
+        await governance.held(self.engine, ts)  # the operator's stop, for what was under way when the server came up
         await schedule.out_of_time(self.engine, ts)
         await review.sweep(self.engine, ts)     # approvals nobody decided in time, and those that no longer stand
 

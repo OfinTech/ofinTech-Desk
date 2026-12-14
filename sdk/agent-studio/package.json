@@ -1,0 +1,19 @@
+{
+  "name": "@ofintech/agent-studio-sdk",
+  "version": "1.0.0",
+  "description": "The file format of an OfinTech Desk agent: its JSON Schema, types, a checker, examples and fixtures. Data only: nothing here is run by the Desk.",
+  "license": "Apache-2.0",
+  "author": { "name": "OFIN INC", "email": "it@ofintech.ai", "url": "https://ofintech.ai" },
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "import": "./src/index.js" },
+    "./schemas/*": "./schemas/*"
+  },
+  "files": ["src", "schemas", "examples", "README.md"],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": ["ofintech", "agent-studio", "finance", "json-schema"]
+}

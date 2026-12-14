@@ -6,7 +6,7 @@ import { fmtRelative, formatLocale } from "../../lib/format";
 import { tr } from "../../lib/i18n";
 import { Empty, ErrorBox, Icon, Loading, PageHead, go, useLoad } from "../../components/ui";
 import { clockIn, scheduleWords, zoneOf, type AgentSummary } from "../../lib/studio";
-import { RunTag, SectionTabs, StateTag, filled } from "./parts";
+import { RunTag, SectionTabs, StateTag, StopNotice, filled, useStopped } from "./parts";
 
 type Tab = "mine" | "all" | "archive";
 
@@ -16,6 +16,7 @@ export function AgentList(): ReactNode {
   const editor = can(ws, "editor");
   const [tab, setTab] = useState<Tab>(editor ? "mine" : "all");
   const me = session.user?.id;
+  const stopped = useStopped();
   const all = list.data || [];
   const live = all.filter((a) => a.state !== "archived");
   const mine = live.filter((a) => a.owner.id === me);
@@ -28,13 +29,16 @@ export function AgentList(): ReactNode {
     <div className="page studio">
       <PageHead title={tr("Agent Studio")}
         sub={tr("Give the assistant a job of its own: what it is responsible for, what it may read and do, when it runs and who hears the result.")}
-        actions={all.length > 0 && <>
+        actions={<>
+          <button className="btn" onClick={() => go("agents/rules")}>{tr("Rules")}</button>
+          {all.length > 0 && <>
           <button className="btn" onClick={() => go("agents/catalog")}>{tr("Catalog")}</button>
           {editor && <>
           {/* a team is made of a person's own agents, so it is offered once they have one */}
           {mine.some((a) => a.kind !== "team") && <button className="btn" onClick={() => go("agents/new-team")}><Icon name="team" />{tr("New team")}</button>}
-          <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button></>}</>} />
+          <button className="btn primary" onClick={() => go("agents/new")}><Icon name="plus" />{tr("New agent")}</button></>}</>}</>} />
       <SectionTabs at="agents" />
+      <StopNotice reason={stopped} />
       <ErrorBox error={list.error} />
       {list.loading ? <Loading /> : all.length === 0 ? <FirstVisit editor={editor} /> : (
         <>

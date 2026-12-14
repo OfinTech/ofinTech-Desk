@@ -1,0 +1,283 @@
+{
+  "$defs": {
+    "Manual": {
+      "additionalProperties": false,
+      "description": "Runs when a person starts it.",
+      "properties": {
+        "type": {
+          "const": "manual",
+          "default": "manual",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "Manual",
+      "type": "object"
+    },
+    "MemoryUse": {
+      "additionalProperties": false,
+      "description": "What a run of the agent is told from the workspace's memory (``desk_engine.studio.memory``).\n\nWith ``use`` off a run is told none of it. ``max_age_days`` leaves out a memory that no person has saved or\nchanged in that many days; without it a memory is told however old it is. Neither setting removes or changes a\nmemory: what a workspace remembers is saved, corrected and deleted by its people, on the Memory page. There is\nno field that lets an agent save one, and none that names a memory: which ones a run is told is decided when it\nruns, from what is saved then.",
+      "properties": {
+        "max_age_days": {
+          "anyOf": [
+            {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Age Days"
+        },
+        "use": {
+          "default": true,
+          "title": "Use",
+          "type": "boolean"
+        }
+      },
+      "title": "MemoryUse",
+      "type": "object"
+    },
+    "Timetable": {
+      "additionalProperties": false,
+      "description": "Runs on a timetable: a five-field cron expression, read in ``timezone`` or, without one, in the workspace's.\n\n``missed`` is what happens to a run whose time came while the Desk was off or could not start it: ``run`` starts\nit once when the Desk is back, however many of its times had passed by then; ``skip`` leaves it out and waits\nfor the next one. Either way the list of runs says what happened (``desk_engine.studio.schedule``).",
+      "properties": {
+        "cron": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Cron",
+          "type": "string"
+        },
+        "missed": {
+          "default": "run",
+          "enum": [
+            "run",
+            "skip"
+          ],
+          "title": "Missed",
+          "type": "string"
+        },
+        "type": {
+          "const": "schedule",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "cron"
+      ],
+      "title": "Timetable",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Format ofintech-desk-agent, version 1. Data only: nothing in a file is run.",
+  "properties": {
+    "about": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "accounting",
+            "accounts_payable",
+            "accounts_receivable",
+            "treasury",
+            "reconciliation",
+            "financial_planning",
+            "financial_reporting",
+            "expense_management",
+            "month_end_closing",
+            "industry_specific"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "ar",
+            "es",
+            "fr"
+          ],
+          "title": "Language",
+          "type": "string"
+        },
+        "publisher": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Publisher",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "category",
+        "publisher"
+      ],
+      "title": "About",
+      "type": "object"
+    },
+    "config": {
+      "additionalProperties": false,
+      "properties": {
+        "abilities": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Abilities",
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Description",
+          "type": "string"
+        },
+        "instructions": {
+          "default": "",
+          "maxLength": 3000,
+          "title": "Instructions",
+          "type": "string"
+        },
+        "knowledge": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9-]{1,63}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Knowledge",
+          "type": "array"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryUse"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "responsibilities": {
+          "items": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Responsibilities",
+          "type": "array"
+        },
+        "schedule": {
+          "discriminator": {
+            "mapping": {
+              "manual": "#/$defs/Manual",
+              "schedule": "#/$defs/Timetable"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Manual"
+            },
+            {
+              "$ref": "#/$defs/Timetable"
+            }
+          ],
+          "title": "Schedule"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name"
+      ],
+      "title": "The part of an agent's configuration a file carries",
+      "type": "object"
+    },
+    "format": {
+      "const": "ofintech-desk-agent"
+    },
+    "format_version": {
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "translations": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Description",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 3000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "responsibilities": {
+            "items": {
+              "maxLength": 300,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Responsibilities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "propertyNames": {
+        "enum": [
+          "en",
+          "ar",
+          "es",
+          "fr"
+        ]
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "config"
+  ],
+  "title": "An OfinTech Desk agent's file",
+  "type": "object"
+}

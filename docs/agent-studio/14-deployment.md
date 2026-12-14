@@ -11,7 +11,7 @@ agent runs through the workflow engine, in the engine's own process.
 
 ## The database
 
-Six migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
+Seven migrations, applied by themselves when the engine starts, like every other (`engine/desk_engine/db.py`):
 
 | Migration | What it adds |
 |---|---|
@@ -21,6 +21,7 @@ Six migrations, applied by themselves when the engine starts, like every other (
 | 30 | `agent_approvals` (what an agent's approval was asked for) and `approval_notes` (what people wrote on one); on `approvals`, an index over those that wait. No column of `approvals` is added or changed |
 | 31 | On `workflow_runs`: `team_run_id` and `team_step`, which a run that is a step of a team's plan carries, and an index over the first. A team itself adds no table: it is a row of `agents` whose configuration holds a plan |
 | 32 | `agent_working_copies`: what a person typed in the builder and has not saved, one row for a workspace, a person and a slot. The steps of a plan that the Desk does by itself add no table and no column: each is a row of `workflow_runs`, like a step an agent does |
+| 35 | `agent_governance`: a workspace's stop (who made it, when, and its note) and whether it asks for a second person, one row for a workspace that has decided either. On `agent_versions`: `reviewed_by` and `reviewed_at` |
 
 The security pass at the end of phase 1 (S9) added none. The reading a run is given because of its figures is
 written into the run's own copy of its steps, a column that migration 28 added.
@@ -144,11 +145,25 @@ These are constants of the code. There is no setting for any of them.
 | Tests kept for an agent | 20 | `service.TESTS_KEPT` |
 | Tests under way on a Desk | 4 | `service.TESTS_AT_ONCE` |
 | Rows a test may copy | 2,000,000 | `sandbox.ROWS_MAX` |
+| The note left with a workspace's stop | 200 characters | `governance.NOTE_CHARS` |
+
+## Stopping every agent of the server
+
+`DESK_AGENTS_STOPPED=1` (or `true`) in the engine's environment stops every agent of every workspace on the
+server. Nothing starts: no run by hand, no test, no team, and no time of a timetable, which is passed over with the
+reason `server_stopped`. What was waiting for a person or for its time when the server came up is ended the first
+time the scheduler comes round (within 15 seconds), each owner is told once, and the workspace's audit log has an
+`agent.stop.server` entry with the counts. A decision on an agent's approval is refused. Nothing else of the Desk
+stops: people sign in, read, import and use the assistant as before.
+
+It is read when the engine starts, so it is set and cleared by restarting it with or without the variable. No page
+and no route lifts it, and an admin of a workspace is told that it holds and that it is the operator's. A
+workspace's admin also has a stop of their own, for that workspace (`05-permissions-and-governance.md`,
+"Governance").
 
 ## What there is not
 
-- No stop for a whole workspace or a whole server that the operator holds. An admin pauses or archives an agent,
-  and the owner or an admin stops a run.
+- No stop for one agent but pausing it.
 - No limit on how many agents a workspace has, on how many agents of different owners or teams run at the same
   moment, or on how often a timetable may run (a cron expression may name every minute). What one run of a team may
   use is set in its plan, inside bounds that are constants too (`07-agent-configuration-schema.md`): at most 400

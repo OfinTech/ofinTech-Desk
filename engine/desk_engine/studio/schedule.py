@@ -85,6 +85,9 @@ VOID = (AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERI
 TEAM_ENDED, TEAM_STEP_FAILED, TEAM_LIMIT_CALLS, TEAM_LIMIT_BUDGET, TEAM_LIMIT_TIME, TEAM_PATH = (
     "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget", "team_limit_time", "team_path")
 TEAM = (TEAM_ENDED, TEAM_STEP_FAILED, TEAM_LIMIT_CALLS, TEAM_LIMIT_BUDGET, TEAM_LIMIT_TIME, TEAM_PATH)
+# Why nothing of a workspace's agents runs: an admin stopped them all, or the server's operator did (governance.py).
+WORKSPACE_STOPPED, SERVER_STOPPED = "workspace_stopped", "server_stopped"
+STOPS = (WORKSPACE_STOPPED, SERVER_STOPPED)
 WORDS = {
     BUSY: "The agent's last run was still under way when this one was due, so it did not start.",
     OWNER: "The agent's owner can no longer act in this workspace, so its run stopped.",
@@ -116,6 +119,9 @@ WORDS = {
     TEAM_LIMIT_TIME: "The run reached the time its plan allows, so it was stopped.",
     TEAM_PATH: "An agent of the plan is gone or is no longer the team's owner's own, so the run stopped before that "
                "step. Nothing was handed on.",
+    WORKSPACE_STOPPED: "An admin has stopped every agent of this workspace. Nothing runs until the stop is lifted.",
+    SERVER_STOPPED: "The operator of this server has stopped every agent. Nothing runs until the operator lifts the "
+                    "stop.",
 }
 REASONS = tuple(WORDS)
 TEST_DEADLINE = "This test had not finished an hour after it started, so it was ended."
@@ -422,6 +428,10 @@ def due(engine: Engine, workspace: dict[str, Any], wf: dict[str, Any], ts: float
     def passed_over(reason: str, message: str | None = None) -> None:
         skip(engine, workspace, wf, trigger, slot, reason, version=version, advance=advance, message=message)
 
+    halted = studio.stopped(ws_id)
+    if halted:
+        # a time that comes during a stop is written down and not made up for when the stop is lifted
+        return passed_over(halted)
     if late >= LATE and studio.missed_rule(ws_id, agent_id, version) == SKIP:
         return passed_over(MISSED)
     if not engine.workflows._may_act(ws_id, agent["owner_id"]):  # noqa: SLF001 -- the engine's own rule for who a run acts as
@@ -469,6 +479,9 @@ def start_try(engine: Engine, row: dict[str, Any], ts: float) -> None:
     agent = engine.db.one("SELECT * FROM agents WHERE id = ? AND workspace_id = ?", (agent_id, ws_id))
     if workspace is None or wf is None or agent is None or agent["state"] != "active":
         return drop(NOT_ACTIVE if agent is not None else DELETED)
+    halted = engine.studio.stopped(ws_id)
+    if halted:
+        return drop(halted)                        # a try is not made during a stop, and not after it either
     if not engine.workflows._may_act(ws_id, agent["owner_id"]):  # noqa: SLF001
         return drop(OWNER)
     trigger = (loads(row["trigger"], {}) or {}) | {"at": ts, "attempt": row["attempt"]}

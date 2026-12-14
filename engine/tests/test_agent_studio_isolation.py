@@ -123,6 +123,8 @@ class EveryRoute(Policies):
             ("POST", "/agents/{aid}/tests"): {"data": "sample"},
             ("POST", "/agent-approvals/{approval}/changes"): {"text": "Shorter."},
             ("POST", "/agent-approvals/{approval}/comments"): {"text": "Looks fine."},
+            ("POST", "/agent-stop"): {"note": f"Stopped by {who}"},
+            ("PUT", "/agent-governance"): {"second_person": False},
         }
         fill = at | {"name": at["template"] if "agent-templates" in path or "agent-catalog" in path else "calc_arithmetic"} \
             | ({"rid": at["test"]} if "/tests/" in path else {})
@@ -136,7 +138,7 @@ class EveryRoute(Policies):
         written = reference()
         # the reference lists every route of the Studio and no other: a route nobody wrote down is not served unseen
         self.assertEqual(sorted((m, shape(p)) for m, p in routes), sorted(written))
-        self.assertGreaterEqual(len(routes), 47)
+        self.assertGreaterEqual(len(routes), 54)
         rule = {(m, p): answered(*written[(m, shape(p))]) for m, p in routes}
         # the rule itself says something: there are routes for anybody, for editors, for an agent's owner alone,
         # for those who oversee it, and for admins

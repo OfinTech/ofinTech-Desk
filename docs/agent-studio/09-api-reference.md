@@ -1,6 +1,6 @@
 # Agent Studio: API reference
 
-**What this file is.** The routes Agent Studio adds to the engine, as they stand after step E2. Each later step adds
+**What this file is.** The routes Agent Studio adds to the engine, as they stand after step E3. Each later step adds
 its routes here in the pull request that builds them. What a configuration may hold, the states and who may do what
 are in `07-agent-configuration-schema.md`.
 
@@ -50,6 +50,13 @@ translates from.
 | `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
 | `GET agent-catalog` | viewer | | | Everything a person can start from, as it was shipped with this Desk: the five built-in templates and the files of the bundled catalog, each with its category, who published it, its version and what it names (below, "The catalog"). Nothing is fetched and nothing is written |
 | `GET agent-catalog/{id}` | editor | | | One entry as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
+| `GET agent-governance` | viewer | | | What the workspace decided for all of its agents: `{"stopped", "stopped_by", "stopped_at", "note", "server_stopped", "second_person", "deciders", "can": {"stop", "decide"}}` (below, "Governance") |
+| `PUT agent-governance` | admin | | `{"second_person": true}` or `false` | The same. Asking for a second person needs two admins (`409 agent_governance_needs_two`); switching it off needs nobody else. Written to the audit log when it changes |
+| `POST agent-stop` | admin | | `{"note": "…"}` (at most 200 characters, held to the rules of an agent's words) | The same, stopped. What waits for a person and what waits for its time is ended, an assistant's turn under way is cut, and what is in the middle of a step goes no further than that step. Each owner whose runs were ended is told once. Asked twice, it is the same stop |
+| `DELETE agent-stop` | admin | | | The same, lifted. Nothing that was ended starts again, and the times that came during the stop are not made up for. The operator's stop is not lifted here |
+| `GET agents/{id}/permissions` | viewer | | | What the agent may do as things stand now, worked out when asked: whose role it runs with, each ability with whether it can be used, waits for a person and can send outside, its knowledge, memory, who hears it, who decides what it asks, its limits, what stops it, and the review of its version |
+| `GET agents/{id}/history` | viewer | owner or admin | | `{"items": [{"at", "action", "by", "detail"}], "next_before"}`: what the audit log holds of the agent, newest first, none of its words. `?limit=` (1 to 100) and `?before=` |
+| `POST agents/{id}/versions/{n}/review` | admin | not the agent's owner | | The agent, with `review` saying who reviewed its newest version and when. Twice is once. Under the second-person rule a version is switched on only once it has been reviewed (`409 agent_version_not_reviewed`); its owner is refused (`403 agent_review_own`) |
 | `POST agent-files` | editor | | `{"file": {...}, "lang": "ar"}` | An agent's file as a draft for the caller, with the questions it leaves open. No agent is made and nothing is switched on; that a file was read is written to the audit log with its fingerprint |
 | `POST agent-policy-rules` | editor | the document is one of the workspace and has been read | `{"document": "doc_…", "lang": "ar", "against": ["…"]}` | The rules the document states, as proposals (below). Nothing is saved and no agent is changed |
 | `GET agent-abilities` | viewer | | | Every ability, by group, with a title in `?lang=` or the caller's language, whether a team's plan may have the Desk call it by itself, and the financial data sources that stand on it (below) |
@@ -323,6 +330,30 @@ log. What is taken from a saved thing is in `07-agent-configuration-schema.md`.
   "left_out": [{"code": "policy_rules", "count": 1}, {"code": "timezone"}, {"code": "delivery"}]
 }
 ```
+
+The format of `file` is published as a JSON Schema, with its constants, a checker, examples and fixtures, in
+`sdk/agent-studio` (`10-developer-sdk.md`). The engine's suite holds each of them to what this route reads.
+
+## Governance
+
+`GET agent-governance` is read by every member, and answers the same to each, but for `can`: whether this member
+may stop and lift (`stop`) and decide the second-person rule (`decide`), which is an admin. `stopped_by` is a
+name; `server_stopped` says that the operator's stop holds, which no route lifts. `deciders` is the number of
+admins whose accounts are enabled. While either stop holds, `POST agents/{id}/run`, `POST agents/{id}/tests`, a
+team's run and a decision on an agent's approval answer `409 agents_stopped` with the stop's own sentence.
+
+`GET agents/{id}` carries two more fields: `stopped` (`workspace_stopped`, `server_stopped` or `null`) and `review`
+(`{"needed", "reviewed", "by", "at", "can"}`, of the newest version). A version in `GET agents/{id}/versions` has
+`reviewed` (`{"by", "at"}` or `null`). `can.history` says whether the reader may read the history.
+
+`GET agents/{id}/permissions?lang=` answers `{"version", "of", "runs_as", "abilities", "knowledge", "memory",
+"hears", "decides", "limits", "stops", "review"}`. `of` is `active` (the version at work) or `newest`. Each ability
+is `{"id", "title", "kind", "state", "needs_approval", "sends_out"}`, where `state` is `null` when it can be used
+now or what stands in the way, said of the agent's owner: `role_too_low`, `ability_off`, `sealed`,
+`not_available`, `unknown_ability`. `decides` is `owner_or_admin` or `another_admin`. `stops` is `{"agent", "workspace",
+"server"}`.
+
+The audit log's new actions are in `07-agent-configuration-schema.md`, "What is written to the audit log".
 
 `GET agents/{id}/export` answers with the newest version as a file. `file` is the whole of what is saved to disk:
 the format's name, the version of the format, and the part of the configuration that means the same thing in any

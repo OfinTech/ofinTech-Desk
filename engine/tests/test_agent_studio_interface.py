@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from typing import get_args
 
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, catalog, config, figures, memory, performance, policy, portable, propose, review,
+from desk_engine.studio import (abilities, activity, catalog, config, figures, governance, memory, performance, policy, portable, propose, review,
                                 saved, schedule, service, sources, teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
@@ -93,6 +93,8 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # rules for an agent's (not this person's to decide, changes asked for too often, changes asked of a team)
         raised |= set(re.findall(r'code="(approval_[a-z_]*)"', (engine / "approvals.py").read_text(encoding="utf-8")))
         raised |= {review.NOT_YOURS, review.ROUNDS, review.NO_CHANGES}
+        # what a workspace decides for its agents is refused by codes the module names once (governance.py)
+        raised |= set(governance.REFUSALS)
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
         # a run that starts after its agent was deleted, a test whose copy is gone and a time of a timetable that
         # has its run already are refused inside the engine: no request of a person's gets any of them, and the
@@ -105,11 +107,15 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(tuple(listed), schedule.REASONS)
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function runReasonWords(", "\n}\n"))), set(listed))
         # the reasons are the module's own names: eleven of the timetable's, the five for which an approval no
-        # longer stands, and the six of a team's run. Each has the sentence the API and the audit log carry
+        # longer stands, the six of a team's run and the two stops. Each has the sentence the API and the audit
+        # log carry
         self.assertEqual({schedule.BUSY, schedule.OWNER, schedule.MISSED, schedule.SUPERSEDED, schedule.NOT_ACTIVE,
                           schedule.DELETED, schedule.DEADLINE, schedule.CANCELLED, schedule.UNDECIDED,
-                          schedule.CANNOT_START, schedule.NO_DATA} | set(schedule.VOID) | set(schedule.TEAM), set(listed))
-        self.assertEqual((len(listed), len(schedule.VOID), len(schedule.TEAM)), (22, 5, 6))
+                          schedule.CANNOT_START, schedule.NO_DATA} | set(schedule.VOID) | set(schedule.TEAM)
+                         | set(schedule.STOPS), set(listed))
+        self.assertEqual((len(listed), len(schedule.VOID), len(schedule.TEAM), len(schedule.STOPS)), (24, 5, 6, 2))
+        # the page names the two stops by the same codes, and says each in a sentence of its own
+        self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const STOP_REASONS = [", "]"))), schedule.STOPS)
         # a run that is refused because its abilities have nothing to work with is passed over with that reason
         self.assertIn(f'code="{schedule.MISSING_DATA}"', inspect.getsource(service))
         self.assertTrue(all(schedule.WORDS[code].endswith(".") for code in listed))
@@ -173,8 +179,24 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         said = set(re.findall(r'case "([a-z_]+)":', self.block("export function feedWords(", "\n}\n")))
         self.assertEqual(said | {"run_stopped"}, set(done))             # the last case is a run that a person stopped
         # every action the feed tells of is one the Studio writes to the audit log
-        written = set(re.findall(r'"(agent\.[a-z_.]+)"', inspect.getsource(service)))
-        self.assertLessEqual(set(activity.LIFECYCLE), written)
+        written = set(re.findall(r'"(agent\.[a-z_.]+)"', inspect.getsource(service) + inspect.getsource(governance)))
+        self.assertLessEqual(set(activity.LIFECYCLE) | set(activity.FOR_ALL), written)
+        # and what was done to every agent at once is told in words of its own, by the same names
+        workspace = re.findall(r'"([a-z_]+)"', self.block("export const FEED_WORKSPACE = [", "]"))
+        self.assertEqual(tuple(workspace), activity.WORKSPACE)
+        feed = self.block("export function feedWords(", "\n}\n")
+        self.assertEqual(set(re.findall(r'i\.did === "([a-z_]+)"', feed)) | {"second_person_off"}, set(workspace))
+
+    def test_what_a_workspace_decides_for_its_agents_has_words(self) -> None:
+        # the history shows what the module shows, and each entry is worded; the limits the page counts against
+        history = re.findall(r'"([a-z.]+)"', self.block("export const HISTORY_ACTIONS = [", "]"))
+        self.assertEqual(tuple(history), governance.HISTORY_ACTIONS)
+        self.assertEqual(set(re.findall(r'case "([a-z.]+)":', self.block("export function historyWords(", "\n}\n"))), set(history))
+        self.assertEqual(int(re.search(r"export const STOP_NOTE_CHARS = (\d+);", self.ts).group(1)), governance.NOTE_CHARS)
+        self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const DECIDES = [", "]"))),
+                         ("owner_or_admin", "another_admin"))
+        self.assertIn('"owner_or_admin"', inspect.getsource(service.Studio.permissions))
+        self.assertIn('"another_admin"', inspect.getsource(service.Studio.permissions))
 
     def test_what_a_teams_plan_and_a_run_of_it_say_in_codes_has_words(self) -> None:
         # what stands between a plan and being switched on: every code the two checks can give is on the list, and

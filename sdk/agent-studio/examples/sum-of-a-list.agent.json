@@ -1,0 +1,19 @@
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "name": "Sum of a list",
+    "description": "Adds up the figures a person gives it and says how it got there.",
+    "responsibilities": [
+      "Add up the figures given, exactly.",
+      "Show each step of the sum."
+    ],
+    "abilities": [
+      "calc_arithmetic"
+    ],
+    "schedule": {
+      "type": "manual"
+    }
+  }
+}

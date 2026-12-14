@@ -861,15 +861,15 @@ details.evidence summary { cursor: pointer; color: var(--blue-ink); }
 .studio-wide { overflow-x: auto; }
 .to-finish { margin: 4px 0 0; padding-inline-start: 18px; }
 /* an agent in plain words: a label and what it says, one under the other on a narrow screen */
-.facts { margin: 0; }
-.facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--s1) var(--s4); padding: var(--s3) 0;
+.facts, .studio-may-facts { margin: 0; }
+.facts > div, .studio-may-facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--s1) var(--s4); padding: var(--s3) 0;
   border-top: 1px solid var(--rule); }
-.facts > div:first-child { border-top: 0; padding-top: 0; }
-.facts > div:last-child { padding-bottom: 0; }
-.facts dt { color: var(--ink-2); font-size: var(--t-sm); font-weight: 560; }
-.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.facts ul, .facts ol { margin: 0; padding-inline-start: 18px; }
-.facts li + li { margin-top: 2px; }
+.facts > div:first-child, .studio-may-facts > div:first-child { border-top: 0; padding-top: 0; }
+.facts > div:last-child, .studio-may-facts > div:last-child { padding-bottom: 0; }
+.facts dt, .studio-may-facts dt { color: var(--ink-2); font-size: var(--t-sm); font-weight: 560; }
+.facts dd, .studio-may-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts ul, .facts ol, .studio-may-facts ul, .studio-may-facts ol { margin: 0; padding-inline-start: 18px; }
+.facts li + li, .studio-may-facts li + li { margin-top: 2px; }
 .facts-kind + .facts-kind { margin-top: var(--s2); }
 /* the builder: the steps beside the form, above it on a narrow screen */
 .wizard { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--s5); align-items: start; }
@@ -1042,4 +1042,4 @@ button.flow-head:hover { background: var(--sunk); }
   .wizard-steps { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
   .wizard-steps button span:not(.n):not(.tag) { white-space: nowrap; }
 }
-@media (max-width: 640px) { .facts > div { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .facts > div, .studio-may-facts > div { grid-template-columns: 1fr; } }

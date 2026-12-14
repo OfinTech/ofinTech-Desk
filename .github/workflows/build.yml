@@ -142,6 +142,9 @@ jobs:
           npm run typecheck
           npm run build
           npm test
+      - name: Test the Agent Studio SDK (the file format; no dependencies, nothing to install)
+        working-directory: sdk/agent-studio
+        run: npm test
 
   desktop:
     needs: test

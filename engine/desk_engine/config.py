@@ -110,6 +110,9 @@ class Settings:
     extra: dict[str, str] = field(default_factory=dict)
     storage: dict[str, Any] = field(default_factory=lambda: {"kind": "local", "encrypt": True})
     sealed: bool = False                     # DESK_SEALED: no connection outside the private network (egress.py)
+    # DESK_AGENTS_STOPPED: the operator's stop. No agent of any workspace runs while it is set, and no screen and
+    # no route lifts it (studio/governance.py).
+    agents_stopped: bool = False
     egress_allow: tuple[str, ...] = ()       # DESK_EGRESS_ALLOW: hosts a sealed server may still reach
     # DESK_TRUSTED_PROXIES: the proxies whose X-Forwarded-For names the client. Never "anyone": a header a client
     # writes itself would then decide the address every per-address limit counts and the audit log records.
@@ -254,6 +257,7 @@ def load_settings(env_overrides: dict[str, str] | None = None) -> Settings:
         log_level=_env("DESK_LOG_LEVEL", "info"),
         storage=storage_settings(),
         sealed=_bool("DESK_SEALED", False),
+        agents_stopped=_bool("DESK_AGENTS_STOPPED", False),
         egress_allow=tuple(h.strip().lower() for h in _env("DESK_EGRESS_ALLOW", "").split(",") if h.strip()),
         trusted_proxies=_env("DESK_TRUSTED_PROXIES", "") or Settings.trusted_proxies,
     )

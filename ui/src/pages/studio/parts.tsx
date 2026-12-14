@@ -10,8 +10,9 @@ import { StatusTag, errorText, useLoad } from "../../components/ui";
 import {
   KINDS, KIND_WORDS, RUN_PASSED_OVER, RUN_WAITING, STATE_WORDS, callSeenWords, channelWord, chosen, clockIn, figuresFromMemoryWords,
   figuresWords, listed, memoryUse, memoryUseWords, missedWords, policyPlace, problemWords, recipientsWords, refusalWords, reviewedFirst,
-  scheduleWords, zoneOf,
-  type Ability, type AgentConfig, type AgentState, type AgentSummary, type CallSeen, type Figures, type Problem, type Section,
+  scheduleWords, stopWords, zoneOf,
+  type Ability, type AgentConfig, type AgentState, type AgentSummary, type CallSeen, type Figures, type Governance, type Problem,
+  type Section, type StopReason,
 } from "../../lib/studio";
 import { PlanFacts } from "./Plan";
 
@@ -79,6 +80,23 @@ export function SectionTabs({ at, stamp = 0 }: { at: "agents" | "approvals" | "a
           {key === "approvals" && d.for_me > 0 && <>{" "}<span className="tag amber" title={tr("Waiting for your decision")}>{d.for_me}</span></>}</a>))}
     </nav>
   );
+}
+
+/** Whether every agent is stopped, by an admin of the workspace or by the server's operator, in one line with a
+ *  link to the page that says more. Nothing when they run. */
+export function StopNotice({ reason }: { reason: StopReason | null | undefined }): ReactNode {
+  if (!reason) return null;
+  return (
+    <p className="notice warn" role="note">{stopWords(reason, tr)}{" "}{tr("Nothing runs until the stop is lifted.")}{" "}
+      <a href="#/agents/rules">{tr("Rules for every agent")}</a></p>
+  );
+}
+
+/** Why every agent of the workspace is stopped, as the rules page reads it: the operator's stop first. */
+export function useStopped(): StopReason | null {
+  const { ws } = useApp();
+  const g = useLoad(() => get<Governance>(wsPath(ws, "/agent-governance")), [ws.id]);
+  return g.data?.server_stopped ? "server_stopped" : g.data?.stopped ? "workspace_stopped" : null;
 }
 
 /** A moment as the clock showed it, to the second: the events of one run are seconds apart. */

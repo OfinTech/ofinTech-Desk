@@ -10,16 +10,18 @@ import { Confirm, ErrorBox, Icon, Loading, Modal, PageHead, go, query, useAction
 import {
   MEMORY_LEFT_OUT, PERFORMANCE_DAYS, PLAN_STEP_WORDS, RUN_PASSED_OVER, RUN_WAITING, RUN_WORKING, STEP_WORDS, costWords, decisionsWords,
   fileLeftOutWords, memoryLeftOutWords, memoryNothingWords, memoryWhyWords, noAccuracyWords, onSlotClock, readConfig, repeatedErrorWords, runEventWords,
-  runReasonWords, scheduleWords, slotWords, suggestionWords, tookWords,
-  type Ability, type Agent, type AgentConfig, type AgentFile, type AgentSummary, type MemoryView, type PartOf, type Performance, type RunActivity,
-  type RunRow, type TeamProgress,
+  KIND_WORDS, abilityStandsWords, channelWord, decidesWords, historyWords, listed, recipientsWords, runReasonWords, scheduleWords, slotWords,
+  suggestionWords, tookWords,
+  type Ability, type Agent, type AgentConfig, type AgentFile, type AgentSummary, type HistoryItem, type MemoryView, type PartOf, type Performance,
+  type Permissions, type RunActivity, type RunRow, type TeamProgress,
 } from "../../lib/studio";
 import { PlanProgress, planNames } from "./Plan";
-import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, clockTime, filled, translated, useAgents, useCatalog } from "./parts";
+import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, StopNotice, clockTime, filled, translated, useAgents, useCatalog } from "./parts";
 import { TestStart, Tests } from "./Test";
 
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
-  created_at: number; activated_at: number | null; current: boolean; active: boolean };
+  created_at: number; activated_at: number | null; current: boolean; active: boolean;
+  reviewed: { by: string | null; at: number | null } | null };   // who read it as the second person, where somebody has
 type Ask = "on" | "archive" | "delete" | "test" | null;
 
 export function AgentPage({ id }: { id: string }): ReactNode {
@@ -141,6 +143,12 @@ export function AgentPage({ id }: { id: string }): ReactNode {
     setTaken(out);
   }
 
+  async function review(): Promise<void> {
+    const done = await run(() => translated(post(`${base}/versions/${a.current_version}/review`)),
+      tr("Reviewed. Its owner can switch version {n} on.", { n: a.current_version }));
+    if (done !== undefined) { reload(); loadVersions().catch(() => undefined); }
+  }
+
   const stateLine = a.state === "active" ? tr("Switched on. It runs version {n}.", { n: a.active_version ?? a.current_version })
     : a.state === "paused" ? tr("Paused. Nothing starts it until its owner resumes it.")
       : a.state === "archived" ? tr("In the archive. It cannot run or be changed until its owner takes it out.")
@@ -181,6 +189,15 @@ export function AgentPage({ id }: { id: string }): ReactNode {
           </span>
         </div>
       )}
+      <StopNotice reason={a.stopped} />
+      {a.review?.needed && !a.review.reviewed && (
+        <div className="notice warn spread studio-notice" style={{ marginBottom: 12 }}>
+          <span>{tr("This workspace asks for a second person: version {n} is switched on only after an admin who is not its owner has reviewed it.", { n: a.current_version })}</span>
+          {a.review.can && <span className="row">
+            <button className="btn small" onClick={() => setSeen(a.current_version)}>{tr("Read version {n}", { n: a.current_version })}</button>
+            <button className="btn small primary" disabled={busy} onClick={review}>{tr("I have reviewed version {n}", { n: a.current_version })}</button></span>}
+        </div>
+      )}
       <Problems items={a.problems} abilities={abilities} steps={planNames(config.team, agents, abilities)} />
 
       <div className="studio-cols">
@@ -204,6 +221,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
                   </div>
                   <div className="xs muted">{filled(tr("Saved by {name}, {when}"), { name: v.created_by.name || "—", when: fmtDateTime(v.created_at) })}
                     {v.restored_from ? tr(", a copy of version {n}", { n: v.restored_from }) : ""}</div>
+                  {v.reviewed && <div className="xs muted">{filled(tr("Reviewed by {name}, {when}"), { name: v.reviewed.by || "—", when: fmtDateTime(v.reviewed.at) })}</div>}
                   {v.note && <div className="small"><bdi>{v.note}</bdi></div>}
                 </li>
               ))}
@@ -238,6 +256,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
             onChanged={() => { reload(); }} />}
         </div>
       </div>
+      {!isTeam && <MayDoNow agent={a} stamp={`${a.current_version}-${a.state}`} />}
+      {a.can.history && <History agent={a} stamp={`${a.current_version}-${a.state}`} />}
       {a.can.tests && <HowItHasDone agent={a} stamp={runList.rows[0]?.id ?? ""} />}
       {a.can.tests && <Tests agent={a} open={testId} onOpen={setTestId} stamp={tested} />}
 
@@ -461,6 +481,76 @@ function HowItHasDone({ agent: a, stamp }: { agent: Agent; stamp: string }): Rea
           )}
         </dl>
       )}
+    </section>
+  );
+}
+
+/** What the agent may do as things stand now, as the engine works it out when asked: whose role it runs with, each
+ *  ability and whether it can be used, who hears it and who decides what it asks. */
+function MayDoNow({ agent: a, stamp }: { agent: Agent; stamp: string }): ReactNode {
+  const { ws } = useApp();
+  const p = useLoad(() => get<Permissions>(wsPath(ws, `/agents/${a.id}/permissions?lang=${lang()}`)), [ws.id, a.id, stamp]);
+  const d = p.data;
+  if (!d) return null;
+  const mine = d.runs_as.id === a.owner.id;
+  return (
+    <section className="panel panel-pad section studio-may" aria-labelledby="studio-may">
+      <h2 className="h3" id="studio-may">{tr("What it may do now")}</h2>
+      <p className="small muted">{d.of === "active" ? tr("Of version {n}, which is switched on, and the workspace as it is at this moment.", { n: d.version })
+        : tr("Of version {n}, the newest, and the workspace as it is at this moment.", { n: d.version })}</p>
+      <dl className="studio-may-facts">
+        <div><dt>{tr("It works as")}</dt><dd><bdi>{d.runs_as.name || "—"}</bdi>{d.runs_as.role ? ` (${tr(d.runs_as.role)})` : ""}
+          {!d.runs_as.can_act && <div className="small">{tr("Its owner can no longer act in this workspace, so it does not run.")}</div>}</dd></div>
+        <div><dt>{tr("Who hears it")}</dt><dd>{recipientsWords(d.hears.recipients, mine, tr)}{": "}{listed(d.hears.channels.map((c) => channelWord(c, tr)), lang())}
+          {d.hears.read_first && <div className="small">{tr("A person reads each result before it is delivered.")}</div>}</dd></div>
+        <div><dt>{tr("Who decides what it asks")}</dt><dd>{decidesWords(d.decides, tr)}</dd></div>
+      </dl>
+      <ul className="list studio-may-abilities">
+        {d.abilities.map((x) => {
+          const why = abilityStandsWords(x.state, tr);
+          return (
+            <li key={x.id}>
+              <div className="spread"><bdi>{x.title}</bdi>
+                <span className="xs muted">{x.kind ? tr(KIND_WORDS[x.kind]) : ""}</span></div>
+              <div className="xs muted">{why ?? tr("Can be used now.")}
+                {x.needs_approval && <>{" "}{tr("Waits for a person's approval each time.")}</>}
+                {x.sends_out && <>{" "}{tr("Can send something outside the workspace.")}</>}</div>
+            </li>
+          );
+        })}
+      </ul>
+      {(d.stops.workspace || d.stops.server) && <p className="small">{d.stops.server ? tr("The operator of this server has stopped every agent.") : tr("Every agent of this workspace is stopped.")}</p>}
+    </section>
+  );
+}
+
+/** What the audit log holds of the agent, newest first, for its owner and admins. None of its words. */
+function History({ agent: a, stamp }: { agent: Agent; stamp: string }): ReactNode {
+  const { ws } = useApp();
+  const [older, setOlder] = useState<HistoryItem[]>([]);
+  const [next, setNext] = useState<number | null>(null);
+  const h = useLoad(async () => {
+    const page = await get<{ items: HistoryItem[]; next_before: number | null }>(wsPath(ws, `/agents/${a.id}/history?limit=20`));
+    setOlder([]); setNext(page.next_before);
+    return page.items;
+  }, [ws.id, a.id, stamp]);
+  async function more(): Promise<void> {
+    if (next === null) return;
+    const page = await get<{ items: HistoryItem[]; next_before: number | null }>(wsPath(ws, `/agents/${a.id}/history?limit=20&before=${next}`));
+    setOlder((o) => [...o, ...page.items]); setNext(page.next_before);
+  }
+  const items = [...(h.data || []), ...older];
+  if (!items.length) return null;
+  return (
+    <section className="panel section" aria-labelledby="studio-history">
+      <div className="panel-pad"><h2 className="h3" id="studio-history" style={{ margin: 0 }}>{tr("History")}</h2>
+        <span className="xs muted">{tr("What was done to it and by whom, as the audit log keeps it.")}</span></div>
+      <ul className="list">
+        {items.map((i, n) => (
+          <li key={n} className="spread"><span className="small">{filled(historyWords(i, tr) ?? i.action, { name: i.by?.name || "—" })}</span>
+            <span className="xs muted">{fmtDateTime(i.at)}</span></li>))}
+      </ul>
+      {next !== null && <div className="panel-pad"><button className="btn small" onClick={() => { more().catch(() => undefined); }}>{tr("Show earlier entries")}</button></div>}
     </section>
   );
 }

@@ -1,0 +1,14 @@
+{
+  "format": "ofintech-desk-agent",
+  "format_version": 1,
+  "config": {
+    "schema_version": 1,
+    "name": "Fixture agent",
+    "responsibilities": [
+      "Add up the figures given."
+    ],
+    "abilities": [
+      "Send Email"
+    ]
+  }
+}

@@ -71,10 +71,12 @@ export function ActivityPage(): ReactNode {
 
 /** One line: who did what to which agent, how it stands, and the way to it. */
 function Line({ item: i }: { item: FeedItem }): ReactNode {
-  const agent = i.agent.name || tr("an agent that was deleted");
+  const agent = i.agent?.name || tr("an agent that was deleted");
   const words = filled(feedWords(i, tr), { name: i.by || "—", agent, title: i.title || "" });
-  const href = i.agent.deleted ? null : i.kind === "approval" ? `#/agents/approvals?approval=${i.approval_id}`
-    : i.kind === "run" ? `#/agents/${i.agent.id}?run=${i.run_id}` : `#/agents/${i.agent.id}`;
+  // what was done to every agent at once leads to the page that says what the workspace decided
+  const href = i.kind === "workspace" ? "#/agents/rules" : !i.agent || i.agent.deleted ? null
+    : i.kind === "approval" ? `#/agents/approvals?approval=${i.approval_id}`
+      : i.kind === "run" ? `#/agents/${i.agent.id}?run=${i.run_id}` : `#/agents/${i.agent.id}`;
   const why = i.kind === "run" ? runReasonWords(i.reason, tr) : i.kind === "approval" && i.void ? runReasonWords(i.void, tr) : null;
   return (
     <span className="small">

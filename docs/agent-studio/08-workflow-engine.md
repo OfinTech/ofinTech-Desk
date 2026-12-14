@@ -559,6 +559,24 @@ words and stays unreachable; the runs, their conversations and the audit entries
 (`test_deleting_an_agent_keeps_its_runs`). An agent that never ran leaves nothing. A kept run is a record: it was
 read through its agent, so once the agent is gone no route serves it.
 
+## When every agent is stopped
+
+A workspace's stop and the operator's (`05-permissions-and-governance.md`, "Governance") are asked at every point
+where a run would start or go on. `Studio.run_header` refuses a run by hand, a test and a team's run
+(`409 agents_stopped`). `schedule.due` passes a time of a timetable over with the stop as its reason, and a try is
+dropped with it when its time comes. `Studio.stop_cause`, which the assistant asks before each step and each turn
+and the engine asks before each decision, answers with the stop, so a run is ended at its next step with the
+reason `workspace_stopped` or `server_stopped`. A decision on an agent's approval is refused and the run ended; an
+approval given before the stop is expired when it would be taken for execution.
+
+Making the workspace's stop ends at once what waits for a person (`schedule.halt`, which closes its approvals),
+marks a try that waits for its time as passed over, and cuts a turn of the assistant that is working. A step that
+is being carried out, such as an approved call, is not cut in half: it finishes, and the run ends before its next
+step. The operator's stop is a setting, so nobody makes it at a moment the engine sees: each time the scheduler
+comes round, `governance.held` ends what agents of any workspace still have under way.
+
+Lifting a stop changes no run. A time that was passed over during it is not made up for.
+
 ## Not yet
 
 - How an agent has done is counted when it is asked for, from the rows as they are: nothing is stored, so a period

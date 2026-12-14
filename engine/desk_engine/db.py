@@ -1122,6 +1122,23 @@ MIGRATIONS: list[str] = [
         VALUES ('delete', old.rowid, old.content_norm);
     END;
     """,
+    # 35 — Agent Studio, what a workspace decides for all of its agents (desk_engine/studio/governance.py): the stop
+    #      an admin makes and lifts, and whether a second person is needed. One row a workspace, written the first
+    #      time something is decided; no row means no stop and no second person. A version keeps who reviewed it.
+    """
+    CREATE TABLE agent_governance (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        stopped INTEGER NOT NULL DEFAULT 0,
+        stopped_by TEXT,
+        stopped_at REAL,
+        stop_note TEXT NOT NULL DEFAULT '',
+        second_person INTEGER NOT NULL DEFAULT 0,
+        updated_by TEXT,
+        updated_at REAL NOT NULL
+    );
+    ALTER TABLE agent_versions ADD COLUMN reviewed_by TEXT;
+    ALTER TABLE agent_versions ADD COLUMN reviewed_at REAL;
+    """,
 ]
 
 
