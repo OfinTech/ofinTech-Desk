@@ -15,12 +15,14 @@ refused here (401): an agent's configuration and its runs are not for a web page
 and does not call them.
 
 Everything the gateway checks for any request is checked here too: the key, the integration's status, its
-workspace and its service user, a sealed workspace (refused, `egress_blocked`), and the limit of requests a minute
-for a key (`SESSIONS_RATE_PER_MINUTE`, 60, shared with the issuing of sessions).
+workspace and its service user, a sealed workspace (refused, `egress_blocked`), and the limits of requests a
+minute: 60 from one address (`UNAUTH_RATE_PER_MINUTE`) and 60 for one key (`SESSIONS_RATE_PER_MINUTE`), each shared
+with the gateway's other routes that take them.
 
 ## What an admin decides
 
-An integration is made and changed by an admin with a fresh session (`POST` and `PATCH
+An integration names at least one allowed origin, as every integration does, although these routes do not use
+it. It is made and changed by an admin with a fresh session (`POST` and `PATCH
 /api/w/{ws}/embedded/integrations`). Two more things decide what it reaches in the Studio:
 
 - **its capabilities**: `studio_read` and `studio_test`, beside the three of the embedded agents. Neither is a way
@@ -56,7 +58,10 @@ not there (404), so the integration is told nothing of agents it was not given.
 It is the Studio's own test (`docs/agent-studio/12-user-guide.md`, "Testing an agent"), started by the service user,
 with one difference: it is on the sample company and never on a copy of the workspace's own data. Everything else
 is the same: nothing is sent, created or changed; a stop of the workspace's agents or the server's refuses it
-(`409 agents_stopped`); one test of an agent at a time, and no more on the Desk than it allows. The agent's owner and
+(`409 agents_stopped`); one test of an agent at a time, and no more on the Desk than it allows. A test asks a
+model, so it counts against the integration's limits as a run of an embedded agent does: its runs a minute
+(`429 rate_limited`) and its runs a day, of which each test from outside is one (`403 entitlement_exceeded`). The
+model's tokens of a test are counted with the workspace's usage, not in the integration's own usage. The agent's owner and
 the workspace's admins read it among the agent's tests. The integration reads its own tests and no others.
 
 ## What is written down
