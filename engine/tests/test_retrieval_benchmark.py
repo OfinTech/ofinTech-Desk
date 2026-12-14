@@ -15,10 +15,15 @@ from tests.retrieval_bench import (
 
 # Keyword-only scores measured on the invented corpus. The search is deterministic, so a drop below these
 # means a change made retrieval worse for these questions; raise the floors when a change makes it better.
+# Each floor is today's score rounded down to three decimals, so the floors sit at the current measurement.
 FLOORS = {
-    "all": {"recall@1": 0.770, "recall@5": 0.850, "recall@10": 0.850, "mrr": 0.800},
+    "all": {"recall@1": 0.841, "recall@5": 0.888, "recall@10": 0.888, "mrr": 0.865},
+    "language en": {"recall@10": 0.918, "mrr": 0.891},
+    "language es": {"recall@10": 0.666, "mrr": 0.666},
+    "language fr": {"recall@10": 0.833, "mrr": 0.833},
+    "language ar": {"recall@10": 0.928, "mrr": 0.892},
     "kind keyword": {"recall@10": 1.000},
-    "kind paraphrase": {"recall@10": 0.800},
+    "kind paraphrase": {"recall@10": 0.833},
     "kind table_row": {"recall@10": 1.000},
     "kind cross_language": {"recall@10": 0.375},
 }

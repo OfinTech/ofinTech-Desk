@@ -528,6 +528,171 @@
    },
    "answer": "14.2 million",
    "question": "ما الميزانية التي وافق عليها المجلس لعام 2027؟"
+  },
+  {
+   "id": "q49",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "45 يوماً من تاريخ استلامها",
+   "question": "بعد كم يوماً تُدفع الفاتوره من تاريخ استلامها؟"
+  },
+  {
+   "id": "q50",
+   "language": "ar",
+   "kind": "paraphrase",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "2%",
+   "question": "ما نسبة الخصم إذا سدّدنا خلال عشرة أيام؟"
+  },
+  {
+   "id": "q51",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "2%",
+   "question": "ما الخصم المسموح به عند السداد بالفاتورة خلال 10 أيام؟"
+  },
+  {
+   "id": "q52",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الإنهاء"
+   },
+   "answer": "بإشعار كتابي قبل 60 يوماً",
+   "question": "كيف يمكن انهاء العقد وما المدة المطلوبة؟"
+  },
+  {
+   "id": "q53",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "التسليم"
+   },
+   "answer": "14 يوم عمل",
+   "question": "خلال كم يوم عمل يتم التسليم بعد الطلب؟"
+  },
+  {
+   "id": "q54",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الضمان"
+   },
+   "answer": "18 شهراً",
+   "question": "ما مده الضمان على العيوب الصناعية؟"
+  },
+  {
+   "id": "q55",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الضمان"
+   },
+   "answer": "18 شهراً",
+   "question": "كم شهراً يغطي ضمان العيوب الصناعية؟"
+  },
+  {
+   "id": "q56",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "السفر"
+   },
+   "answer": "180 في الليلة",
+   "question": "ما الحد الاقصى للفندق في الليله؟"
+  },
+  {
+   "id": "q57",
+   "language": "ar",
+   "kind": "paraphrase",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "الموافقات"
+   },
+   "answer": "موافقة مدير المالية",
+   "question": "ممن تحتاج المصروفات فوق ألف إلى اعتماد قبل الدفع؟"
+  },
+  {
+   "id": "q58",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0047"
+   },
+   "answer": "1703.19",
+   "question": "What is the net book value of asset AST-0047?"
+  },
+  {
+   "id": "q59",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0118"
+   },
+   "answer": "935.42",
+   "question": "What is the net book value of asset AST-0118?"
+  },
+  {
+   "id": "q60",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0152"
+   },
+   "answer": "1635.20",
+   "question": "What is the net book value of asset AST-0152?"
+  },
+  {
+   "id": "q61",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0201"
+   },
+   "answer": "1031.00",
+   "question": "What is the net book value of asset AST-0201?"
+  },
+  {
+   "id": "q62",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0236"
+   },
+   "answer": "853.15",
+   "question": "What is the net book value of asset AST-0236?"
+  },
+  {
+   "id": "q63",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0289"
+   },
+   "answer": "1410.07",
+   "question": "What is the net book value of asset AST-0289?"
   }
  ]
 }

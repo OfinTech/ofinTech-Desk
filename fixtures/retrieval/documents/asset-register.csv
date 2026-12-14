@@ -1,0 +1,301 @@
+Asset ID,Description,Location,Cost,Net book value
+AST-0001,Laptop,Site B,1037.71,383.72
+AST-0002,Server rack,Warehouse 2,1717.83,1344.47
+AST-0003,Shelving unit,Site A,7786.81,1281.27
+AST-0004,Handheld scanner,Site A,8734.95,1775.36
+AST-0005,Server rack,Site B,5003.81,1273.42
+AST-0006,Shelving unit,Site A,1165.15,165.83
+AST-0007,Standing desk,Site B,7238.92,5876.10
+AST-0008,Espresso machine,Site B,5474.47,1097.94
+AST-0009,Label printer,Site A,8249.02,6042.79
+AST-0010,Kiln,Site B,8687.67,7119.59
+AST-0011,Handheld scanner,Site B,6470.43,3655.12
+AST-0012,Shelving unit,Head office,1795.20,1167.56
+AST-0013,Shelving unit,Warehouse 2,6820.89,4757.70
+AST-0014,Delivery van,Site A,7029.40,5690.90
+AST-0015,Shelving unit,Warehouse 2,6117.81,3954.53
+AST-0016,Forklift,Site A,1804.31,1074.77
+AST-0017,Label printer,Warehouse 2,4931.31,1903.48
+AST-0018,Dehumidifier,Site B,3903.45,1328.45
+AST-0019,Standing desk,Warehouse 2,7537.30,1403.06
+AST-0020,Kiln,Head office,2549.35,1864.39
+AST-0021,Espresso machine,Head office,6781.50,3161.44
+AST-0022,Label printer,Head office,2421.01,810.93
+AST-0023,Espresso machine,Head office,1645.61,391.87
+AST-0024,Label printer,Warehouse 2,4301.58,2322.35
+AST-0025,Kiln,Head office,8964.69,3465.55
+AST-0026,Delivery van,Warehouse 2,8736.43,1830.28
+AST-0027,Office chair,Site B,4157.60,2146.01
+AST-0028,Forklift,Site B,6698.52,918.59
+AST-0029,Office chair,Head office,2501.35,1319.27
+AST-0030,Office chair,Site B,2325.37,600.30
+AST-0031,Shelving unit,Warehouse 2,4114.50,1488.91
+AST-0032,Standing desk,Head office,1931.39,986.67
+AST-0033,Kiln,Site A,6362.67,3770.48
+AST-0034,Laptop,Head office,9365.20,6252.33
+AST-0035,Server rack,Site B,5355.98,3367.32
+AST-0036,Standing desk,Warehouse 2,3392.28,2798.02
+AST-0037,Server rack,Head office,5113.04,3746.78
+AST-0038,Espresso machine,Head office,3096.57,2603.60
+AST-0039,Kiln,Head office,628.45,160.99
+AST-0040,Shelving unit,Site A,1709.33,885.47
+AST-0041,Kiln,Site A,2409.59,937.71
+AST-0042,Delivery van,Site A,7232.85,4089.93
+AST-0043,Server rack,Site B,1011.52,226.49
+AST-0044,Dehumidifier,Head office,8380.69,2065.86
+AST-0045,Espresso machine,Warehouse 2,3414.17,842.58
+AST-0046,Dehumidifier,Head office,777.18,146.58
+AST-0047,Delivery van,Head office,3597.20,1703.19
+AST-0048,Server rack,Warehouse 2,6201.42,783.09
+AST-0049,Handheld scanner,Warehouse 2,2084.62,1687.57
+AST-0050,Kiln,Head office,6123.48,4488.78
+AST-0051,Label printer,Site A,7747.26,6315.20
+AST-0052,Handheld scanner,Site B,2734.70,1443.71
+AST-0053,Server rack,Warehouse 2,3599.39,1013.41
+AST-0054,Office chair,Head office,6781.81,1125.35
+AST-0055,Server rack,Warehouse 2,1341.19,1062.92
+AST-0056,Server rack,Head office,7085.39,3977.83
+AST-0057,Delivery van,Warehouse 2,7062.78,2196.82
+AST-0058,Dehumidifier,Site A,2938.49,811.54
+AST-0059,Delivery van,Site A,7171.65,2543.57
+AST-0060,Dehumidifier,Head office,8257.81,1050.24
+AST-0061,Label printer,Site B,6107.47,3286.50
+AST-0062,Delivery van,Site A,6195.93,2833.20
+AST-0063,Laptop,Site A,6349.62,3609.90
+AST-0064,Laptop,Warehouse 2,7893.05,1023.91
+AST-0065,Label printer,Site A,8224.43,2166.25
+AST-0066,Office chair,Warehouse 2,7922.82,2606.85
+AST-0067,Dehumidifier,Site A,4475.80,1495.86
+AST-0068,Delivery van,Head office,9231.93,6551.58
+AST-0069,Espresso machine,Head office,1051.13,180.76
+AST-0070,Espresso machine,Site A,1502.27,998.87
+AST-0071,Office chair,Warehouse 2,3695.02,932.89
+AST-0072,Kiln,Site B,1680.83,801.87
+AST-0073,Delivery van,Head office,4316.60,1760.67
+AST-0074,Espresso machine,Site A,2634.36,2136.88
+AST-0075,Laptop,Site A,8427.67,6470.69
+AST-0076,Office chair,Site A,686.83,582.30
+AST-0077,Standing desk,Head office,1826.63,1026.96
+AST-0078,Dehumidifier,Head office,3912.41,558.53
+AST-0079,Dehumidifier,Warehouse 2,6670.36,1773.44
+AST-0080,Label printer,Warehouse 2,2803.46,584.53
+AST-0081,Label printer,Warehouse 2,8981.61,5243.14
+AST-0082,Dehumidifier,Site B,4782.74,599.14
+AST-0083,Server rack,Site A,9122.91,2682.09
+AST-0084,Espresso machine,Site A,6378.32,4939.36
+AST-0085,Dehumidifier,Head office,9240.22,6344.88
+AST-0086,Forklift,Warehouse 2,6906.69,3698.73
+AST-0087,Server rack,Warehouse 2,6898.69,3401.39
+AST-0088,Delivery van,Warehouse 2,2852.49,947.30
+AST-0089,Delivery van,Site B,1640.14,203.49
+AST-0090,Laptop,Warehouse 2,1909.27,1515.79
+AST-0091,Handheld scanner,Site A,1179.72,445.07
+AST-0092,Server rack,Head office,1387.89,248.14
+AST-0093,Handheld scanner,Warehouse 2,7418.54,1552.54
+AST-0094,Shelving unit,Site B,3331.10,2163.23
+AST-0095,Dehumidifier,Head office,1223.60,657.04
+AST-0096,Kiln,Warehouse 2,6044.93,3965.27
+AST-0097,Handheld scanner,Site B,3981.82,3347.17
+AST-0098,Dehumidifier,Site A,4948.14,1074.34
+AST-0099,Handheld scanner,Warehouse 2,763.43,322.86
+AST-0100,Espresso machine,Head office,1325.11,1063.59
+AST-0101,Handheld scanner,Site B,7003.34,1118.76
+AST-0102,Kiln,Site A,2906.15,2181.27
+AST-0103,Shelving unit,Site B,3343.30,1949.71
+AST-0104,Forklift,Site A,6847.27,2168.19
+AST-0105,Delivery van,Site A,8053.49,2670.87
+AST-0106,Office chair,Warehouse 2,7513.82,6243.83
+AST-0107,Delivery van,Site B,8089.47,6718.34
+AST-0108,Forklift,Warehouse 2,449.19,67.22
+AST-0109,Delivery van,Warehouse 2,4422.85,1325.38
+AST-0110,Office chair,Site A,5447.26,1537.20
+AST-0111,Standing desk,Warehouse 2,4138.19,2023.32
+AST-0112,Forklift,Warehouse 2,260.42,161.53
+AST-0113,Standing desk,Warehouse 2,9355.78,4981.82
+AST-0114,Server rack,Site A,6149.38,4437.51
+AST-0115,Espresso machine,Head office,6513.50,5482.38
+AST-0116,Handheld scanner,Warehouse 2,990.69,247.26
+AST-0117,Office chair,Warehouse 2,6052.52,5090.79
+AST-0118,Label printer,Warehouse 2,1575.65,935.42
+AST-0119,Standing desk,Warehouse 2,392.91,231.29
+AST-0120,Handheld scanner,Head office,8018.88,1392.10
+AST-0121,Handheld scanner,Site B,1850.08,818.89
+AST-0122,Forklift,Head office,1171.46,488.37
+AST-0123,Label printer,Site B,2724.57,1963.88
+AST-0124,Handheld scanner,Head office,5076.48,2680.90
+AST-0125,Dehumidifier,Site B,7978.84,6609.31
+AST-0126,Kiln,Site A,1760.78,497.15
+AST-0127,Dehumidifier,Site A,4061.89,1319.82
+AST-0128,Espresso machine,Warehouse 2,2359.96,1642.19
+AST-0129,Delivery van,Site A,4065.18,1501.50
+AST-0130,Label printer,Head office,7175.89,1583.39
+AST-0131,Office chair,Head office,7527.29,3635.25
+AST-0132,Office chair,Head office,1513.83,732.56
+AST-0133,Handheld scanner,Site A,5932.90,4109.38
+AST-0134,Server rack,Warehouse 2,7090.48,5863.30
+AST-0135,Laptop,Head office,4516.32,1333.68
+AST-0136,Shelving unit,Site B,3363.84,1293.13
+AST-0137,Standing desk,Warehouse 2,7805.50,2788.16
+AST-0138,Shelving unit,Site A,5976.68,1211.36
+AST-0139,Kiln,Site A,5923.57,2406.99
+AST-0140,Espresso machine,Site A,800.94,210.13
+AST-0141,Kiln,Site A,8376.61,6489.62
+AST-0142,Shelving unit,Head office,3781.31,1290.02
+AST-0143,Server rack,Site B,1716.85,601.10
+AST-0144,Shelving unit,Head office,2023.67,1315.14
+AST-0145,Delivery van,Head office,8017.83,3059.09
+AST-0146,Forklift,Site B,5436.97,3358.89
+AST-0147,Kiln,Head office,3031.30,978.47
+AST-0148,Espresso machine,Warehouse 2,7069.71,1568.68
+AST-0149,Kiln,Warehouse 2,6574.83,3214.55
+AST-0150,Shelving unit,Site A,7047.37,4380.52
+AST-0151,Handheld scanner,Site A,1825.17,1472.17
+AST-0152,Label printer,Site A,2458.81,1635.20
+AST-0153,Kiln,Warehouse 2,2614.12,1466.78
+AST-0154,Server rack,Warehouse 2,7727.22,3636.69
+AST-0155,Label printer,Site A,2484.35,891.60
+AST-0156,Standing desk,Site A,6155.87,3695.14
+AST-0157,Kiln,Site A,7172.16,2034.60
+AST-0158,Delivery van,Site A,5334.32,2477.99
+AST-0159,Office chair,Warehouse 2,9317.74,5391.22
+AST-0160,Kiln,Site B,8629.07,6238.59
+AST-0161,Dehumidifier,Site A,4328.13,2467.14
+AST-0162,Server rack,Site A,5862.16,3555.79
+AST-0163,Office chair,Site A,6041.36,3959.48
+AST-0164,Office chair,Head office,5025.07,1069.20
+AST-0165,Handheld scanner,Warehouse 2,5130.44,4142.52
+AST-0166,Kiln,Head office,450.70,172.64
+AST-0167,Shelving unit,Warehouse 2,3812.55,898.97
+AST-0168,Office chair,Warehouse 2,1566.23,1041.34
+AST-0169,Delivery van,Head office,8029.14,5016.10
+AST-0170,Label printer,Warehouse 2,7209.15,5126.53
+AST-0171,Dehumidifier,Site B,2979.12,2431.40
+AST-0172,Standing desk,Warehouse 2,8903.51,4446.16
+AST-0173,Dehumidifier,Head office,8662.09,7194.63
+AST-0174,Standing desk,Warehouse 2,8851.21,6181.32
+AST-0175,Office chair,Warehouse 2,5327.69,2514.05
+AST-0176,Dehumidifier,Site A,4603.72,1464.63
+AST-0177,Delivery van,Site A,1264.96,741.37
+AST-0178,Forklift,Site B,3727.56,1344.48
+AST-0179,Handheld scanner,Warehouse 2,7925.86,4005.00
+AST-0180,Kiln,Head office,7028.92,5263.99
+AST-0181,Server rack,Site A,4141.25,2321.08
+AST-0182,Standing desk,Warehouse 2,2157.80,1598.44
+AST-0183,Standing desk,Warehouse 2,5650.86,4251.21
+AST-0184,Delivery van,Head office,1665.24,1330.29
+AST-0185,Espresso machine,Site A,6679.47,2865.83
+AST-0186,Handheld scanner,Site B,1710.77,577.88
+AST-0187,Kiln,Site B,829.79,232.87
+AST-0188,Espresso machine,Head office,3701.27,1850.42
+AST-0189,Laptop,Site B,7903.44,1296.20
+AST-0190,Delivery van,Site A,708.41,342.00
+AST-0191,Espresso machine,Site B,5365.54,3525.79
+AST-0192,Label printer,Head office,1121.22,346.20
+AST-0193,Delivery van,Site A,2441.18,1428.92
+AST-0194,Espresso machine,Site B,6569.69,3024.17
+AST-0195,Standing desk,Head office,7202.00,5718.58
+AST-0196,Handheld scanner,Head office,7342.96,4598.92
+AST-0197,Label printer,Site A,8287.51,2072.35
+AST-0198,Shelving unit,Head office,512.25,432.12
+AST-0199,Forklift,Head office,2538.96,983.54
+AST-0200,Dehumidifier,Site B,6883.34,1773.69
+AST-0201,Kiln,Site A,2306.42,1031.00
+AST-0202,Dehumidifier,Head office,3007.75,1278.96
+AST-0203,Forklift,Warehouse 2,8851.96,6681.07
+AST-0204,Standing desk,Warehouse 2,7494.87,2728.86
+AST-0205,Handheld scanner,Site B,4029.76,2894.02
+AST-0206,Delivery van,Warehouse 2,4467.50,1210.37
+AST-0207,Handheld scanner,Head office,9297.26,1145.32
+AST-0208,Standing desk,Site B,7800.02,5867.07
+AST-0209,Espresso machine,Site A,981.79,399.73
+AST-0210,Standing desk,Site B,8178.01,2022.33
+AST-0211,Label printer,Head office,3764.73,506.38
+AST-0212,Label printer,Head office,2884.33,1180.63
+AST-0213,Handheld scanner,Site A,8721.64,4239.88
+AST-0214,Label printer,Site B,4684.56,1902.79
+AST-0215,Dehumidifier,Site B,1619.65,632.94
+AST-0216,Dehumidifier,Site A,1858.17,778.09
+AST-0217,Espresso machine,Head office,2315.85,1023.00
+AST-0218,Espresso machine,Site A,5071.96,2864.11
+AST-0219,Standing desk,Warehouse 2,4133.17,854.19
+AST-0220,Espresso machine,Warehouse 2,604.92,284.73
+AST-0221,Shelving unit,Warehouse 2,4598.33,3532.28
+AST-0222,Label printer,Warehouse 2,4304.61,1484.98
+AST-0223,Delivery van,Head office,5444.51,2116.11
+AST-0224,Server rack,Warehouse 2,3108.65,710.57
+AST-0225,Delivery van,Site A,5167.90,1137.84
+AST-0226,Handheld scanner,Site A,6995.76,5191.01
+AST-0227,Dehumidifier,Head office,293.63,195.82
+AST-0228,Espresso machine,Head office,5346.28,3229.09
+AST-0229,Kiln,Site B,1047.63,184.79
+AST-0230,Server rack,Head office,5258.34,3518.14
+AST-0231,Forklift,Warehouse 2,8245.91,6957.21
+AST-0232,Forklift,Warehouse 2,8781.66,5768.47
+AST-0233,Label printer,Head office,3464.34,1300.79
+AST-0234,Laptop,Head office,3205.86,798.67
+AST-0235,Server rack,Site A,6321.65,5320.60
+AST-0236,Dehumidifier,Warehouse 2,6245.26,853.15
+AST-0237,Office chair,Head office,3710.58,1158.21
+AST-0238,Office chair,Head office,960.69,488.35
+AST-0239,Kiln,Site A,4545.05,1506.61
+AST-0240,Label printer,Head office,2401.05,759.12
+AST-0241,Office chair,Warehouse 2,3190.66,2360.70
+AST-0242,Delivery van,Site B,5329.24,966.15
+AST-0243,Handheld scanner,Site A,1915.28,1606.90
+AST-0244,Handheld scanner,Site B,9406.55,3619.37
+AST-0245,Kiln,Site A,6833.04,3900.87
+AST-0246,Delivery van,Warehouse 2,1754.83,272.53
+AST-0247,Delivery van,Head office,9471.21,7678.34
+AST-0248,Server rack,Site A,6291.34,1072.67
+AST-0249,Handheld scanner,Warehouse 2,1153.40,819.18
+AST-0250,Office chair,Warehouse 2,4521.94,657.09
+AST-0251,Forklift,Head office,5963.17,1601.40
+AST-0252,Laptop,Head office,5622.40,1464.81
+AST-0253,Espresso machine,Warehouse 2,7551.35,1786.90
+AST-0254,Label printer,Warehouse 2,1657.20,783.95
+AST-0255,Espresso machine,Site A,5678.96,1849.51
+AST-0256,Dehumidifier,Warehouse 2,4707.90,680.94
+AST-0257,Office chair,Warehouse 2,8527.63,5631.48
+AST-0258,Forklift,Site B,6894.15,4515.68
+AST-0259,Espresso machine,Site A,9226.44,6193.48
+AST-0260,Dehumidifier,Site A,7341.24,937.43
+AST-0261,Shelving unit,Site A,1058.69,488.97
+AST-0262,Delivery van,Site A,8290.04,6430.56
+AST-0263,Dehumidifier,Site A,5920.92,1661.02
+AST-0264,Office chair,Head office,911.85,282.41
+AST-0265,Delivery van,Warehouse 2,8581.14,5358.39
+AST-0266,Forklift,Head office,4556.65,3756.53
+AST-0267,Shelving unit,Warehouse 2,682.56,554.28
+AST-0268,Office chair,Head office,460.42,163.20
+AST-0269,Server rack,Site A,6790.62,3355.31
+AST-0270,Espresso machine,Warehouse 2,8188.77,5218.44
+AST-0271,Label printer,Head office,3182.68,2185.96
+AST-0272,Delivery van,Site B,4356.51,807.50
+AST-0273,Server rack,Site B,8036.42,5742.32
+AST-0274,Shelving unit,Head office,4990.66,1937.31
+AST-0275,Laptop,Site A,8199.59,1340.65
+AST-0276,Shelving unit,Warehouse 2,2738.77,1628.39
+AST-0277,Laptop,Warehouse 2,8377.34,7114.67
+AST-0278,Dehumidifier,Head office,8458.02,1654.44
+AST-0279,Delivery van,Site B,5139.67,725.80
+AST-0280,Standing desk,Site B,7677.53,3313.38
+AST-0281,Server rack,Head office,4795.82,3935.58
+AST-0282,Delivery van,Site B,4928.05,3167.85
+AST-0283,Kiln,Head office,5035.01,4052.81
+AST-0284,Dehumidifier,Head office,7304.81,2431.41
+AST-0285,Forklift,Warehouse 2,4346.61,2091.29
+AST-0286,Shelving unit,Site A,9396.93,2073.62
+AST-0287,Standing desk,Site B,5125.09,2841.59
+AST-0288,Handheld scanner,Warehouse 2,9040.20,2018.26
+AST-0289,Delivery van,Head office,6123.20,1410.07
+AST-0290,Shelving unit,Warehouse 2,3977.72,2115.42
+AST-0291,Standing desk,Site A,5528.93,1963.65
+AST-0292,Handheld scanner,Site A,5616.73,733.00
+AST-0293,Standing desk,Head office,516.07,323.09
+AST-0294,Dehumidifier,Site A,9134.77,5225.66
+AST-0295,Forklift,Site A,1723.18,785.50
+AST-0296,Espresso machine,Site A,7108.62,3046.45
+AST-0297,Delivery van,Site B,7926.08,4419.60
+AST-0298,Laptop,Site B,6891.80,5022.39
+AST-0299,Dehumidifier,Site A,7903.10,6702.24
+AST-0300,Handheld scanner,Site A,8109.57,4591.64

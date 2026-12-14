@@ -105,23 +105,23 @@ Attach files with the paperclip in the chat box, by dragging them onto it, or by
 
 ## Measured retrieval quality
 
-`engine/tests/test_retrieval_benchmark.py` searches an invented corpus in `fixtures/retrieval/` (8 documents in
-English, Spanish, French and Arabic, 48 questions) and scores where the answer lands.
+`engine/tests/test_retrieval_benchmark.py` searches an invented corpus in `fixtures/retrieval/` (10 documents in
+English, Spanish, French and Arabic, 63 questions) and scores where the answer lands.
 
-Keyword search, measured 2026-12-13 with `cd engine && python -m unittest tests.test_retrieval_benchmark`. No
+Keyword search, measured 2026-12-14 with `cd engine && python -m unittest tests.test_retrieval_benchmark`. No
 network and no embedding model, so the figures are the same on every run:
 
 | Group | n | recall@1 | recall@3 | recall@5 | recall@10 | MRR |
 |---|---:|---:|---:|---:|---:|---:|
-| all | 48 | 0.771 | 0.812 | 0.854 | 0.854 | 0.802 |
-| language en | 31 | 0.806 | 0.871 | 0.903 | 0.903 | 0.847 |
+| all | 63 | 0.841 | 0.889 | 0.889 | 0.889 | 0.865 |
+| language en | 37 | 0.865 | 0.919 | 0.919 | 0.919 | 0.892 |
 | language es | 6 | 0.667 | 0.667 | 0.667 | 0.667 | 0.667 |
 | language fr | 6 | 0.833 | 0.833 | 0.833 | 0.833 | 0.833 |
-| language ar | 5 | 0.600 | 0.600 | 0.800 | 0.800 | 0.650 |
-| kind keyword | 21 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| kind paraphrase | 10 | 0.600 | 0.700 | 0.800 | 0.800 | 0.675 |
-| kind table_row | 9 | 0.889 | 1.000 | 1.000 | 1.000 | 0.944 |
-| kind cross_language | 8 | 0.250 | 0.250 | 0.375 | 0.375 | 0.281 |
+| language ar | 14 | 0.857 | 0.929 | 0.929 | 0.929 | 0.893 |
+| kind keyword | 28 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| kind paraphrase | 12 | 0.667 | 0.833 | 0.833 | 0.833 | 0.750 |
+| kind table_row | 15 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| kind cross_language | 8 | 0.250 | 0.375 | 0.375 | 0.375 | 0.312 |
 
 The keyword numbers are what the build enforces. Keyword search does not read meaning, so paraphrases and questions
 asked in another language are where it falls short; those are the rows that hybrid search with an embedding model
