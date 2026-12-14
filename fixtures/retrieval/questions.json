@@ -1,0 +1,698 @@
+{
+ "about": "Invented questions over the invented documents in this folder. Each names the document and the heading or table row that holds the answer, and the answer is a phrase copied from that passage.",
+ "questions": [
+  {
+   "id": "q01",
+   "language": "en",
+   "kind": "keyword",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Travel"
+   },
+   "answer": "180 per night",
+   "question": "What is the most a hotel may cost per night?"
+  },
+  {
+   "id": "q02",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Travel"
+   },
+   "answer": "Economy class is required",
+   "question": "Which cabin class must employees book on journeys under six hours?"
+  },
+  {
+   "id": "q03",
+   "language": "en",
+   "kind": "keyword",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Approvals"
+   },
+   "answer": "need approval from the finance manager",
+   "question": "Who has to approve expenses above 1,000?"
+  },
+  {
+   "id": "q04",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Approvals"
+   },
+   "answer": "within 30 days of the purchase date",
+   "question": "How long after buying something can I file a reimbursement request?"
+  },
+  {
+   "id": "q05",
+   "language": "en",
+   "kind": "keyword",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Meals"
+   },
+   "answer": "limited to 60 per day",
+   "question": "What is the daily limit for meals while travelling?"
+  },
+  {
+   "id": "q06",
+   "language": "en",
+   "kind": "keyword",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Meals"
+   },
+   "answer": "Alcohol is not reimbursed",
+   "question": "Is alcohol reimbursed?"
+  },
+  {
+   "id": "q07",
+   "language": "en",
+   "kind": "keyword",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Mileage"
+   },
+   "answer": "reimbursed at 0.35 per mile",
+   "question": "What is the reimbursement rate per mile for personal car use?"
+  },
+  {
+   "id": "q08",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "expenses-policy.md",
+   "locator": {
+    "heading": "Mileage"
+   },
+   "answer": "must show the date, the route",
+   "question": "What details does a mileage record have to include?"
+  },
+  {
+   "id": "q09",
+   "language": "en",
+   "kind": "keyword",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Term"
+   },
+   "answer": "runs for five years",
+   "question": "How long does the lease run?"
+  },
+  {
+   "id": "q10",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Term"
+   },
+   "answer": "After the third year either party may end it",
+   "question": "Can the agreement be terminated early, and from when?"
+  },
+  {
+   "id": "q11",
+   "language": "en",
+   "kind": "keyword",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Rent"
+   },
+   "answer": "4,800 per month",
+   "question": "What is the monthly rent?"
+  },
+  {
+   "id": "q12",
+   "language": "en",
+   "kind": "keyword",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Rent"
+   },
+   "answer": "rises by 3 percent",
+   "question": "By how much does rent go up each lease year?"
+  },
+  {
+   "id": "q13",
+   "language": "en",
+   "kind": "keyword",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Deposit"
+   },
+   "answer": "returned within 30 days after move-out",
+   "question": "When is the deposit returned to the tenant?"
+  },
+  {
+   "id": "q14",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Repairs"
+   },
+   "answer": "keeps the roof and the structure in good order",
+   "question": "Who is responsible for fixing the roof?"
+  },
+  {
+   "id": "q15",
+   "language": "en",
+   "kind": "keyword",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Interest"
+   },
+   "answer": "fixed 6.25 percent a year",
+   "question": "What interest rate applies to the facility?"
+  },
+  {
+   "id": "q16",
+   "language": "en",
+   "kind": "keyword",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Repayment"
+   },
+   "answer": "quarterly over seven years",
+   "question": "How often and over what period are repayments made?"
+  },
+  {
+   "id": "q17",
+   "language": "en",
+   "kind": "keyword",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Covenants"
+   },
+   "answer": "at least 2.5 times",
+   "question": "What is the minimum interest cover the borrower must keep?"
+  },
+  {
+   "id": "q18",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Covenants"
+   },
+   "answer": "tested every half year",
+   "question": "How frequently is the interest cover checked?"
+  },
+  {
+   "id": "q19",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Covenants"
+   },
+   "answer": "need the lender's consent",
+   "question": "Can the company pay out dividends during a breach?"
+  },
+  {
+   "id": "q20",
+   "language": "en",
+   "kind": "keyword",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Decisions"
+   },
+   "answer": "approved the budget for 2027 at 14.2 million",
+   "question": "What budget did the board approve for 2027?"
+  },
+  {
+   "id": "q21",
+   "language": "en",
+   "kind": "keyword",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Decisions"
+   },
+   "answer": "close the Harbourside warehouse by June",
+   "question": "Which warehouse is being closed?"
+  },
+  {
+   "id": "q22",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Decisions"
+   },
+   "answer": "pending due diligence",
+   "question": "Why did the board turn down the Delmar purchase?"
+  },
+  {
+   "id": "q23",
+   "language": "en",
+   "kind": "keyword",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Actions"
+   },
+   "answer": "by 5 December",
+   "question": "When is the cash forecast due?"
+  },
+  {
+   "id": "q24",
+   "language": "en",
+   "kind": "table_row",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Eastgate Dental"
+   },
+   "answer": "1290.00",
+   "question": "How much does Eastgate Dental owe over 90 days?"
+  },
+  {
+   "id": "q25",
+   "language": "en",
+   "kind": "table_row",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Glenrock Electrical"
+   },
+   "answer": "455.25",
+   "question": "What is Glenrock Electrical's 61-90 day balance?"
+  },
+  {
+   "id": "q26",
+   "language": "en",
+   "kind": "table_row",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Ironbridge Motors"
+   },
+   "answer": "8405.10",
+   "question": "What is Ironbridge Motors' current balance?"
+  },
+  {
+   "id": "q27",
+   "language": "en",
+   "kind": "table_row",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Kingsmere Hotel"
+   },
+   "answer": "2215.35",
+   "question": "How much does Kingsmere Hotel owe in the 31-60 day bucket?"
+  },
+  {
+   "id": "q28",
+   "language": "en",
+   "kind": "table_row",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Maple Court Clinic"
+   },
+   "answer": "1422.00",
+   "question": "What is the total owed by Maple Court Clinic?"
+  },
+  {
+   "id": "q29",
+   "language": "en",
+   "kind": "paraphrase",
+   "document": "aged-receivables.csv",
+   "locator": {
+    "row": "Tallow Creek Farm"
+   },
+   "answer": "1870.45",
+   "question": "How much has Tallow Creek Farm left unpaid for more than three months?"
+  },
+  {
+   "id": "q30",
+   "language": "es",
+   "kind": "keyword",
+   "document": "supplier-contract.es.md",
+   "locator": {
+    "heading": "Condiciones de pago"
+   },
+   "answer": "a 45 días desde la recepción",
+   "question": "¿En cuántos días se pagan las facturas?"
+  },
+  {
+   "id": "q31",
+   "language": "es",
+   "kind": "keyword",
+   "document": "supplier-contract.es.md",
+   "locator": {
+    "heading": "Condiciones de pago"
+   },
+   "answer": "1,2 % mensual",
+   "question": "¿Cuál es el interés por pagos tardíos?"
+  },
+  {
+   "id": "q32",
+   "language": "es",
+   "kind": "paraphrase",
+   "document": "supplier-contract.es.md",
+   "locator": {
+    "heading": "Entregas"
+   },
+   "answer": "retraso superior a cinco días",
+   "question": "¿Cuándo puede el comprador cancelar un pedido?"
+  },
+  {
+   "id": "q33",
+   "language": "es",
+   "kind": "keyword",
+   "document": "supplier-contract.es.md",
+   "locator": {
+    "heading": "Entregas"
+   },
+   "answer": "10 días hábiles",
+   "question": "¿En cuánto tiempo se entregan los pedidos?"
+  },
+  {
+   "id": "q34",
+   "language": "es",
+   "kind": "cross_language",
+   "document": "loan-agreement.md",
+   "locator": {
+    "heading": "Covenants"
+   },
+   "answer": "must not exceed 3.0 times",
+   "question": "¿Cuál es el apalancamiento neto máximo permitido?"
+  },
+  {
+   "id": "q35",
+   "language": "es",
+   "kind": "cross_language",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Rent"
+   },
+   "answer": "4,800 per month",
+   "question": "¿Cuál es el alquiler mensual del local?"
+  },
+  {
+   "id": "q36",
+   "language": "fr",
+   "kind": "table_row",
+   "document": "invoices-fr.csv",
+   "locator": {
+    "row": "FA-2026-0407"
+   },
+   "answer": "4875.60",
+   "question": "Quel est le montant de la facture FA-2026-0407 ?"
+  },
+  {
+   "id": "q37",
+   "language": "fr",
+   "kind": "table_row",
+   "document": "invoices-fr.csv",
+   "locator": {
+    "row": "FA-2026-0410"
+   },
+   "answer": "3408.85",
+   "question": "Quel est le montant de la facture FA-2026-0410 ?"
+  },
+  {
+   "id": "q38",
+   "language": "fr",
+   "kind": "table_row",
+   "document": "invoices-fr.csv",
+   "locator": {
+    "row": "FA-2026-0403"
+   },
+   "answer": "FA-2026-0403",
+   "question": "Quel est le numéro de facture du client Basilic Traiteur ?"
+  },
+  {
+   "id": "q39",
+   "language": "fr",
+   "kind": "table_row",
+   "document": "invoices-fr.csv",
+   "locator": {
+    "row": "FA-2026-0412"
+   },
+   "answer": "8245.00",
+   "question": "Quelle somme le client Moulin Verrerie doit-il payer ?"
+  },
+  {
+   "id": "q40",
+   "language": "fr",
+   "kind": "cross_language",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Deposit"
+   },
+   "answer": "9,600",
+   "question": "Quel est le dépôt de garantie du locataire ?"
+  },
+  {
+   "id": "q41",
+   "language": "fr",
+   "kind": "cross_language",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Decisions"
+   },
+   "answer": "14.2 million",
+   "question": "Quel budget le conseil a-t-il approuvé pour 2027 ?"
+  },
+  {
+   "id": "q42",
+   "language": "en",
+   "kind": "cross_language",
+   "document": "invoices-fr.csv",
+   "locator": {
+    "row": "FA-2026-0412"
+   },
+   "answer": "8245.00",
+   "question": "What is the amount of invoice FA-2026-0412?"
+  },
+  {
+   "id": "q43",
+   "language": "en",
+   "kind": "cross_language",
+   "document": "supplier-contract.es.md",
+   "locator": {
+    "heading": "Condiciones de pago"
+   },
+   "answer": "a 45 días desde la recepción",
+   "question": "How many days does the buyer have to pay supplier invoices?"
+  },
+  {
+   "id": "q44",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "السفر"
+   },
+   "answer": "180 في الليلة",
+   "question": "ما الحد الأقصى للفندق في الليلة؟"
+  },
+  {
+   "id": "q45",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "الموافقات"
+   },
+   "answer": "موافقة مدير المالية",
+   "question": "من يوافق على المصروفات التي تتجاوز 1000؟"
+  },
+  {
+   "id": "q46",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "الموافقات"
+   },
+   "answer": "30 يوماً من تاريخ الشراء",
+   "question": "خلال كم يوماً يجب تقديم المطالبة؟"
+  },
+  {
+   "id": "q47",
+   "language": "ar",
+   "kind": "cross_language",
+   "document": "lease-agreement.md",
+   "locator": {
+    "heading": "Rent"
+   },
+   "answer": "4,800 per month",
+   "question": "ما قيمة الإيجار الشهري؟"
+  },
+  {
+   "id": "q48",
+   "language": "ar",
+   "kind": "cross_language",
+   "document": "board-minutes.md",
+   "locator": {
+    "heading": "Decisions"
+   },
+   "answer": "14.2 million",
+   "question": "ما الميزانية التي وافق عليها المجلس لعام 2027؟"
+  },
+  {
+   "id": "q49",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "45 يوماً من تاريخ استلامها",
+   "question": "بعد كم يوماً تُدفع الفاتوره من تاريخ استلامها؟"
+  },
+  {
+   "id": "q50",
+   "language": "ar",
+   "kind": "paraphrase",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "2%",
+   "question": "ما نسبة الخصم إذا سدّدنا خلال عشرة أيام؟"
+  },
+  {
+   "id": "q51",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الدفع"
+   },
+   "answer": "2%",
+   "question": "ما الخصم المسموح به عند السداد بالفاتورة خلال 10 أيام؟"
+  },
+  {
+   "id": "q52",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الإنهاء"
+   },
+   "answer": "بإشعار كتابي قبل 60 يوماً",
+   "question": "كيف يمكن انهاء العقد وما المدة المطلوبة؟"
+  },
+  {
+   "id": "q53",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "التسليم"
+   },
+   "answer": "14 يوم عمل",
+   "question": "خلال كم يوم عمل يتم التسليم بعد الطلب؟"
+  },
+  {
+   "id": "q54",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الضمان"
+   },
+   "answer": "18 شهراً",
+   "question": "ما مده الضمان على العيوب الصناعية؟"
+  },
+  {
+   "id": "q55",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "vendor-terms-ar.md",
+   "locator": {
+    "heading": "الضمان"
+   },
+   "answer": "18 شهراً",
+   "question": "كم شهراً يغطي ضمان العيوب الصناعية؟"
+  },
+  {
+   "id": "q56",
+   "language": "ar",
+   "kind": "keyword",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "السفر"
+   },
+   "answer": "180 في الليلة",
+   "question": "ما الحد الاقصى للفندق في الليله؟"
+  },
+  {
+   "id": "q57",
+   "language": "ar",
+   "kind": "paraphrase",
+   "document": "expenses-policy-ar.md",
+   "locator": {
+    "heading": "الموافقات"
+   },
+   "answer": "موافقة مدير المالية",
+   "question": "ممن تحتاج المصروفات فوق ألف إلى اعتماد قبل الدفع؟"
+  },
+  {
+   "id": "q58",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0047"
+   },
+   "answer": "1703.19",
+   "question": "What is the net book value of asset AST-0047?"
+  },
+  {
+   "id": "q59",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0118"
+   },
+   "answer": "935.42",
+   "question": "What is the net book value of asset AST-0118?"
+  },
+  {
+   "id": "q60",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0152"
+   },
+   "answer": "1635.20",
+   "question": "What is the net book value of asset AST-0152?"
+  },
+  {
+   "id": "q61",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0201"
+   },
+   "answer": "1031.00",
+   "question": "What is the net book value of asset AST-0201?"
+  },
+  {
+   "id": "q62",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0236"
+   },
+   "answer": "853.15",
+   "question": "What is the net book value of asset AST-0236?"
+  },
+  {
+   "id": "q63",
+   "language": "en",
+   "kind": "table_row",
+   "document": "asset-register.csv",
+   "locator": {
+    "row": "AST-0289"
+   },
+   "answer": "1410.07",
+   "question": "What is the net book value of asset AST-0289?"
+  }
+ ]
+}

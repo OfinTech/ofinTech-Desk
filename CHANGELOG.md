@@ -18,6 +18,12 @@ migrations are applied automatically on start-up and are never rewritten once re
   records `rerank=fallback:<error>`. A sealed workspace does not send passages to a cloud endpoint. A failed reranker
   is skipped for a minute, each call has a ten-second total deadline, reranked hits carry `rerank_score`, and deleting
   the reranker's provider clears the setting.
+- **A retrieval benchmark that the build runs.** `fixtures/retrieval/` holds 10 invented finance documents (English,
+  Spanish, French and Arabic, some with tables) and 63 questions, each naming the heading or table row that holds the
+  answer. `engine/tests/test_retrieval_benchmark.py` scores keyword search as recall@k and MRR, per language and per
+  kind of question, and fails if a score drops below its floor. `python -m tests.retrieval_bench` runs the same
+  questions with a real embedding model, for hybrid figures; it is not part of the build. The first keyword figures
+  are in `docs/KNOWLEDGE.md`.
 
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
