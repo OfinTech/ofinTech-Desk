@@ -20,7 +20,7 @@ from starlette.routing import Route
 from ..db import loads
 from ..errors import AppError, Forbidden, Invalid
 from ..web import Ctx, Router, parse_body
-from . import agui
+from . import agui, studio
 from .agents import AGENTS, CAPABILITIES
 from .auth import EmbeddedPrincipal, cors_headers
 from .model import DEFAULT_LIMITS, SESSION_TTL_MAX, SESSION_TTL_MIN, integration_out
@@ -65,6 +65,7 @@ class IntegrationIn(BaseModel):
     allowed_origins: list[str] = Field(min_length=1, max_length=20)
     capabilities: list[str] = Field(min_length=1, max_length=10)
     limits: dict[str, int] | None = None
+    studio_agents: list[str] | None = Field(default=None, max_length=50)
 
 
 @admin.post("/api/w/{ws}/embedded/integrations", role="admin", body=IntegrationIn, fresh=True)
@@ -72,10 +73,12 @@ async def create_integration(ctx: Ctx) -> dict[str, Any]:
     _not_sealed(ctx)
     b: IntegrationIn = ctx.body
     row, key = _svc(ctx).integrations.create(ctx.ws_id, name=b.name.strip(), origins=b.allowed_origins,
-                                             capabilities=b.capabilities, limits=b.limits, created_by=ctx.user_id)
+                                             capabilities=b.capabilities, limits=b.limits, created_by=ctx.user_id,
+                                             studio_agents=b.studio_agents)
     ctx.audit("embedded.integration.create", row["id"], {"name": row["name"], "origins": loads(row["allowed_origins"], []),
                                                           "capabilities": loads(row["capabilities"], []),
-                                                          "service_user_id": row["service_user_id"]})
+                                                          "service_user_id": row["service_user_id"],
+                                                          "studio_agents": loads(row["studio_agents"], [])})
     return {**integration_out(row), "key": key, "note": "Copy the integration key now; it is not shown again. Keep it on "
                                                         "your server only — never in a web page or a mobile app."}
 
@@ -86,6 +89,7 @@ class IntegrationPatch(BaseModel):
     allowed_origins: list[str] | None = Field(default=None, min_length=1, max_length=20)
     capabilities: list[str] | None = Field(default=None, min_length=1, max_length=10)
     limits: dict[str, int] | None = None
+    studio_agents: list[str] | None = Field(default=None, max_length=50)
     # no `role` field on purpose: the service user is a viewer and stays one
 
 
@@ -94,7 +98,8 @@ async def patch_integration(ctx: Ctx) -> dict[str, Any]:
     b: IntegrationPatch = ctx.body
     iid = ctx.request.path_params["iid"]
     row = _svc(ctx).integrations.patch(ctx.ws_id, iid, name=b.name and b.name.strip(), status=b.status,
-                                       origins=b.allowed_origins, capabilities=b.capabilities, limits=b.limits)
+                                       origins=b.allowed_origins, capabilities=b.capabilities, limits=b.limits,
+                                       studio_agents=b.studio_agents)
     ctx.audit("embedded.integration.update", iid, b.model_dump(exclude_none=True))
     return integration_out(row)
 
@@ -262,4 +267,7 @@ def public_routes(engine: Engine) -> list[Route]:
         r("/api/embedded/agents/{agent_id}/runs/{run_id}/events", _preflight, ["OPTIONS"]),
         r("/api/embedded/agents/{agent_id}/runs/{run_id}/cancel", _cancel, ["POST"]),
         r("/api/embedded/agents/{agent_id}/runs/{run_id}/cancel", _preflight, ["OPTIONS"]),
+        # Agent Studio, version 1: a partner's server with the integration key (studio.py). No preflight: these are
+        # not for a web page.
+        *(r(studio.PREFIX + path, fn, [method]) for method, path, fn in studio.ROUTES),
     ]

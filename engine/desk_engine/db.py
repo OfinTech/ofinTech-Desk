@@ -1139,6 +1139,12 @@ MIGRATIONS: list[str] = [
     ALTER TABLE agent_versions ADD COLUMN reviewed_by TEXT;
     ALTER TABLE agent_versions ADD COLUMN reviewed_at REAL;
     """,
+    # 36 — the embedded gateway and Agent Studio (desk_engine/embedded/studio.py): the agents an admin let an
+    #      integration read, and test on the sample company where it holds that capability. None until an admin
+    #      names them.
+    """
+    ALTER TABLE embedded_integrations ADD COLUMN studio_agents TEXT NOT NULL DEFAULT '[]';
+    """,
 ]
 
 

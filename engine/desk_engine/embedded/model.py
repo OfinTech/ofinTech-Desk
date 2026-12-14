@@ -74,12 +74,33 @@ def check_limits(raw: dict[str, Any] | None) -> dict[str, int]:
     return out
 
 
+STUDIO_AGENTS_MAX = 50
+
+
+def check_studio_agents(engine: Engine, workspace_id: str, ids: list[str]) -> list[str]:
+    """The agents an admin names for an integration: agents of this workspace, each once. An agent deleted later
+    drops out of what the integration can see, since every request reads it again."""
+    clean = sorted(set(ids))
+    if len(clean) > STUDIO_AGENTS_MAX:
+        raise Invalid(f"At most {STUDIO_AGENTS_MAX} agents.", code="bad_studio_agents")
+    if clean:
+        marks = ", ".join("?" for _ in clean)
+        found = {r["id"] for r in engine.db.all(f"SELECT id FROM agents WHERE workspace_id = ? AND id IN ({marks})",  # noqa: S608
+                                                (workspace_id, *clean))}
+        missing = [i for i in clean if i not in found]
+        if missing:
+            raise Invalid("These are not agents of this workspace: " + ", ".join(m[:40] for m in missing[:10]),
+                          code="bad_studio_agents")
+    return clean
+
+
 def integration_out(row: dict[str, Any]) -> dict[str, Any]:
     return {"id": row["id"], "workspace_id": row["workspace_id"], "name": row["name"], "status": row["status"],
             "service_user_id": row["service_user_id"], "key_prefix": row["key_prefix"],
             "allowed_origins": loads(row["allowed_origins"], []), "capabilities": loads(row["capabilities"], []),
             "limits": loads(row["limits"], {}), "created_by": row["created_by"], "created_at": row["created_at"],
-            "last_used_at": row["last_used_at"], "rotated_at": row["rotated_at"]}
+            "last_used_at": row["last_used_at"], "rotated_at": row["rotated_at"],
+            "studio_agents": loads(row.get("studio_agents"), [])}
 
 
 class Integrations:
@@ -88,7 +109,8 @@ class Integrations:
 
     # -- registration (admin API) -------------------------------------------------------------------------------
     def create(self, workspace_id: str, *, name: str, origins: list[str], capabilities: list[str],
-               limits: dict[str, Any] | None, created_by: str) -> tuple[dict[str, Any], str]:
+               limits: dict[str, Any] | None, created_by: str,
+               studio_agents: list[str] | None = None) -> tuple[dict[str, Any], str]:
         db = self.engine.db
         if db.scalar("SELECT COUNT(*) FROM embedded_integrations WHERE workspace_id = ? AND revoked_at IS NULL",
                      (workspace_id,)) >= MAX_INTEGRATIONS_PER_WORKSPACE:
@@ -105,6 +127,7 @@ class Integrations:
         if not caps:
             raise Invalid("At least one capability is required.", code="bad_capability")
         lim = check_limits(limits)
+        agents = check_studio_agents(self.engine, workspace_id, studio_agents or [])
         iid = new_id("int_")
         key = KEY_PREFIX + new_token(32)
         ts = now()
@@ -117,9 +140,10 @@ class Integrations:
             c.execute("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES (?,?,?,?)",
                       (workspace_id, service_user, "viewer", ts))
             c.execute("INSERT INTO embedded_integrations (id, workspace_id, name, status, service_user_id, key_hash, "
-                      "key_prefix, allowed_origins, capabilities, limits, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "key_prefix, allowed_origins, capabilities, limits, created_by, created_at, studio_agents) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (iid, workspace_id, name, "active", service_user, token_hash(key), key[:12], dumps(clean_origins),
-                       dumps(caps), dumps(lim), created_by, ts))
+                       dumps(caps), dumps(lim), created_by, ts, dumps(agents)))
         return self.get(workspace_id, iid), key
 
     def get(self, workspace_id: str, iid: str) -> dict[str, Any]:
@@ -135,7 +159,7 @@ class Integrations:
 
     def patch(self, workspace_id: str, iid: str, *, name: str | None = None, status: str | None = None,
               origins: list[str] | None = None, capabilities: list[str] | None = None,
-              limits: dict[str, Any] | None = None) -> dict[str, Any]:
+              limits: dict[str, Any] | None = None, studio_agents: list[str] | None = None) -> dict[str, Any]:
         row = self.get(workspace_id, iid)
         values: dict[str, Any] = {}
         if name is not None:
@@ -158,6 +182,8 @@ class Integrations:
             values["capabilities"] = dumps(caps)
         if limits is not None:
             values["limits"] = dumps(check_limits({**loads(row["limits"], {}), **limits}))
+        if studio_agents is not None:
+            values["studio_agents"] = dumps(check_studio_agents(self.engine, workspace_id, studio_agents))
         if values:
             self.engine.db.update("embedded_integrations", iid, values, workspace_id=workspace_id)
         if status == "suspended":

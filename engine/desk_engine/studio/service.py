@@ -968,15 +968,19 @@ class Studio:
         return stopped
 
     def _stop(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str,
-              mode: str) -> dict[str, Any]:
+              mode: str, *, own: bool = False) -> dict[str, Any]:
         """A person stops a run or a test that is under way, or a try that is waiting for its time. Those who may
-        pause the agent may: its owner and the workspace's admins."""
+        pause the agent may: its owner and the workspace's admins. With ``own``, the one who started it stops it
+        and nobody else's (an embedded integration, its own test)."""
         ws_id = workspace["id"]
         agent = self._row(ws_id, agent_id)
-        self._must(agent, user_id, role, OWNER_OR_ADMIN)
+        if not own:
+            self._must(agent, user_id, role, OWNER_OR_ADMIN)
         run = self.engine.db.one("SELECT * FROM workflow_runs WHERE id = ? AND workspace_id = ? AND agent_id = ? AND "
                                  "mode = ?", (run_id, ws_id, agent_id, mode))
         what = "test" if mode == TEST else "run"
+        if run is not None and own and run["started_by"] != user_id:
+            run = None
         if run is None:
             raise NotFound("Test not found." if mode == TEST else "Run not found.")
         if run["status"] == SCHEDULED:
@@ -1009,6 +1013,11 @@ class Studio:
 
     def stop_test(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str) -> dict[str, Any]:
         return self._stop(workspace, user_id, role, agent_id, run_id, TEST)
+
+    def stop_integration_test(self, workspace: dict[str, Any], service_user_id: str, agent_id: str,
+                              run_id: str) -> dict[str, Any]:
+        """An embedded integration stops a test it started, and no other."""
+        return self._stop(workspace, service_user_id, "viewer", agent_id, run_id, TEST, own=True)
 
     # -- an approval an agent asked for (review.py) ---------------------------------------------------------
     # The approval is a row of ``desk_engine.approvals`` and is decided through its one route. These are the doors
@@ -1342,9 +1351,22 @@ class Studio:
                    days: int | None = None, first: date | None = None, last: date | None = None) -> dict[str, Any]:
         """The owner tries the newest version: on the sample company, or on a copy of the workspace's own datasets
         that holds nothing dated after the last day asked for."""
-        ws_id = workspace["id"]
-        row = self._row(ws_id, agent_id)
+        row = self._row(workspace["id"], agent_id)
         self._must(row, user_id, role, OWNER)
+        return await self._test(workspace, row, user_id, data=data, days=days, first=first, last=last)
+
+    async def test_for_integration(self, workspace: dict[str, Any], service_user_id: str, agent_id: str) -> dict[str, Any]:
+        """An embedded integration tries the newest version on the sample company, and on nothing else: never a copy
+        of the workspace's own data. Which integration may test which agent is decided by the gateway
+        (``embedded/studio.py``: the agents an admin named for it, and the capability); everything else a test asks
+        is asked here as for the owner's own test, and the test is the integration's, started by its service user."""
+        row = self._row(workspace["id"], agent_id)
+        return await self._test(workspace, row, service_user_id, data=sandboxes.SAMPLE)
+
+    async def _test(self, workspace: dict[str, Any], row: dict[str, Any], user_id: str, *, data: str,
+                    days: int | None = None, first: date | None = None, last: date | None = None) -> dict[str, Any]:
+        ws_id = workspace["id"]
+        agent_id = row["id"]
         if row["state"] == ARCHIVED:
             raise Conflict("An archived agent cannot be tested. Take it out of the archive first.", code="agent_archived")
         config = self._config(ws_id, agent_id, row["current_version"])
@@ -1474,10 +1496,13 @@ class Studio:
         return {"tests": rows}
 
     def test_report(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str,
-                    lang: str | None) -> dict[str, Any]:
+                    lang: str | None, *, own: bool = False) -> dict[str, Any]:
+        """What a test did. Its agent's owner and admins read every test; with ``own``, the one who started a test
+        reads that test and no other (an embedded integration, its own test)."""
         agent = self._row(ws_id, agent_id)
-        self._reads_tests(agent, user_id, role)
+        if not own:
+            self._reads_tests(agent, user_id, role)
         out = self.engine.workflows.run_out(ws_id, run_id)
-        if out.get("agent_id") != agent_id or out.get("mode") != TEST:
+        if out.get("agent_id") != agent_id or out.get("mode") != TEST or (own and out.get("started_by") != user_id):
             raise NotFound("Test not found.")
         return trial.report(self.engine, out, lang)

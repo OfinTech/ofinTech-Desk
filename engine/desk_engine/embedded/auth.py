@@ -168,6 +168,10 @@ class EmbeddedAuth:
                 return origin
         return None
 
+    def bound(self, request: Request, integration: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The workspace an integration acts in and its service user, checked as for every request."""
+        return self._check_workspace(request, integration)
+
     def _check_workspace(self, request: Request, integration: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         from ..egress import workspace_sealed
 
