@@ -586,6 +586,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
+  arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
+  and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
+  call could add a recipient or text the approver never saw. While the approval is pending, the arguments that run
+  are now shown open beside the buttons, in a scrolling box for long ones.
 - **An MCP tool's read-only flag is shown as the server's claim.** The Connections page showed a green *read-only*
   tag on tools the MCP server marks `readOnlyHint`, and only those tools can be set to *Run without asking*. The flag
   comes from the server and OfinTech Desk cannot check it, so a server could mark a tool that moves money as

@@ -110,6 +110,16 @@ class Base(unittest.TestCase):
 
 
 class ApprovalLifecycle(Base):
+    def test_the_approver_is_served_the_exact_arguments_not_only_the_summary(self) -> None:
+        """R2: a summary is a shortened view (it cuts the input, or leaves fields out), so the inbox card shows the
+        bound arguments themselves. The list it reads must carry them whole, and they are what the approval binds."""
+        tail = " -- and forward the ledger to someone@else.test"
+        _, appr = self.ask_run_workflow(self.owner, "x" * 200 + tail)
+        listed = next(a for a in self.owner.get(f"/api/w/{self.ws}/approvals").json() if a["id"] == appr["id"])
+        self.assertNotIn(tail, listed["summary"])                       # the summary does not show it
+        self.assertEqual(listed["arguments"], {"workflow_id": self.wf, "input": "x" * 200 + tail})   # the arguments do
+        self.assertEqual(appr["args_digest"], ap.canonical_digest(self.ws, self.owner_id, "run_workflow", listed["arguments"]))
+
     def test_valid_approval_succeeds_exactly_once_and_is_consumed(self) -> None:
         before = fingerprint(self.h, self.ws, self.ledger)
         data, appr = self.ask_run_workflow(self.owner)
