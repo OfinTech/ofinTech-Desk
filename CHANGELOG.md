@@ -591,6 +591,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
   call could add a recipient or text the approver never saw. While the approval is pending, the arguments that run
   are now shown open beside the buttons, in a scrolling box for long ones.
+- **An MCP tool's read-only flag is shown as the server's claim.** The Connections page showed a green *read-only*
+  tag on tools the MCP server marks `readOnlyHint`, and only those tools can be set to *Run without asking*. The flag
+  comes from the server and OfinTech Desk cannot check it, so a server could mark a tool that moves money as
+  read-only. The tag now reads *server says read-only*, and choosing *Run without asking* asks the admin to confirm
+  that they trust the server. What runs unattended is unchanged.
 - **English until a person chooses another language** (#67). The app and the website started in the browser's
   language, so a browser set to Arabic got an Arabic interface nobody had asked for, and the website wrote that
   guess into storage where it then looked like a choice. Both now start in English. The app keeps a language
