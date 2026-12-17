@@ -595,6 +595,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Google sign-in no longer joins an account whose e-mail address was never confirmed.** A password sign-up did not
+  check the address it named, and Google sign-in joined any existing account with the same address, so on a server
+  with open sign-up someone could register a colleague's address with a password of their own and share the account
+  the colleague later opened with Google. Password sign-ups are now sent a confirmation link (when the server has
+  e-mail); until it is followed the account signs in with its password as before, but Google sign-in is refused for
+  it and sends the link again. Accounts Google created count as confirmed. Migration 37 adds `users.email_verified_at`;
+  existing password accounts start unconfirmed.
 - **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
   in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
   The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a

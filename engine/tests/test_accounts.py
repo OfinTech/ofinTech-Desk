@@ -74,9 +74,10 @@ class Accounts(unittest.TestCase):
 
     def test_password_reset(self) -> None:
         anon = self.client()
+        before = len(self.mails())  # the sign-up's confirmation e-mail
         r = anon.post("/api/auth/forgot", json={"email": "nobody@acme.test"})
         self.assertEqual(r.json()["message"], "If an account exists for this e-mail, a reset link is on its way.")
-        self.assertEqual(len(self.mails()), 0)  # unknown address: same answer, no mail
+        self.assertEqual(len(self.mails()), before)  # unknown address: same answer, no mail
         anon.post("/api/auth/forgot", json={"email": "OWNER@acme.test"})
         link = re.search(r"https://\S+/#/reset/(\S+)", self.mails()[-1].get_content())
         assert link
@@ -392,3 +393,74 @@ class NoIdleWindow(unittest.TestCase):
     def test_nothing_signs_the_person_out(self) -> None:
         self.h.engine.db.execute("UPDATE sessions SET last_seen = last_seen - ?", (400 * 86400,))
         self.assertEqual(self.c.get("/api/session").json()["user"]["email"], "owner@acme.test")
+
+
+class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
+    """Account pre-hijacking: someone signs up with another person's address and a password they choose, then waits
+    for the owner to sign in with Google. Google must not join that account until its address is confirmed."""
+
+    def setUp(self) -> None:
+        self.h = Harness(mode="server", open_signup=True)
+        self.h.engine.mailer = FakeMailer()
+        self.c = self.h.client
+        self.c.post("/api/auth/signup", json={"email": "owner@acme.test", "name": "Olivia", "password": PW})
+        self.c.put("/api/oauth-apps/google", json={"client_id": "g-id", "client_secret": "g-secret"}, headers=ORIGIN)
+        self.h.router.add("POST", "https://oauth2.googleapis.com/token",
+                          lambda req: httpx.Response(200, json={"access_token": "at", "expires_in": 3600}))
+        self.h.router.add("GET", "https://openidconnect.googleapis.com/v1/userinfo", lambda req: httpx.Response(
+            200, json={"sub": "g-victim", "email": "v@x.test", "email_verified": True, "name": "Victim"}))
+
+    def tearDown(self) -> None:
+        self.h.close()
+
+    def client(self) -> TestClient:
+        return TestClient(self.h.app, base_url="https://desk.example.com")
+
+    def google(self) -> httpx.Response:
+        browser = self.client()
+        q = parse_qs(urlsplit(browser.post("/api/auth/google/start", json={}).json()["url"]).query)
+        return browser.get("/oauth/callback", params={"code": "c", "state": q["state"][0]}, follow_redirects=False)
+
+    def verify_link(self) -> str:
+        link = re.search(r"https://\S+/auth/verify-email\?token=\S+", self.h.engine.mailer.sent[-1].get_content())
+        assert link
+        return link.group(0)
+
+    def test_google_pre_registered_password_account_not_merged(self) -> None:
+        attacker = self.client()
+        r = attacker.post("/api/auth/signup", json={"email": "v@x.test", "name": "x", "password": "Attacker-12345"})
+        self.assertEqual(r.status_code, 200, r.text)
+        row = self.h.engine.db.one("SELECT * FROM users WHERE email = 'v@x.test'")
+        self.assertIsNone(row["email_verified_at"])
+        r = self.google()
+        self.assertEqual(r.status_code, 400)
+        self.assertNotIn("set-cookie", r.headers)
+        self.assertIn("not confirmed", r.text)
+        self.assertIsNone(self.h.engine.db.scalar("SELECT google_sub FROM users WHERE id = ?", (row["id"],)))
+        self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM sessions WHERE user_id = ?", (row["id"],)), 1)
+        self.assertEqual(self.h.engine.mailer.sent[-1]["To"], "v@x.test")  # the real owner is sent the link
+
+    def test_signup_is_unconfirmed_until_the_link_is_followed(self) -> None:
+        anon = self.client()
+        anon.post("/api/auth/signup", json={"email": "v@x.test", "name": "Vee", "password": PW})
+        link = self.verify_link()
+        self.assertIsNone(self.h.engine.db.scalar("SELECT email_verified_at FROM users WHERE email = 'v@x.test'"))
+        self.assertEqual(anon.post("/api/auth/login", json={"email": "v@x.test", "password": PW}, headers=ORIGIN).status_code, 200)
+        bad = self.client().get("/auth/verify-email", params={"token": "x" * 43})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.client().get(link).status_code, 200)
+        self.assertIsNotNone(self.h.engine.db.scalar("SELECT email_verified_at FROM users WHERE email = 'v@x.test'"))
+        self.assertEqual(self.client().get(link).status_code, 400)  # works once
+        # once confirmed, the owner's Google account joins their own account
+        r = self.google()
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(self.h.engine.db.scalar("SELECT google_sub FROM users WHERE email = 'v@x.test'"), "g-victim")
+
+    def test_without_email_the_account_still_signs_in_but_is_never_joined(self) -> None:
+        self.h.engine.mailer = Mailer()
+        before = self.h.engine.db.scalar("SELECT COUNT(*) FROM email_verifications")
+        anon = self.client()
+        anon.post("/api/auth/signup", json={"email": "v@x.test", "name": "Vee", "password": PW})
+        self.assertEqual(anon.post("/api/auth/login", json={"email": "v@x.test", "password": PW}, headers=ORIGIN).status_code, 200)
+        self.assertEqual(self.google().status_code, 400)
+        self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM email_verifications"), before)

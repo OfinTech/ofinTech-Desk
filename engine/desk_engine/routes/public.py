@@ -321,7 +321,7 @@ async def auth_form_sign_in(request: Request) -> Response:
 
 
 async def auth_form_sign_up(request: Request) -> Response:
-    from .auth import create_session, signup_user
+    from .auth import create_session, send_verification, signup_user
 
     engine = request.app.state.engine
     if engine.settings.is_desktop:
@@ -339,7 +339,17 @@ async def auth_form_sign_up(request: Request) -> Response:
         code = {"invitation_only": "signup-invitation", "exists": "signup-exists", "rate_limited": "signup-rate",
                 "weak_password": "signup-password"}.get(exc.code or "", "signup-password" if exc.status == 422 else "signup-invalid")
         return _back(engine, code)
+    await send_verification(engine, uid, email.lower())
     return _into_app(engine, create_session(engine, request, uid))
+
+
+async def auth_verify_email(request: Request) -> Response:
+    """The link in the confirmation e-mail. Following it proves the person reads this address's mail."""
+    from .auth import verify_email
+
+    if verify_email(request.app.state.engine, request.query_params.get("token", "")):
+        return page("E-mail address confirmed", "Thank you. You can close this page and sign in to OfinTech Desk.")
+    return page("Link not valid", "This confirmation link is not valid, has expired or was already used.", 400)
 
 
 async def auth_form_google(request: Request) -> Response:
@@ -398,6 +408,7 @@ routes = [
     Route("/auth/form/sign-in", auth_form_sign_in, methods=["POST"]),
     Route("/auth/form/sign-up", auth_form_sign_up, methods=["POST"]),
     Route("/auth/form/google", auth_form_google, methods=["GET"]),
+    Route("/auth/verify-email", auth_verify_email, methods=["GET"]),
     Route("/oauth/callback", oauth_callback, methods=["GET"]),
     Route("/hooks/telegram/{cid}", telegram_hook, methods=["POST"]),
     Route("/hooks/whatsapp/{cid}", whatsapp_hook, methods=["GET", "POST"]),
