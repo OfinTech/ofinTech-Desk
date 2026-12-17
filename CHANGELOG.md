@@ -586,6 +586,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
+  arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
+  and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
+  call could add a recipient or text the approver never saw. While the approval is pending, the arguments that run
+  are now shown open beside the buttons, in a scrolling box for long ones.
 - **English until a person chooses another language** (#67). The app and the website started in the browser's
   language, so a browser set to Arabic got an Arabic interface nobody had asked for, and the website wrote that
   guess into storage where it then looked like a choice. Both now start in English. The app keeps a language
