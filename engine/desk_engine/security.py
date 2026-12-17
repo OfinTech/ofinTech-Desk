@@ -10,6 +10,7 @@ import json
 import os
 import secrets
 import socket
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -135,6 +136,26 @@ def pkce_pair() -> tuple[str, str]:
 
 def hmac_sha256_hex(key: str, body: bytes) -> str:
     return hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
+
+
+class Recent:
+    """Keys seen in the last ``window`` seconds, so a delivery sent twice (a replay, or a sender's retry) is acted on
+    once. Kept in memory like the webhook rate limit: a restart forgets it, and past ``limit`` keys the oldest go
+    first. Incoming webhooks bound that with a signed timestamp; Telegram and WhatsApp have none to bound it with."""
+
+    def __init__(self, window: float, limit: int = 10_000) -> None:
+        self.window, self.limit = window, limit
+        self._until: dict[str, float] = {}       # insertion order is expiry order: the window never changes
+
+    def first(self, key: str) -> bool:
+        """True the first time ``key`` is seen within the window, False for a repeat."""
+        t = time.monotonic()
+        while self._until and (len(self._until) >= self.limit or next(iter(self._until.values())) <= t):
+            del self._until[next(iter(self._until))]
+        if key in self._until:
+            return False
+        self._until[key] = t + self.window
+        return True
 
 
 # --- outbound URL policy (SSRF guard) --------------------------------------------------------
