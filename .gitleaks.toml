@@ -19,6 +19,8 @@ regexes = [
   '''AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=''',
   # a password the memory test offers so that the engine refuses to remember it
   '''Gulf-2026-secret''',
+  # the password the attacker signs up with in the R7 test of tests/test_accounts.py (#149's first commit)
+  '''Attacker-12345''',
   # Odoo API keys the connector tests send to a mocked Odoo
   '''(wrong|legacy|adapter)-(secret-)?key(-[0-9]+)?''',
   # the placeholder of the example accounting adapter, named as such

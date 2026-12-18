@@ -160,6 +160,33 @@ def signup_user(engine: Any, *, email: str, name: str, password: str, invite_tok
     return uid
 
 
+async def send_verification(engine: Any, user_id: str, email: str) -> None:
+    """Mails a one-time link that confirms the account's address. Without e-mail on the server the account stays
+    unconfirmed: it signs in with its password as before, but Google sign-in never joins it."""
+    from ..mail import verify_text
+
+    if not engine.mailer.configured:
+        return
+    token = new_token(32)
+    engine.db.insert("email_verifications", {"token_hash": token_hash(token), "user_id": user_id, "created_at": now(),
+                                             "expires_at": now() + 86400})
+    subject, text = verify_text(f"{engine.settings.public_url.rstrip('/')}/auth/verify-email?token={token}")
+    await engine.mailer.send(email, subject, text)
+
+
+def verify_email(engine: Any, token: str) -> bool:
+    row = engine.db.one("SELECT * FROM email_verifications WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                        (token_hash(token), now()))
+    if row is None:
+        return False
+    with engine.db.tx() as c:
+        c.execute("UPDATE email_verifications SET used_at = ? WHERE token_hash = ?", (now(), row["token_hash"]))
+        c.execute("UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL",
+                  (now(), row["user_id"]))
+    engine.audit(None, row["user_id"], "user.email_verified", row["user_id"])
+    return True
+
+
 def login_user(engine: Any, *, email: str, password: str, client_host: str) -> str:
     """Checks the password (the JSON API and the website's form share this) and returns the user's id."""
     if engine.settings.is_desktop:
@@ -183,6 +210,7 @@ async def signup(ctx: Ctx) -> Any:
     body: SignupIn = ctx.body
     uid = signup_user(ctx.engine, email=body.email, name=body.name, password=body.password,
                       invite_token=body.invite_token, client_host=ctx.request.client.host if ctx.request.client else "-")
+    await send_verification(ctx.engine, uid, body.email.lower())
     return _start_session(ctx, uid)
 
 
@@ -560,6 +588,12 @@ async def google_callback(engine: Any, request: Any, params: dict[str, str]) -> 
         return None, "Google sign-in on this server is limited to the organisation's e-mail domains."
     user = engine.db.one("SELECT * FROM users WHERE google_sub = ?", (sub,)) or \
         engine.db.one("SELECT * FROM users WHERE email = ? AND is_local = 0", (email,))
+    if user and not user.get("google_sub") and not user.get("email_verified_at"):
+        # A password account whose address was never confirmed may have been registered by someone else in the
+        # owner's name; joining Google to it would hand the owner an account a stranger holds the password for.
+        await send_verification(engine, user["id"], user["email"])
+        return None, ("An account with this e-mail already exists but its address is not confirmed. Sign in with "
+                      "its password, or follow the confirmation link sent to this address and try Google again.")
     invite = None
     if state["invite_token"]:
         invite = engine.db.one("SELECT * FROM invites WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?",
@@ -574,7 +608,8 @@ async def google_callback(engine: Any, request: Any, params: dict[str, str]) -> 
             return None, "There is no account for this Google address. Ask a workspace administrator to invite you."
         uid = new_id("u_")
         engine.db.insert("users", {"id": uid, "email": email, "name": str(info.get("name") or email.split("@")[0])[:120],
-                                   "password_hash": None, "google_sub": sub, "created_at": now()})
+                                   "password_hash": None, "google_sub": sub, "created_at": now(),
+                                   "email_verified_at": now()})
         if first:
             with engine.db.tx() as c:
                 c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('instance_admin', ?)", (dumps(uid),))
@@ -584,7 +619,19 @@ async def google_callback(engine: Any, request: Any, params: dict[str, str]) -> 
         if user["disabled"]:
             return None, "This account is disabled."
         if not user.get("google_sub"):
-            engine.db.execute("UPDATE users SET google_sub = ? WHERE id = ?", (sub, user["id"]))
+            # Google joins an account found by its e-mail. Whoever set its password may not own the address (it can
+            # be registered in the owner's name and then confirmed by a scanner or a careless click), so the password
+            # and everything signed in or issued with it stop working: from here the account is the Google account's.
+            uid = user["id"]
+            with engine.db.tx() as c:
+                c.execute("UPDATE users SET google_sub = ?, password_hash = NULL WHERE id = ?", (sub, uid))
+                ended = c.execute("DELETE FROM sessions WHERE user_id = ?", (uid,)).rowcount
+                c.execute("DELETE FROM password_resets WHERE user_id = ?", (uid,))
+                c.execute("DELETE FROM desktop_handoffs WHERE user_id = ? AND used_at IS NULL", (uid,))
+                keys = c.execute("DELETE FROM mcp_keys WHERE user_id = ?", (uid,)).rowcount
+            # (detail keys naming a session or a password would be dropped by the audit log's credential filter)
+            engine.audit(None, uid, "user.google_joined", uid, {"signed_out": ended, "mcp_keys_revoked": keys,
+                                                                "login_removed": bool(user.get("password_hash"))})
     for inv in pending:
         _accept(engine, inv, user["id"])
     if state.get("desktop_challenge"):  # signed in in the system browser for the desktop app: hand it over

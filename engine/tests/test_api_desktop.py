@@ -21,6 +21,11 @@ class DesktopApi(unittest.TestCase):
         self.assertEqual(r.status_code, 401)
         r = c.get("/health", headers={"host": "evil.example.com"})
         self.assertEqual(r.status_code, 403)  # DNS-rebinding guard
+        # DESK_HOST may be ::1, and then the app's own requests say so, in brackets
+        for host in ("[::1]:47821", "[::1]"):
+            self.assertEqual(c.get("/health", headers={"host": host}).status_code, 200, host)
+        for host in ("[::1", "[::2]:47821", "[::1].evil.example.com", "[fe80::1]"):
+            self.assertEqual(c.get("/health", headers={"host": host}).status_code, 403, host)
         r = c.get("/health")
         self.assertEqual(r.headers["x-frame-options"], "DENY")
         self.assertIn("default-src 'self'", r.headers["content-security-policy"])

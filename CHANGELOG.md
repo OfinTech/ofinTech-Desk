@@ -597,6 +597,12 @@ migrations are applied automatically on start-up and are never rewritten once re
   and the Caddy image in both Compose files named a tag, which the publisher can move to different contents. Each
   now names the tag and its `@sha256:` digest, so a build gets the image that was tested. Dependabot moves the tag
   and the digest together: the Dockerfiles as before, and the Compose files through a new `docker-compose` entry.
+- **The private-network guard no longer remembers that a host was external.** On a Team Server, every outgoing
+  request is checked against the private network when it is made, but the answer for a name was kept for 60
+  seconds. A name that answered a public address and then rebound to an internal one (`127.0.0.1`, the cloud
+  metadata address) was let through for the rest of that minute. The name is now resolved and judged again for
+  every request. The connection still resolves the name once more after the check, so a name that answers
+  differently within milliseconds is not caught; connecting to the address that was judged would close that too.
 - **Signed deliveries can no longer be replayed.** An incoming webhook checked the signature of the body and
   nothing else, so a captured delivery passed again and started its workflow again. A sender can now add
   `X-OfinTech-Timestamp` and sign `<timestamp>.<body>`: a delivery more than five minutes from the server's clock
@@ -623,6 +629,26 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Google sign-in no longer joins an account whose e-mail address was never confirmed.** A password sign-up did not
+  check the address it named, and Google sign-in joined any existing account with the same address, so on a server
+  with open sign-up someone could register a colleague's address with a password of their own and share the account
+  the colleague later opened with Google. Password sign-ups are now sent a confirmation link (when the server has
+  e-mail); until it is followed the account signs in with its password as before, but Google sign-in is refused for
+  it and sends the link again. Accounts Google created count as confirmed. Migration 37 adds `users.email_verified_at`;
+  existing password accounts start unconfirmed. The link opens a page with a *Confirm* button, and only the button
+  (a POST) confirms, because mail scanners open every link in a message. When Google joins an existing account, the
+  account's password is removed and its sessions, unused password-reset links and MCP keys end, so whoever set the
+  password loses access; the owner can set a new password with *Forgot password*.
+- **A desktop engine bound to `::1` refused its own requests.** `DESK_HOST` may be `::1` on the desktop, but the
+  DNS-rebinding guard allowed only `localhost` and `127.0.0.1`, and read the Host header by cutting at the first
+  colon, which leaves `[` of `[::1]:47821`. It now reads a bracketed address whole and allows `[::1]`; anything
+  after the bracket other than a port is refused.
+- **A test guards Word and Excel parsing against XXE.** Nothing in the engine turns XML entity resolution off; that
+  rests on python-docx, lxml and openpyxl keeping their defaults. A `.docx` and an `.xlsx` that declare an external
+  DTD and entities pointing at a local file and a local web server are read through document upload and dataset
+  import; the test fails if the file's text appears or the server is called (`test_adversarial.MaliciousOfficeFiles`).
+- **`docs/SECURITY.md` says which IPv6 relay addresses count as external.** 6to4, NAT64 and Teredo addresses are
+  allowed so IPv6-only networks can reach public IPv4 hosts, and the IPv4 address inside them is not checked.
 - **Links to the repository used its old name, `ofinTech-Dask`.** GitHub redirects them today, but only for as long
   as nobody makes a repository with that name. The issue-template links, CONTRIBUTING, ROADMAP, WANTED, and the
   website's clone command and download button now point at `ofinTech-Desk`.
