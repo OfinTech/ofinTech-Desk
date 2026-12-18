@@ -625,6 +625,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Google sign-in no longer joins an account whose e-mail address was never confirmed.** A password sign-up did not
+  check the address it named, and Google sign-in joined any existing account with the same address, so on a server
+  with open sign-up someone could register a colleague's address with a password of their own and share the account
+  the colleague later opened with Google. Password sign-ups are now sent a confirmation link (when the server has
+  e-mail); until it is followed the account signs in with its password as before, but Google sign-in is refused for
+  it and sends the link again. Accounts Google created count as confirmed. Migration 37 adds `users.email_verified_at`;
+  existing password accounts start unconfirmed. The link opens a page with a *Confirm* button, and only the button
+  (a POST) confirms, because mail scanners open every link in a message. When Google joins an existing account, the
+  account's password is removed and its sessions, unused password-reset links and MCP keys end, so whoever set the
+  password loses access; the owner can set a new password with *Forgot password*.
 - **A desktop engine bound to `::1` refused its own requests.** `DESK_HOST` may be `::1` on the desktop, but the
   DNS-rebinding guard allowed only `localhost` and `127.0.0.1`, and read the Host header by cutting at the first
   colon, which leaves `[` of `[::1]:47821`. It now reads a bracketed address whole and allows `[::1]`; anything

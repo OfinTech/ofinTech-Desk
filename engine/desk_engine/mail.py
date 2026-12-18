@@ -107,6 +107,13 @@ def reset_text(link: str) -> tuple[str, str]:
             "If you did not ask for this, ignore this e-mail; your password stays the same.\n")
 
 
+def verify_text(link: str) -> tuple[str, str]:
+    return ("Confirm your e-mail address for OfinTech Desk",
+            "Someone (hopefully you) created an OfinTech Desk account with this e-mail address.\n\n"
+            f"Confirm it is yours (the link is valid for 24 hours and works once):\n{link}\n\n"
+            "If you did not do this, ignore this e-mail; the account stays unconfirmed.\n")
+
+
 def added_text(inviter: str, workspace: str, link: str) -> tuple[str, str]:
     return (f"You were added to {workspace} on OfinTech Desk",
             f"{inviter} added you to the workspace “{workspace}” on OfinTech Desk.\n\nOpen it: {link}\n")

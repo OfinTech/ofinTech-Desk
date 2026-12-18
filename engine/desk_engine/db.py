@@ -1145,6 +1145,20 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE embedded_integrations ADD COLUMN studio_agents TEXT NOT NULL DEFAULT '[]';
     """,
+    # 37 — confirmed e-mail addresses: a password sign-up proves nothing about the address it names, so Google
+    #      sign-in only joins an existing account whose address was confirmed. Accounts Google created are
+    #      confirmed (Google verified the address); existing password accounts are not, until their link is followed.
+    """
+    ALTER TABLE users ADD COLUMN email_verified_at REAL;
+    UPDATE users SET email_verified_at = created_at WHERE google_sub IS NOT NULL;
+    CREATE TABLE email_verifications (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at REAL NOT NULL,
+        expires_at REAL NOT NULL,
+        used_at REAL
+    );
+    """,
 ]
 
 
