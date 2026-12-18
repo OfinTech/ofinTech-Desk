@@ -5,8 +5,8 @@ they keep that data safe and every figure traceable, and then on everything else
 
 **Looking for something to pick up?** [docs/WANTED.md](docs/WANTED.md) names the gaps and the folder each one goes
 in; [ROADMAP.md](ROADMAP.md) says where the work is and what is deliberately not planned. The two labels worth
-filtering by are [`good first issue`](https://github.com/OfinTech/ofinTech-Dask/labels/good%20first%20issue) and
-[`help wanted`](https://github.com/OfinTech/ofinTech-Dask/labels/help%20wanted).
+filtering by are [`good first issue`](https://github.com/OfinTech/ofinTech-Desk/labels/good%20first%20issue) and
+[`help wanted`](https://github.com/OfinTech/ofinTech-Desk/labels/help%20wanted).
 
 ## Ground rules
 

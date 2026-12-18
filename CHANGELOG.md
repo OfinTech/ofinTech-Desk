@@ -612,6 +612,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Links to the repository used its old name, `ofinTech-Dask`.** GitHub redirects them today, but only for as long
+  as nobody makes a repository with that name. The issue-template links, CONTRIBUTING, ROADMAP, WANTED, and the
+  website's clone command and download button now point at `ofinTech-Desk`.
+- **The README said anything that leaves the conversation waits for approval.** New dashboards, workbooks and
+  reports in the workspace do not wait (they need the editor role), so the line now says what does: actions that
+  leave the workspace and edits to your own files, with a link to the full list in `docs/SECURITY.md`.
 - **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
   in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
   The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a
