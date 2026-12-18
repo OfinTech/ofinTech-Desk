@@ -150,11 +150,14 @@ class Recent:
     def first(self, key: str) -> bool:
         """True the first time ``key`` is seen within the window, False for a repeat."""
         t = time.monotonic()
-        while self._until and (len(self._until) >= self.limit or next(iter(self._until.values())) <= t):
+        while self._until and next(iter(self._until.values())) <= t:
             del self._until[next(iter(self._until))]
         if key in self._until:
             return False
-        self._until[key] = t + self.window
+        while self._until and len(self._until) >= self.limit:
+            del self._until[next(iter(self._until))]
+        if self.limit > 0:
+            self._until[key] = t + self.window
         return True
 
 
