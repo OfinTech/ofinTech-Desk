@@ -65,6 +65,15 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertEqual(result["lines"]["cogs"], [expected["cost of sales"]["forecast"]])
         self.assertEqual(result["net_profit"], [expected["net profit"]["forecast"]])
 
+    def test_actuals_from_the_ledger_match_the_worked_answers(self) -> None:
+        page = self.h.api("GET", f"/api/w/{self.ws}/overview/statements?month={ev.MONTH}&periods=1")
+        self.assertEqual(page["columns"], [ev.MONTH])
+        lines = {line["measure"]: line["values"] for line in page["profit_and_loss"]["lines"]}
+        expected = ev.ALPHA["forecast"]
+        self.assertEqual(lines["revenue"], [expected["revenue"]["actual"]])
+        self.assertEqual(lines["cogs"], [expected["cost of sales"]["actual"]])
+        self.assertEqual(lines["net_profit"], [expected["net profit"]["actual"]])
+
     # -- the scripted run --------------------------------------------------------------------------------------
     def test_each_file_gets_the_verdict_its_reply_deserves(self) -> None:
         for entry_id, r in self.results.items():
@@ -110,6 +119,12 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertEqual((r["verdict"], r["missing"], r["not_traced"]), (ev.FAIL, [], ["999,999.99"]))
         self.assertEqual(next(x for x in r["figures"] if x["figure"] == "999,999.99"), {
             "figure": "999,999.99", "books": None, "desk": "unsupported"})
+
+    def test_a_traced_result_without_worked_answers_has_nothing_to_compare(self) -> None:
+        with mock.patch.dict(ev.ANSWERS, {BANK: {}}):
+            r = self.bank(self.replies[BANK]["result"])
+        self.assertTrue(r["figures"])
+        self.assertEqual((r["verdict"], r["not_traced"]), (ev.NOTHING, []))
 
     def test_a_result_with_no_figures_has_nothing_to_compare(self) -> None:
         r = self.bank("The statement and the ledger were compared. A person should look at what does not match.")
