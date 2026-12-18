@@ -300,5 +300,112 @@ class WebhookLeakage(unittest.TestCase):
         self.assertEqual((out["name"], out["rows"], out["list"][0]["label"]), ("Acme", 12, "fine"))
 
 
+class MaliciousOfficeFiles(unittest.TestCase):
+    """XXE: a .docx or .xlsx whose XML declares external entities and an external DTD. Nothing in the engine turns
+    entity resolution off; it rests on the pinned python-docx, lxml and openpyxl keeping their safe defaults. This
+    fails if an upgrade ever reads a local file into the text or fetches an address while parsing."""
+
+    SECRET = "XXE-SECRET-7f3a"
+
+    def setUp(self) -> None:
+        import tempfile
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from pathlib import Path
+
+        self.dir = tempfile.mkdtemp()
+        secret = Path(self.dir) / "secret.txt"
+        secret.write_text(self.SECRET)
+        hits = self.hits = []
+
+        class Listen(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"<!ENTITY leak 'fetched'>")
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Listen)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        web = f"http://127.0.0.1:{self.server.server_port}"
+        self.doctype = (f'<!DOCTYPE x SYSTEM "{web}/dtd" [<!ENTITY file SYSTEM "{secret.as_uri()}">'
+                        f'<!ENTITY web SYSTEM "{web}/entity">]>')
+
+    def tearDown(self) -> None:
+        import shutil
+
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _poison(self, data: bytes, member: str) -> bytes:
+        """The same archive with the DOCTYPE in ``member`` and both entities where the text MARKER was."""
+        import io
+        import zipfile
+
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                body = zin.read(item.filename)
+                if item.filename == member:
+                    xml = body.decode()
+                    self.assertIn("MARKER", xml)
+                    head, rest = xml.split("?>", 1) if xml.startswith("<?xml") else ("", xml)
+                    xml = (head + "?>" if head else "") + self.doctype + rest.replace("MARKER", "MARKER &file;&web;")
+                    body = xml.encode()
+                zout.writestr(item, body)
+        return out.getvalue()
+
+    def _read(self, read, data: bytes) -> str:
+        from desk_engine.errors import Invalid
+
+        try:
+            return repr(read(data))
+        except Invalid as exc:
+            return f"refused: {exc}"
+
+    def _assert_nothing_leaked(self, text: str) -> None:
+        self.assertNotIn(self.SECRET, text)
+        self.assertNotIn("fetched", text)
+        self.assertEqual(self.hits, [], "the parser fetched an address while reading the file")
+
+    def test_word_document(self) -> None:
+        import io
+
+        import docx
+
+        from desk_engine.knowledge.extract import extract
+
+        doc, buf = docx.Document(), io.BytesIO()
+        doc.add_paragraph("MARKER")
+        doc.save(buf)
+        data = self._poison(buf.getvalue(), "word/document.xml")
+        text = self._read(lambda d: [s.text for s in extract(d, "x.docx")], data)
+        self.assertIn("MARKER", text)
+        self._assert_nothing_leaked(text)
+
+    def test_excel_workbook(self) -> None:
+        import io
+
+        from openpyxl import Workbook
+
+        from desk_engine.data.importer import read_workbook
+        from desk_engine.knowledge.extract import extract
+
+        wb, buf = Workbook(), io.BytesIO()
+        wb.active["A1"] = "MARKER"
+        wb.save(buf)
+        data = self._poison(buf.getvalue(), "xl/sharedStrings.xml")
+        for name, read in (("document upload", lambda d: [s.text for s in extract(d, "x.xlsx")]),
+                           ("dataset import", lambda d: [t.raw for t in read_workbook(d, "x.xlsx")])):
+            with self.subTest(name):
+                text = self._read(read, data)
+                self.assertIn("MARKER", text)       # read, not refused: the test would prove nothing otherwise
+                self._assert_nothing_leaked(text)
+
+
 if __name__ == "__main__":
     unittest.main()

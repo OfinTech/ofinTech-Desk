@@ -65,8 +65,8 @@
 - Secrets are never returned by the API.
 
 **Desktop engine.**
-- Binds to 127.0.0.1 only and requires a per-launch 256-bit token.
-- Requests with a Host other than `localhost`/`127.0.0.1` are refused, which blocks DNS rebinding.
+- Binds to 127.0.0.1 only (or `::1` when `DESK_HOST` says so) and requires a per-launch 256-bit token.
+- Requests with a Host other than `localhost`, `127.0.0.1` or `[::1]` are refused, which blocks DNS rebinding.
 - Stdio MCP servers run with a minimal environment.
 
 **Team Server.**
@@ -176,6 +176,12 @@
   the connection. The configured S3 endpoint and hosts listed in `DESK_EGRESS_ALLOW` are exempt, because they are the
   operator's own services. On a sealed server the guard is replaced by the sealed transport, which allows only the
   private network.
+- IPv6 addresses that carry IPv4 traffic through a relay are judged as external: 6to4 (`2002::/16`), NAT64
+  (`64:ff9b::/96`, `64:ff9b:1::/48`) and Teredo (`2001::/32`). They exist to reach public IPv4 hosts, and blocking them
+  would break IPv6-only networks that use NAT64. The address inside is not checked, so `2002:7f00:1::` (6to4 for
+  127.0.0.1) and `64:ff9b::a00:1` (NAT64 for 10.0.0.1) pass. That matters only where a relay on the server's own
+  network would deliver them to an internal IPv4 host; an operator with such a relay should block these prefixes at
+  the network edge. IPv4-mapped addresses (`::ffff:127.0.0.1`) are judged by the address inside and refused.
 
 **Webhooks.**
 - Telegram: a secret token header. WhatsApp: an HMAC-SHA256 signature with the app secret.

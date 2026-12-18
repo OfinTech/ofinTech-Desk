@@ -625,6 +625,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A desktop engine bound to `::1` refused its own requests.** `DESK_HOST` may be `::1` on the desktop, but the
+  DNS-rebinding guard allowed only `localhost` and `127.0.0.1`, and read the Host header by cutting at the first
+  colon, which leaves `[` of `[::1]:47821`. It now reads a bracketed address whole and allows `[::1]`; anything
+  after the bracket other than a port is refused.
+- **A test guards Word and Excel parsing against XXE.** Nothing in the engine turns XML entity resolution off; that
+  rests on python-docx, lxml and openpyxl keeping their defaults. A `.docx` and an `.xlsx` that declare an external
+  DTD and entities pointing at a local file and a local web server are read through document upload and dataset
+  import; the test fails if the file's text appears or the server is called (`test_adversarial.MaliciousOfficeFiles`).
+- **`docs/SECURITY.md` says which IPv6 relay addresses count as external.** 6to4, NAT64 and Teredo addresses are
+  allowed so IPv6-only networks can reach public IPv4 hosts, and the IPv4 address inside them is not checked.
 - **Links to the repository used its old name, `ofinTech-Dask`.** GitHub redirects them today, but only for as long
   as nobody makes a repository with that name. The issue-template links, CONTRIBUTING, ROADMAP, WANTED, and the
   website's clone command and download button now point at `ofinTech-Desk`.
