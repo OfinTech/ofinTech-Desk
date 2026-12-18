@@ -4,7 +4,9 @@
   ``POST /api/hooks/in/<hook id>``. Each delivery is verified, kept in a log the workspace can read, and can start a
   workflow with the payload as ``{{trigger.data}}``. The sender proves itself with the hook's secret, either as
   ``Authorization: Bearer <secret>`` or as an HMAC-SHA256 of the body in ``X-OfinTech-Signature-256``
-  (``X-Hub-Signature-256`` is accepted too, so senders built for GitHub-style signatures work unchanged).
+  (``X-Hub-Signature-256`` is accepted too, so senders built for GitHub-style signatures work unchanged). A sender
+  that adds ``X-OfinTech-Timestamp`` and signs ``<timestamp>.<body>`` gets replay protection: a stale or repeated
+  delivery is refused.
 * **Outgoing**: when something happens in the workspace (a workflow run, an approval, a file, a forecast approved,
   a cost-centre change…) OfinTech Desk posts a signed JSON event to a URL the administrator set. Events come from
   the audit log, so every outgoing event is also a line a person can read under Settings → Audit log. Deliveries are
@@ -26,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from .config import VERSION
 from .db import dumps, loads, new_id, now
 from .errors import AppError, Forbidden, Invalid, NotFound
-from .security import check_outbound_url, hmac_sha256_hex, new_token, token_hash
+from .security import Recent, check_outbound_url, hmac_sha256_hex, new_token, token_hash
 
 if TYPE_CHECKING:
     from .app import Engine
@@ -36,6 +38,7 @@ log = logging.getLogger("desk.webhooks")
 MAX_IN_BODY = 256 * 1024
 MAX_OUT_PAYLOAD = 64 * 1024
 IN_RATE_PER_MINUTE = 60
+SIGNED_WINDOW = 300                    # seconds a timestamped signature is good for, either side of now
 RETRY_AFTER = [60, 600, 3600]          # seconds between attempts: three retries
 KEEP_DELIVERIES = 500                  # per hook
 
@@ -92,6 +95,7 @@ class Webhooks:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._signed = Recent(2 * SIGNED_WINDOW)     # a timestamp can be up to the window ahead as well as behind
 
     # -- storage --------------------------------------------------------------------------------------------------
     def _row(self, ws_id: str, hook_id: str) -> dict[str, Any]:
@@ -215,16 +219,32 @@ class Webhooks:
     def _secret(self, row: dict[str, Any]) -> str:
         return str(self.engine.secrets.get(row["secret_id"], workspace_id=row["workspace_id"]).get("secret", ""))
 
-    def verify_incoming(self, row: dict[str, Any], headers: dict[str, str], body: bytes) -> bool:
-        """Bearer secret (hash compare) or an HMAC-SHA256 signature of the body, both in constant time."""
+    def verify_incoming(self, row: dict[str, Any], headers: dict[str, str], body: bytes) -> str | None:
+        """None when the delivery proves itself, otherwise why not. Bearer secret (hash compare) or an HMAC-SHA256
+        signature, both in constant time. With ``X-OfinTech-Timestamp`` the signature covers ``<timestamp>.<body>``
+        and the timestamp must be within five minutes, so a captured delivery stops working; without it the
+        signature covers the body alone, as senders built for GitHub-style signatures expect."""
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
-            return hmac.compare_digest(token_hash(auth[7:].strip()), row["secret_hash"] or "")
+            ok = hmac.compare_digest(token_hash(auth[7:].strip()), row["secret_hash"] or "")
+            return None if ok else "missing or wrong secret"
         signature = headers.get("x-ofintech-signature-256") or headers.get("x-hub-signature-256") or ""
-        if signature.startswith("sha256="):
-            expected = "sha256=" + hmac_sha256_hex(self._secret(row), body)
-            return hmac.compare_digest(signature, expected)
-        return False
+        if not signature.startswith("sha256="):
+            return "missing or wrong secret"
+        stamp = headers.get("x-ofintech-timestamp")
+        signed = body if stamp is None else stamp.encode() + b"." + body
+        if not hmac.compare_digest(signature, "sha256=" + hmac_sha256_hex(self._secret(row), signed)):
+            return "missing or wrong secret"
+        if stamp is not None and not (stamp.isdecimal() and abs(time.time() - int(stamp)) <= SIGNED_WINDOW):
+            return "timestamp too old or in the future"
+        return None
+
+    def first_delivery(self, row: dict[str, Any], headers: dict[str, str]) -> bool:
+        """False when this exact timestamped signature was accepted already: a replay inside the five minutes."""
+        if "x-ofintech-timestamp" not in headers:
+            return True
+        signature = headers.get("x-ofintech-signature-256") or headers.get("x-hub-signature-256") or ""
+        return self._signed.first(f"{row['id']}:{signature}")
 
     def rate_limited(self, hook_id: str) -> bool:
         q, t = self._hits[hook_id], time.monotonic()
@@ -270,12 +290,12 @@ class Webhooks:
         self._trim(row["id"])
         return {"delivery_id": did, "status": status, "run_id": run_id}
 
-    def record_rejected(self, row: dict[str, Any], reason: str) -> None:
+    def record_rejected(self, row: dict[str, Any], reason: str, http_status: int = 401) -> None:
         ts = now()
         self.engine.db.insert("webhook_deliveries", {
             "id": new_id("wd_"), "webhook_id": row["id"], "workspace_id": row["workspace_id"], "direction": "in",
-            "event": None, "status": "rejected", "http_status": 401, "attempts": 1, "payload": None, "response": reason,
-            "created_at": ts, "finished_at": ts})
+            "event": None, "status": "rejected", "http_status": http_status, "attempts": 1, "payload": None,
+            "response": reason, "created_at": ts, "finished_at": ts})
         self.engine.db.update("webhooks", row["id"], {"last_delivery_at": ts, "last_status": "rejected"})
         self._trim(row["id"])
 

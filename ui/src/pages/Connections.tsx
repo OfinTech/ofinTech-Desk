@@ -489,10 +489,13 @@ function McpServers(): ReactNode {
               <tbody>{s.tools.map((t: any) => {
                 const policy = s.tool_policy[t.name] || s.default_policy;
                 return (
-                  <tr key={t.name}><td><strong>{t.name}</strong>{t.read_only && <span className="tag green" style={{ marginInlineStart: 6 }}>{tr("read-only")}</span>}</td>
+                  <tr key={t.name}><td><strong>{t.name}</strong>{t.read_only && <span className="tag" style={{ marginInlineStart: 6 }}>{tr("server says read-only")}</span>}</td>
                     <td className="small">{t.description}</td>
-                    <td><select className="select" value={policy} disabled={!admin} aria-label={tr("Policy for {0}", { 0: t.name })} onChange={(e) =>
-                      run(() => patch(wsPath(ws, `/mcp-servers/${s.id}`), { tool_policy: { ...s.tool_policy, [t.name]: e.target.value } })).then(data.reload)}>
+                    <td><select className="select" value={policy} disabled={!admin} aria-label={tr("Policy for {0}", { 0: t.name })} onChange={(e) => {
+                      // the read-only flag is the server's own claim: Desk cannot see what the tool does on that server
+                      if (e.target.value === "auto" && !window.confirm(tr("OfinTech Desk cannot check what {0} does. The server says it only reads, but it runs on that server, which could move money or change records. Run it without asking only if you trust this server.", { 0: t.name }))) return;
+                      run(() => patch(wsPath(ws, `/mcp-servers/${s.id}`), { tool_policy: { ...s.tool_policy, [t.name]: e.target.value } })).then(data.reload);
+                    }}>
                       <option value="ask">{tr("Ask for approval")}</option>
                       <option value="auto" disabled={!t.read_only}>{tr("Run without asking")}</option>
                       <option value="off">{tr("Don't use")}</option></select></td></tr>

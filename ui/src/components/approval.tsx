@@ -31,8 +31,10 @@ export function Approval({ approval, onDecided }: { approval: any; onDecided: (a
       </div>
       <div className="vbody">{approval.summary}</div>
       {!ofAgent && approval.arguments && Object.keys(approval.arguments).length > 0 && approval.tool !== "workflow.approval" && (
-        <details className="small"><summary className="muted">{tr("Exact arguments")}</summary>
-          <pre className="xs" style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(approval.arguments, null, 2)}</pre></details>
+        // open while it waits: the summary above is a shortened view (it cuts long text and leaves fields such as cc
+        // out), and these arguments are exactly what runs when it is approved
+        <details className="small" open={pending}><summary className="muted">{tr("Exact arguments")}</summary>
+          <pre className="xs" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto" }}>{JSON.stringify(approval.arguments, null, 2)}</pre></details>
       )}
       {pending && ofAgent && <p className="small" style={{ margin: "10px 0 0" }}>
         {mayDecide ? <a className="btn small primary" href={`#/agents/approvals?approval=${approval.id}`}>{tr("Read it and decide")}</a>

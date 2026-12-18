@@ -24,6 +24,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   kind of question, and fails if a score drops below its floor. `python -m tests.retrieval_bench` runs the same
   questions with a real embedding model, for hybrid figures; it is not part of the build. The first keyword figures
   are in `docs/KNOWLEDGE.md`.
+- **An evaluation of the catalog's agents on the synthetic books.** `engine/tests/catalog_eval.py` runs an agent
+  started from each file of the catalog on Alpha Trading's books and reports, for every figure of its result,
+  whether it is one of the books' worked answers (`expected.json`, to the cent) and what the Desk's own figure check
+  found. The build runs it with hand-written replies and a scripted model (`engine/tests/test_catalog_eval.py`);
+  `python -m tests.catalog_eval --base-url <url> --model <model>` runs it with a real model by hand. The books hold
+  no forecast and no cost centre, so two of the five files have nothing to compare yet. See
+  `docs/agent-studio/06-financial-integrity.md`.
 
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
@@ -586,6 +593,23 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **Signed deliveries can no longer be replayed.** An incoming webhook checked the signature of the body and
+  nothing else, so a captured delivery passed again and started its workflow again. A sender can now add
+  `X-OfinTech-Timestamp` and sign `<timestamp>.<body>`: a delivery more than five minutes from the server's clock
+  is refused (`401`), and the same one a second time gets `409 duplicate`. Senders that sign the body alone, or use
+  the bearer form, work as before without that protection. Telegram updates and WhatsApp messages are acted on once
+  per update or message id for 24 hours, which also stops Meta's retries from answering a message twice. The memory
+  of what was seen is per process and is lost on restart. `docs/WEBHOOKS.md`.
+- **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
+  arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
+  and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
+  call could add a recipient or text the approver never saw. While the approval is pending, the arguments that run
+  are now shown open beside the buttons, in a scrolling box for long ones.
+- **An MCP tool's read-only flag is shown as the server's claim.** The Connections page showed a green *read-only*
+  tag on tools the MCP server marks `readOnlyHint`, and only those tools can be set to *Run without asking*. The flag
+  comes from the server and OfinTech Desk cannot check it, so a server could mark a tool that moves money as
+  read-only. The tag now reads *server says read-only*, and choosing *Run without asking* asks the admin to confirm
+  that they trust the server. What runs unattended is unchanged.
 - **English until a person chooses another language** (#67). The app and the website started in the browser's
   language, so a browser set to Arabic got an Arabic interface nobody had asked for, and the website wrote that
   guess into storage where it then looked like a choice. Both now start in English. The app keeps a language
@@ -605,6 +629,12 @@ migrations are applied automatically on start-up and are never rewritten once re
   (a POST) confirms, because mail scanners open every link in a message. When Google joins an existing account, the
   account's password is removed and its sessions, unused password-reset links and MCP keys end, so whoever set the
   password loses access; the owner can set a new password with *Forgot password*.
+- **Links to the repository used its old name, `ofinTech-Dask`.** GitHub redirects them today, but only for as long
+  as nobody makes a repository with that name. The issue-template links, CONTRIBUTING, ROADMAP, WANTED, and the
+  website's clone command and download button now point at `ofinTech-Desk`.
+- **The README said anything that leaves the conversation waits for approval.** New dashboards, workbooks and
+  reports in the workspace do not wait (they need the editor role), so the line now says what does: actions that
+  leave the workspace and edits to your own files, with a link to the full list in `docs/SECURITY.md`.
 - **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
   in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
   The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a
