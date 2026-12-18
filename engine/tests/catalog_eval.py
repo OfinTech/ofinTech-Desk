@@ -17,7 +17,7 @@ cannot be switched on with these books is reported as not run, and one for which
 is reported as having nothing to compare; neither counts as a pass or a failure.
 
 The build runs it with a scripted model (``tests/fixtures/catalog_eval_replies.json``, read by ``FakeLLM``): no
-network and no key. Those replies are written by hand, so a pass in the build shows that the run and the scoring
+network and no key. Those replies are fixed, so a pass in the build shows that the run and the scoring
 work, not that a model reports the books well. To measure a model, run it by hand:
 
     python -m tests.catalog_eval --base-url http://localhost:11434/v1 --model <model>
@@ -38,7 +38,8 @@ from typing import Any
 from desk_engine.agent import figures as check
 from desk_engine.studio import catalog, figures, portable, sample
 
-EXPECTED = json.loads((Path(sample.__file__).resolve().parent / "sample_data" / "expected.json").read_text(encoding="utf-8"))
+DATA = Path(sample.__file__).resolve().parent / "sample_data"
+EXPECTED = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
 ALPHA = EXPECTED["alpha"]
 MONTH = ALPHA["month"]
 REPLIES = Path(__file__).parent / "fixtures" / "catalog_eval_replies.json"
@@ -67,7 +68,6 @@ def _accounts(*names: str) -> dict[str, float]:
 
 
 # What the books say each file's agent should report about November 2026, by what its responsibilities ask for.
-# Only what expected.json holds is here: the books have no forecast and no cost centres, so two files have none.
 ANSWERS: dict[str, dict[str, float]] = {
     "bank-reconciliation-watch": {
         "statement closing balance": ALPHA["bank"]["statement_closing"],
@@ -75,7 +75,9 @@ ANSWERS: dict[str, dict[str, float]] = {
         "statement less ledger": ALPHA["bank"]["statement_less_ledger"],
         **_bank_items(),
     },
-    "forecast-against-actuals": {},
+    "forecast-against-actuals": {
+        f"{name}, {kind}": value for name, line in ALPHA["forecast"].items() for kind, value in line.items()
+    },
     "ledger-hygiene-check": {
         **{f"entered twice: {d['supplier']}": d["amount"] for d in ALPHA["duplicates"]["bills_entered_twice"]},
         **{f"paid twice: {d['supplier']}": d["amount"] for d in ALPHA["duplicates"]["bills_paid_twice"]},
@@ -85,10 +87,10 @@ ANSWERS: dict[str, dict[str, float]] = {
         f"revenue, {MONTH}": ALPHA["sales"]["month"],
         **_accounts("Marketing", "Cost of Goods", "Training"),
     },
-    "project-cost-watch": {},
+    "project-cost-watch": {
+        f"{name}, {kind}": value for name, centre in ALPHA["cost_centres"].items() for kind, value in centre.items()
+    },
 }
-NO_ANSWERS = {"forecast-against-actuals": "the books hold no forecast",
-              "project-cost-watch": "the books hold no cost centre"}
 
 
 def _is(stated: check.Figure, answer: float) -> bool:
@@ -170,7 +172,7 @@ def run_one(h: Any, ws: str, entry_id: str, script: list[Any] | None = None, tim
     switched = h.client.post(f"/api/w/{ws}/agents/{made['id']}/activate")
     if switched.status_code != 200:
         codes = sorted({d.get("code", "") for d in switched.json().get("details", [])})
-        return {"verdict": NOT_RUN, "why": f"{NO_ANSWERS.get(entry_id, 'it cannot be switched on')}: "
+        return {"verdict": NOT_RUN, "why": "it cannot be switched on: "
                                            f"{switched.json().get('error')} {', '.join(codes)}".strip()}
     if script is not None:
         h.llm.script = list(script)
@@ -190,8 +192,6 @@ def run_one(h: Any, ws: str, entry_id: str, script: list[Any] | None = None, tim
         last = said[-1]["payload"] if said else {}
         provenance = last.get("figure_provenance") if isinstance(last.get("figure_provenance"), list) else None
     out = score(provenance, figures.of_run(h.engine, run), answers)
-    if out["verdict"] == NOTHING and entry_id in NO_ANSWERS:
-        out["why"] = NO_ANSWERS[entry_id]
     if run["status"] not in {"done", "waiting_approval"}:
         out |= {"verdict": FAIL, "why": f"the run ended {run['status']}"}
     return out
@@ -203,7 +203,13 @@ def new_workspace(h: Any) -> str:
                                                "fiscal_year_start_month": 1, "accounting_framework": "IFRS",
                                                "timezone": "Asia/Riyadh"})["id"]
     me = h.api("GET", "/api/session")["user"]["id"]
-    sample.load(h.engine, ws, me, "alpha")
+    ledger = sample.load(h.engine, ws, me, "alpha")[0]
+    # Only in the disposable evaluation workspace: these are saved items, not uploaded datasets.
+    inputs = json.loads((DATA / "alpha" / "planning.json").read_text(encoding="utf-8"))
+    dataset = {"dataset_id": ledger["id"]}
+    h.api("POST", f"/api/w/{ws}/forecasts", json=inputs["forecast"] | dataset)
+    for centre in inputs["cost_centres"]:
+        h.api("POST", f"/api/w/{ws}/cost-centres", json=centre | dataset)
     return ws
 
 

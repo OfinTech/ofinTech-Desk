@@ -309,10 +309,12 @@ Desk's own check traced it (`agent/figures.py`, `studio/figures.py`). A file pas
 of its answers, the check traced every figure, and a check was kept. A result with no figures has nothing to
 compare and does not pass.
 
-The books hold no forecast and no cost centre, so `forecast-against-actuals` is run but has no answer to compare,
-and `project-cost-watch` cannot be switched on: the report says so for each instead of a pass or a failure.
+The evaluation saves the November forecast and two cost centres from `alpha/planning.json` in its temporary
+workspace. `forecast-against-actuals` compares revenue, cost of sales and net profit with the forecast, including
+the difference on each line. `project-cost-watch` reports Marketing's cost, budget and remaining amount and
+Training's cost. Training has no budget. The generator calculates these answers separately in `expected.json`.
 
-The build runs it with hand-written replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
+The build runs it with fixed replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
 model, with no network and no key (`engine/tests/test_catalog_eval.py`). That shows the run and the scoring work,
 and that a result one cent off, rounded to a whole number, holding a figure found in nothing the agent read, or
 holding no figure, does not pass. It says nothing of how well a model does. For that, run it by hand with the
