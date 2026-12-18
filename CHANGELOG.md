@@ -586,6 +586,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **Signed deliveries can no longer be replayed.** An incoming webhook checked the signature of the body and
+  nothing else, so a captured delivery passed again and started its workflow again. A sender can now add
+  `X-OfinTech-Timestamp` and sign `<timestamp>.<body>`: a delivery more than five minutes from the server's clock
+  is refused (`401`), and the same one a second time gets `409 duplicate`. Senders that sign the body alone, or use
+  the bearer form, work as before without that protection. Telegram updates and WhatsApp messages are acted on once
+  per update or message id for 24 hours, which also stops Meta's retries from answering a message twice. The memory
+  of what was seen is per process and is lost on restart. `docs/WEBHOOKS.md`.
 - **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
   arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
   and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a

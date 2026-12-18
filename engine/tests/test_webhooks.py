@@ -80,6 +80,38 @@ class Incoming(unittest.TestCase):
         self.assertEqual(self.anon.post(url, content=body, headers={"authorization": f"Bearer {new}"}).status_code, 401)
         self.assertEqual(h.api("GET", f"/api/w/{ws}/webhooks")["webhooks"], [])
 
+    def test_timestamped_signature_refuses_replays_and_stale_deliveries(self) -> None:
+        h, ws = self.h, self.ws
+        hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP"})
+        url, secret = f"/api/hooks/in/{hook['id']}", hook["secret"]
+        body = json.dumps({"invoice": "INV-77"}).encode()
+
+        def signed(stamp: int, sign_body: bytes = body) -> dict[str, str]:
+            return {"x-ofintech-timestamp": str(stamp),
+                    "x-ofintech-signature-256": "sha256=" + hmac_sha256_hex(secret, f"{stamp}.".encode() + sign_body)}
+
+        fresh = signed(int(time.time()))
+        self.assertEqual(self.anon.post(url, content=body, headers=fresh).status_code, 202)
+        # the identical request again is a replay
+        r = self.anon.post(url, content=body, headers=fresh)
+        self.assertEqual((r.status_code, r.json()["error"]), (409, "duplicate"))
+        # a body-only signature does not pass with a timestamp: the timestamp cannot be swapped for a new one
+        body_only = "sha256=" + hmac_sha256_hex(secret, body)
+        moved = {"x-ofintech-timestamp": str(int(time.time()) + 1), "x-ofintech-signature-256": body_only}
+        self.assertEqual(self.anon.post(url, content=body, headers=moved).status_code, 401)
+        # stale, from the future, not a number
+        self.assertEqual(self.anon.post(url, content=body, headers=signed(int(time.time()) - 600)).status_code, 401)
+        self.assertEqual(self.anon.post(url, content=body, headers=signed(int(time.time()) + 600)).status_code, 401)
+        bad = {"x-ofintech-timestamp": "soon",
+               "x-ofintech-signature-256": "sha256=" + hmac_sha256_hex(secret, b"soon." + body)}
+        self.assertEqual(self.anon.post(url, content=body, headers=bad).status_code, 401)
+        # without a timestamp the body-only signature still works, as before
+        self.assertEqual(self.anon.post(url, content=body, headers={"x-ofintech-signature-256": body_only}).status_code, 202)
+        reasons = [d["response"] for d in h.api("GET", f"/api/w/{ws}/webhooks/{hook['id']}/deliveries")]
+        stale = "timestamp too old or in the future"
+        self.assertEqual(reasons, [None, stale, stale, stale, "missing or wrong secret",
+                                   "already received: same timestamp and signature", None])
+
     def test_rate_limit_and_other_workspace(self) -> None:
         h, ws = self.h, self.ws
         hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP"})

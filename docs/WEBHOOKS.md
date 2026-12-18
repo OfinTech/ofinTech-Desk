@@ -34,13 +34,26 @@ as the key: `X-OfinTech-Signature-256: sha256=<hex>` (`X-Hub-Signature-256`, Git
 accepted too). The optional `X-OfinTech-Event` header names the event; without it, the JSON's `event` or `type`
 field is used.
 
+**Replay protection.** A signature of the body alone stays valid for ever, so anyone who captures a delivery can
+send it again. Senders that can should add the time, in Unix seconds, and sign it with the body:
+
+```http
+X-OfinTech-Timestamp: 1761600000
+X-OfinTech-Signature-256: sha256=<HMAC-SHA256 of "1761600000." followed by the body, with the secret, hex>
+```
+
+The server then refuses a delivery whose timestamp is more than five minutes from its own clock (`401`, logged as
+*timestamp too old or in the future*) and one it has already accepted with the same timestamp and signature (`409`,
+`{"error": "duplicate"}`). A retry after a failure should sign again with a new timestamp. Without the header the
+body-only signature and the bearer form work as before, with no replay protection.
+
 Responses:
 
 | Status | Meaning |
 |---|---|
 | `202` | recorded: `{"delivery_id": "wd_…", "status": "received" \| "workflow_started", "run_id": "wr_…" \| null}` |
-| `401` | unknown webhook or wrong secret (the two cannot be told apart); the attempt is logged as *rejected* |
-| `409` | the webhook is switched off |
+| `401` | unknown webhook, wrong secret or a stale timestamp (cannot be told apart); the attempt is logged as *rejected* |
+| `409` | the webhook is switched off, or `duplicate`: this timestamped delivery was already received |
 | `413` | more than 256 KB |
 | `429` | more than 60 deliveries a minute for this webhook |
 
