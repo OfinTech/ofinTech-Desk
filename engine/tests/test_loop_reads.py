@@ -50,9 +50,12 @@ class LoopReads(unittest.TestCase):
 
     def test_a_slow_database_does_not_stall_the_loop_for_the_whole_turn(self) -> None:
         orig_all = Database.all
+        on_loop: list[str] = []
 
         def slow_all(self_, sql, params=()):
             if "FROM messages" in sql or "FROM connections" in sql or "FROM datasets" in sql:
+                if threading.get_ident() == self.loop_ident:
+                    on_loop.append(sql)
                 time.sleep(0.15)                        # a big history, a locked table
             return orig_all(self_, sql, params)
         lags = []
@@ -75,7 +78,10 @@ class LoopReads(unittest.TestCase):
                 time.sleep(0.02)
             stop.set()
             th.join()
-        self.assertLess(max(lags), 0.12, f"/health waited {max(lags):.2f}s behind the agent's reads")
+        # Catch even one inline read, whether or not a probe happened to overlap it. The separate
+        # responsiveness check can then allow for scheduling delays on a busy CI runner.
+        self.assertEqual(on_loop, [], "a slowed read ran on the event loop")
+        self.assertLess(max(lags), 0.30, f"/health waited {max(lags):.2f}s behind the agent's reads")
         self.assertEqual(self.h.api("GET", f"/api/w/{self.ws}/threads/{t}")["run"]["status"], "done")
 
 
