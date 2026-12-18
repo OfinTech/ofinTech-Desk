@@ -124,6 +124,9 @@ async def telegram_hook(request: Request) -> Response:
         return PlainTextResponse("too large", status_code=413)
     except json.JSONDecodeError:
         return PlainTextResponse("bad request", status_code=400)
+    # the secret header never changes, so a captured update would pass again: act on each update id once
+    if isinstance(update, dict) and not engine.channels.seen.first(f"{cid}:tg:{update.get('update_id')}"):
+        return JSONResponse({"ok": True})
     import asyncio
 
     asyncio.get_running_loop().create_task(engine.channels.handle_telegram_update(conn, update))
@@ -371,13 +374,19 @@ async def incoming_webhook(request: Request) -> Response:
         body = await read_body(request, HOOK_MAX_BYTES)
     except BodyTooLarge:
         return JSONResponse({"error": "too_large", "message": "At most 256 KB per delivery."}, status_code=413)
-    if not engine.webhooks.verify_incoming(hook, dict(request.headers), body):
-        engine.webhooks.record_rejected(hook, "missing or wrong secret")
+    headers = dict(request.headers)
+    reason = engine.webhooks.verify_incoming(hook, headers, body)
+    if reason:
+        engine.webhooks.record_rejected(hook, reason)
         return deny
     if engine.webhooks.rate_limited(hook["id"]):
         return JSONResponse({"error": "rate_limited", "message": "At most 60 deliveries a minute."}, status_code=429)
     if not hook["enabled"]:
         return JSONResponse({"error": "disabled", "message": "This webhook is switched off."}, status_code=409)
+    # last, so a sender that retries after a 429 or 409 is not taken for a replay
+    if not engine.webhooks.first_delivery(hook, headers):
+        engine.webhooks.record_rejected(hook, "already received: same timestamp and signature", 409)
+        return JSONResponse({"error": "duplicate", "message": "This delivery was already received."}, status_code=409)
     event = (request.headers.get("x-ofintech-event") or request.headers.get("x-github-event") or "")[:80] or None
     result = engine.webhooks.receive(hook, event, body)
     return JSONResponse(result, status_code=202)
