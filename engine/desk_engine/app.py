@@ -353,8 +353,14 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         if self.engine.settings.is_desktop:
-            host = dict(scope.get("headers", [])).get(b"host", b"").decode().split(":")[0]
-            if host not in {"127.0.0.1", "localhost"}:
+            raw = dict(scope.get("headers", [])).get(b"host", b"").decode()
+            # an IPv6 address comes in brackets, "[::1]:47821"; cutting at the first colon would leave "["
+            end = raw.find("]")
+            if raw.startswith("["):
+                host = raw[:end + 1] if end > 0 and raw[end + 1:end + 2] in ("", ":") else ""
+            else:
+                host = raw.split(":")[0]
+            if host not in {"127.0.0.1", "localhost", "[::1]"}:
                 await PlainTextResponse("Forbidden host", status_code=403)(scope, receive, send)
                 return
 

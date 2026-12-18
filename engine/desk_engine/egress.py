@@ -197,35 +197,31 @@ class PrivateNetworkGuard(httpx.AsyncBaseTransport):
     window. Hosts the operator lists in DESK_EGRESS_ALLOW, and the configured S3 endpoint, are exempt because they are
     the operator's own infrastructure. A name that does not resolve is let through: nothing can be reached at it,
     and the connection fails on its own with the ordinary error.
-    """
 
-    CACHE_SECONDS = 60
+    The name is resolved again for every request, with no cache of the verdict: a cached "external" let a name that
+    rebinds to an internal address through for as long as it was kept. The connection itself still resolves the name
+    once more, so a name that answers differently within milliseconds is not caught here; pinning the connection to
+    the address judged would be the complete fix.
+    """
 
     def __init__(self, inner: httpx.AsyncBaseTransport | None, allow: frozenset[str] = frozenset()) -> None:
         self.inner = inner or httpx.AsyncHTTPTransport()
         self.allow = frozenset(h.lower() for h in allow)
         self.blocked: list[str] = []
-        self._cache: dict[str, tuple[float, bool]] = {}
 
     def _exempt(self, host: str) -> bool:
         return host in self.allow or any(host.endswith("." + a) for a in self.allow)
 
     async def _internal(self, host: str) -> bool:
         import asyncio
-        import time
 
         if _ip(host) is not None:
             return _ip_internal(host)
-        hit = self._cache.get(host)
-        if hit and hit[0] > time.monotonic():
-            return hit[1]
         try:
             infos = await asyncio.to_thread(socket.getaddrinfo, host, None, proto=socket.IPPROTO_TCP)
         except OSError:
             return False
-        internal = any(_ip_internal(i[4][0]) for i in infos)
-        self._cache[host] = (time.monotonic() + self.CACHE_SECONDS, internal)
-        return internal
+        return any(_ip_internal(i[4][0]) for i in infos)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = (request.url.host or "").strip("[]").lower().rstrip(".")
