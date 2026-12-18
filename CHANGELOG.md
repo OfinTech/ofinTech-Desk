@@ -24,6 +24,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   kind of question, and fails if a score drops below its floor. `python -m tests.retrieval_bench` runs the same
   questions with a real embedding model, for hybrid figures; it is not part of the build. The first keyword figures
   are in `docs/KNOWLEDGE.md`.
+- **An evaluation of the catalog's agents on the synthetic books.** `engine/tests/catalog_eval.py` runs an agent
+  started from each file of the catalog on Alpha Trading's books and reports, for every figure of its result,
+  whether it is one of the books' worked answers (`expected.json`, to the cent) and what the Desk's own figure check
+  found. The build runs it with hand-written replies and a scripted model (`engine/tests/test_catalog_eval.py`);
+  `python -m tests.catalog_eval --base-url <url> --model <model>` runs it with a real model by hand. The books hold
+  no forecast and no cost centre, so two of the five files have nothing to compare yet. See
+  `docs/agent-studio/06-financial-integrity.md`.
 
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
