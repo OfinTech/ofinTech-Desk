@@ -586,6 +586,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **The private-network guard no longer remembers that a host was external.** On a Team Server, every outgoing
+  request is checked against the private network when it is made, but the answer for a name was kept for 60
+  seconds. A name that answered a public address and then rebound to an internal one (`127.0.0.1`, the cloud
+  metadata address) was let through for the rest of that minute. The name is now resolved and judged again for
+  every request. The connection still resolves the name once more after the check, so a name that answers
+  differently within milliseconds is not caught; connecting to the address that was judged would close that too.
 - **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
   arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
   and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
