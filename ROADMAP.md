@@ -80,8 +80,8 @@ Two, both of which the documentation already admits in its own words:
 ## Picking something up
 
 1. [`docs/WANTED.md`](docs/WANTED.md) — the named gaps, with the folder each one goes in.
-2. [`good first issue`](https://github.com/OfinTech/ofinTech-Dask/labels/good%20first%20issue) ·
-   [`help wanted`](https://github.com/OfinTech/ofinTech-Dask/labels/help%20wanted)
+2. [`good first issue`](https://github.com/OfinTech/ofinTech-Desk/labels/good%20first%20issue) ·
+   [`help wanted`](https://github.com/OfinTech/ofinTech-Desk/labels/help%20wanted)
 3. [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to run it, what a pull request is checked against, and that an
    issue or a pull request written in Arabic is as welcome as one in English.
 
