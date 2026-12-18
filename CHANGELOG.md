@@ -632,6 +632,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **The tenant isolation test checks memories again.** Since migration 34 an insert into `memories` calls
+  `desk_index_text`, which the test's own connection did not have, so no memory was planted and no route was checked
+  for serving another workspace's memories; the test only printed a line. The connection now registers the function,
+  and the test fails, naming the table, when any table it checks cannot be planted.
+  (`tests/test_tenant_isolation.py`, #171.)
 - **Derived amounts shown to the cent must agree exactly.** The figure check rejects cent-off sums and
   differences while retaining rounding tolerance when any amount is shown at coarser precision.
 - **Google sign-in no longer joins an account whose e-mail address was never confirmed.** A password sign-up did not
