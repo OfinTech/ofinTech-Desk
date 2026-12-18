@@ -139,6 +139,46 @@ class WhatsAppChannel(unittest.TestCase):
         self.assertEqual(self.sent[0]["to"], "447700900999")
         self.assertIn("Linked to the workspace 'Acme'", self.sent[0]["text"]["body"])
         self.assertEqual(h.engine.db.scalar("SELECT COUNT(*) FROM channel_links"), 1)
+        # the same signed body again (a replay, or Meta retrying) is accepted but not acted on
+        r = c.post(f"/hooks/whatsapp/{cid}", content=body, headers={"x-hub-signature-256": sig})
+        self.assertEqual(r.status_code, 200)
+        time.sleep(0.3)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_telegram_webhook_acts_on_each_update_once(self) -> None:
+        h, sent = self.h, []
+        tg = f"https://api.telegram.org/bot{BOT}"
+        h.router.add("POST", f"{tg}/getMe", {"ok": True, "result": {"id": 1, "username": "acme_fin_bot"}})
+        h.router.add("POST", f"{tg}/setWebhook", {"ok": True, "result": True})
+        h.router.add("POST", f"{tg}/sendMessage", lambda req: (sent.append(json.loads(req.content)),
+                                                               httpx.Response(200, json={"ok": True, "result": {}}))[1])
+        r = h.api("POST", f"/api/w/{self.ws}/connections/telegram", json={"bot_token": BOT})
+        self.assertEqual(r["mode"], "webhook")
+        cid = r["id"]
+        conn = h.engine.db.one("SELECT * FROM connections WHERE id = ?", (cid,))
+        token = h.engine.secrets.get(conn["secret_id"], workspace_id=self.ws)["webhook_secret"]
+
+        def post(update_id: int) -> int:
+            update = {"update_id": update_id, "message": {"chat": {"id": 42, "type": "private"},
+                                                          "from": {"first_name": "Sam"}, "text": "hello"}}
+            return h.client.post(f"/hooks/telegram/{cid}", json=update,
+                                 headers={"x-telegram-bot-api-secret-token": token}).status_code
+
+        self.assertEqual(post(7), 200)
+        for _ in range(100):
+            if sent:
+                break
+            time.sleep(0.05)
+        self.assertIn("not linked", sent[0]["text"])
+        self.assertEqual(post(7), 200)      # replayed: answered, not acted on
+        time.sleep(0.3)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(post(8), 200)      # the next update still is
+        for _ in range(100):
+            if len(sent) == 2:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(sent), 2)
 
     def test_whatsapp_needs_https(self) -> None:
         h2 = Harness(mode="desktop", public_url="http://localhost:47821")

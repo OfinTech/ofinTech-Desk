@@ -16,7 +16,7 @@ import httpx2 as httpx
 
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Forbidden, Invalid, NotConfigured, UpstreamError
-from ..security import new_token, token_hash
+from ..security import Recent, new_token, token_hash
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("desk.channels")
 PAIRING_TTL = 15 * 60
 MAX_LEN = 4000
+SEEN_FOR = 24 * 3600        # how long Telegram update ids and WhatsApp message ids are remembered, against replays
 
 
 def chunks(text: str, size: int = MAX_LEN) -> list[str]:
@@ -108,6 +109,7 @@ class Channels:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self.offsets: dict[str, int] = {}
+        self.seen = Recent(SEEN_FOR)
 
     # -- setup -------------------------------------------------------------------------------------
     def _check_open(self, ws_id: str) -> None:
@@ -371,6 +373,8 @@ class Channels:
                     continue
                 names = {c.get("wa_id"): (c.get("profile") or {}).get("name", "") for c in value.get("contacts", [])}
                 for m in value.get("messages", []):
+                    if m.get("id") and not self.seen.first(f"{conn['id']}:wa:{m['id']}"):
+                        continue        # Meta retries a delivery it thinks failed; a replayed body carries old ids
                     if m.get("type") != "text":
                         await self.reply(conn, m.get("from", ""), "Please send text messages; files are not supported here yet.")
                         continue
