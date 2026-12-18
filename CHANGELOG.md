@@ -593,6 +593,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **The private-network guard no longer remembers that a host was external.** On a Team Server, every outgoing
+  request is checked against the private network when it is made, but the answer for a name was kept for 60
+  seconds. A name that answered a public address and then rebound to an internal one (`127.0.0.1`, the cloud
+  metadata address) was let through for the rest of that minute. The name is now resolved and judged again for
+  every request. The connection still resolves the name once more after the check, so a name that answers
+  differently within milliseconds is not caught; connecting to the address that was judged would close that too.
 - **Signed deliveries can no longer be replayed.** An incoming webhook checked the signature of the body and
   nothing else, so a captured delivery passed again and started its workflow again. A sender can now add
   `X-OfinTech-Timestamp` and sign `<timestamp>.<body>`: a delivery more than five minutes from the server's clock

@@ -69,6 +69,20 @@ class NetworkPolicyEvasion(unittest.TestCase):
                 self._get(guard, "http://dual.attacker.test/")
         self.assertEqual(seen, ["http://honest.example.test/"])
 
+    def test_a_name_that_rebinds_after_a_public_answer_is_blocked(self) -> None:
+        """The guard used to remember 'external' for 60 seconds, so a name that answered a public address and then an
+        internal one was let through on the second request. Each request is judged on a fresh answer."""
+        from desk_engine.egress import EgressBlocked
+
+        guard, seen = self._guard()
+        public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        metadata = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))]
+        with mock.patch("desk_engine.egress.socket.getaddrinfo", side_effect=[public, metadata]):
+            self.assertEqual(self._get(guard, "http://rebind.attacker.test/"), 200)
+            with self.assertRaises(EgressBlocked):
+                self._get(guard, "http://rebind.attacker.test/latest/meta-data/")
+        self.assertEqual(seen, ["http://rebind.attacker.test/"])
+
     def test_redirect_from_a_public_host_to_a_private_one_is_blocked(self) -> None:
         from desk_engine.egress import EgressBlocked, PrivateNetworkGuard
 
