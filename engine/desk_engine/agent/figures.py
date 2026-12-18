@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from itertools import combinations
+from math import isfinite
 from typing import Any
 
 COUNT_UNITS = ("days", "day", "months", "month", "weeks", "week", "years", "year", "invoices", "invoice", "bills",
@@ -158,7 +160,17 @@ def _derived(a: Figure, verified: list[Figure]) -> dict[str, Any] | None:
             if a.kind == "ratio" and q.value:
                 cands.append(("ratio", p.value / q.value, 0.0))
             for op, val, half in cands:
-                if abs(abs(a.value) - abs(val)) <= a.half_unit + half + 1e-9 * max(1.0, abs(val)):
+                if (op in ("sum", "difference") and a.kind == p.kind == q.kind == "amount"
+                        and max(a.half_unit, p.half_unit, q.half_unit) <= 0.005):
+                    # Cent-precision amounts are exact. Do not accumulate rounding or scale a float tolerance.
+                    if not all(isfinite(f.value) for f in (a, p, q)):
+                        continue
+                    actual, first, second = (Decimal(str(f.value)) for f in (a, p, q))
+                    expected = first + second if op == "sum" else first - second
+                    matched = abs(actual) == abs(expected)
+                else:
+                    matched = abs(abs(a.value) - abs(val)) <= a.half_unit + half + 1e-9 * max(1.0, abs(val))
+                if matched:
                     return {"op": op, "of": [p.raw, q.raw]}
     return None
 

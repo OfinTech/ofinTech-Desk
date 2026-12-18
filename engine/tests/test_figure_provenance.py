@@ -103,6 +103,22 @@ class Provenance(unittest.TestCase):
         self.assertEqual(sources("Revenue 1,250,000.00, profit 450,000.00.",
                                  tools=["Revenue | 1,250,000.00\nCost of sales | 800,000.00"])["450,000.00"], "unsupported")
 
+    def test_derived_cent_amounts_must_match_to_the_cent(self) -> None:
+        inputs = "Ledger | 171,482.49\nAdjustment | -56,300.13"
+        answer = "Ledger 171,482.49 and adjustment -56,300.13 give {}."
+        for result, expected in (("115,182.36", "derived"), ("115,182.37", "unsupported"),
+                                 ("115,182.35", "unsupported"), ("227,782.62", "derived")):
+            with self.subTest(result=result):
+                self.assertEqual(sources(answer.format(result), tools=[inputs])[result], expected)
+
+    def test_derived_rounded_amounts_keep_their_tolerance(self) -> None:
+        inputs = "Ledger | 171,482.49\nAdjustment | -56,300.13"
+        # One coarse operand is enough to carry rounding into a cent-formatted result.
+        self.assertEqual(sources("Ledger 171k and adjustment -56,300.13 give 115,182.37.",
+                                 tools=[inputs])["115,182.37"], "derived")
+        self.assertEqual(sources("Ledger 171,482.49 and adjustment -56,300.13 give 115k.",
+                                 tools=[inputs])["115k"], "derived")
+
     def test_memory_counts_as_a_source(self) -> None:
         self.assertEqual(sources("Rent is 14,000.00 a month.", memories=["Office rent is 14,000.00 a month."])["14,000.00"],
                          "memory")

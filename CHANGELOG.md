@@ -629,6 +629,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Derived amounts shown to the cent must agree exactly.** The figure check rejects cent-off sums and
+  differences while retaining rounding tolerance when any amount is shown at coarser precision.
 - **Google sign-in no longer joins an account whose e-mail address was never confirmed.** A password sign-up did not
   check the address it named, and Google sign-in joined any existing account with the same address, so on a server
   with open sign-up someone could register a colleague's address with a password of their own and share the account
