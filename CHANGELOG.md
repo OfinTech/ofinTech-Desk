@@ -7,6 +7,9 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Two more catalog agents are checked against the synthetic books.** November now has a forecast and two
+  cost centres, one with a budget and one without. The scripted evaluation checks all five catalog agents.
+
 - **Long tables in the document knowledge base keep their column names.** A Word, Excel or CSV table used to be cut
   every 1,600 characters, so every passage after the first held figures with no headers, and a row found by search
   did not say what its figures were. Each passage of a table now starts with the table's header row, keeps the sheet

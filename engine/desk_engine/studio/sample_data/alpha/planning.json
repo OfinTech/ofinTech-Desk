@@ -1,0 +1,86 @@
+{
+ "cost_centres": [
+  {
+   "budget_amount": 50000,
+   "end_date": "2026-11-30",
+   "name": "Marketing (synthetic)",
+   "rules": {
+    "include": [
+     {
+      "accounts": [
+       "Marketing"
+      ],
+      "date_from": "2026-11-01",
+      "date_to": "2026-11-30"
+     }
+    ]
+   },
+   "start_date": "2026-11-01"
+  },
+  {
+   "budget_amount": null,
+   "end_date": "2026-11-30",
+   "name": "Training (synthetic)",
+   "rules": {
+    "include": [
+     {
+      "accounts": [
+       "Training"
+      ],
+      "date_from": "2026-11-01",
+      "date_to": "2026-11-30"
+     }
+    ]
+   },
+   "start_date": "2026-11-01"
+  }
+ ],
+ "forecast": {
+  "assumptions": {
+   "dio": 0,
+   "dpo": 30,
+   "dso": 30,
+   "lines": {
+    "cogs": {
+     "method": "fixed",
+     "value": 210000
+    },
+    "depreciation": {
+     "method": "fixed",
+     "value": 0
+    },
+    "interest": {
+     "method": "fixed",
+     "value": 0
+    },
+    "opex": {
+     "method": "fixed",
+     "value": 95000
+    },
+    "other_expense": {
+     "method": "fixed",
+     "value": 0
+    },
+    "other_income": {
+     "method": "fixed",
+     "value": 0
+    },
+    "payroll": {
+     "method": "fixed",
+     "value": 180000
+    },
+    "revenue": {
+     "method": "fixed",
+     "value": 510000
+    },
+    "tax": {
+     "method": "fixed",
+     "value": 0
+    }
+   }
+  },
+  "months": 1,
+  "name": "November outlook (synthetic)",
+  "start_month": "2026-11"
+ }
+}

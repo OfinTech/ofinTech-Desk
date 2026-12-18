@@ -1,5 +1,5 @@
 {
- "about": "Hand-written replies for the scripted model (tests/helpers.FakeLLM) of tests/catalog_eval.py, one per file of the catalog: the abilities it asks for about November 2026, then its result. They were written from what those abilities answer on Alpha Trading's synthetic books; no model wrote them. A file with no reply here is answered 'Done.'",
+ "about": "Scripted replies for the scripted model (tests/helpers.FakeLLM) of tests/catalog_eval.py, one per file of the catalog: the abilities it asks for about November 2026, then its result. They were written from what those abilities answer on Alpha Trading's synthetic books. A file with no reply here is answered 'Done.'",
  "replies": {
   "bank-reconciliation-watch": {
    "calls": [
@@ -16,7 +16,9 @@
    "calls": [
     [
      "forecast_report",
-     {}
+     {
+      "forecast": "November outlook"
+     }
     ],
     [
      "financial_statements",
@@ -24,9 +26,34 @@
       "statement": "profit_and_loss",
       "month": "2026-11"
      }
+    ],
+    [
+     "calc_variance",
+     {
+      "lines": [
+       {
+        "name": "Revenue",
+        "actual": 532541.23,
+        "budget": 510000,
+        "higher_is_better": true
+       },
+       {
+        "name": "Cost of sales",
+        "actual": 225527.52,
+        "budget": 210000,
+        "higher_is_better": false
+       },
+       {
+        "name": "Net profit",
+        "actual": -10853.63,
+        "budget": 25000,
+        "higher_is_better": true
+       }
+      ]
+     }
     ]
    ],
-   "result": "No forecast has been saved, so 2026-11 cannot be compared with one. For reference, revenue for 2026-11 was 532,541.23 SAR and net profit -10,853.63 SAR. A person should create a forecast before this agent can do its work."
+   "result": "November outlook against the 2026-11 statements, SAR. Revenue was 532,541.23 against 510,000.00, up 22,541.23. Cost of sales was 225,527.52 against 210,000.00, up 15,527.52. Net profit was -10,853.63 against 25,000.00, a shortfall of 35,853.63. Review the fixed operating expense assumption: higher sales did not protect profit."
   },
   "ledger-hygiene-check": {
    "calls": [
@@ -56,6 +83,29 @@
     ]
    ],
    "result": "Statements for 2026-11 against 2026-10, in SAR: revenue 532,541.23 against 473,185.44; gross profit 307,013.71 against 278,975.98; operating and net profit -10,853.63 against 13,934.79.\nAgainst the average of the six months before, the lines that moved the profit most were Marketing, 46,350.00 against 9,093.48; Cost of Goods, 225,527.52 against 192,632.91; and Training, 18,500.00 against nothing before."
+  },
+  "project-cost-watch": {
+   "calls": [
+    [
+     "list_cost_centres",
+     {}
+    ],
+    [
+     "cost_centre_report",
+     {
+      "cost_centre": "Marketing (synthetic)",
+      "as_of": "2026-11-30"
+     }
+    ],
+    [
+     "cost_centre_report",
+     {
+      "cost_centre": "Training (synthetic)",
+      "as_of": "2026-11-30"
+     }
+    ]
+   ],
+   "result": "At 2026-11-30, in SAR, Marketing spent 46,350.00 of its 50,000.00 budget, leaving 3,650.00. Marketing is close to exhausting its budget. Training cost 18,500.00 and has no budget. A person should review further marketing commitments and set a training budget."
   }
  }
 }

@@ -515,6 +515,36 @@ def table(head: list[str], rows: list[list]) -> str:
     return buf.getvalue()
 
 
+def planning(alpha: dict) -> dict:
+    """The inputs saved in the catalog workspace, separate from the answers used to score it."""
+    lines = {"revenue": 510000, "cogs": 210000, "payroll": 180000, "opex": 95000, "depreciation": 0,
+             "other_income": 0, "other_expense": 0, "interest": 0, "tax": 0}
+    forecast = {"name": "November outlook (synthetic)", "start_month": MONTH, "months": 1,
+                "assumptions": {"lines": {k: {"method": "fixed", "value": v} for k, v in lines.items()},
+                                "dso": 30, "dpo": 30, "dio": 0}}
+    accounts = alpha["expenses"]["accounts"]
+    actual = {"revenue": alpha["sales"]["month"], "cost of sales": accounts["Cost of Goods"]["month"],
+              "net profit": r2(alpha["sales"]["month"] - sum(a["month"] for a in accounts.values()))}
+    plan = {"revenue": lines["revenue"], "cost of sales": lines["cogs"],
+            "net profit": lines["revenue"] - lines["cogs"] - lines["payroll"] - lines["opex"]}
+    alpha["forecast"] = {name: {"forecast": value, "actual": actual[name], "difference": r2(actual[name] - value)}
+                         for name, value in plan.items()}
+
+    centres = []
+    alpha["cost_centres"] = {}
+    for account, budget in (("Marketing", 50000), ("Training", None)):
+        name = f"{account} (synthetic)"
+        rule = {"accounts": [account], "date_from": f"{MONTH}-01", "date_to": END.isoformat()}
+        centres.append({"name": name, "start_date": f"{MONTH}-01", "end_date": END.isoformat(),
+                        "rules": {"include": [rule]}, "budget_amount": budget})
+        cost = accounts[account]["month"]
+        answer = {"cost": cost}
+        if budget is not None:
+            answer.update(budget=budget, remaining=r2(budget - cost))
+        alpha["cost_centres"][name] = answer
+    return {"forecast": forecast, "cost_centres": centres}
+
+
 def build() -> tuple[dict[str, str], dict]:
     a, planted = alpha()
     z, by_hand = beta()
@@ -536,7 +566,9 @@ def build() -> tuple[dict[str, str], dict]:
     assert e["receivables"]["paid_ahead"] == {"Lotus Travel Synthetic": 15000.0}, e["receivables"]["paid_ahead"]
     assert e["payables"]["paid_ahead"] == {"Marble Estates Synthetic": 21000.0}, e["payables"]["paid_ahead"]
     assert e["cash"]["lowest_closing"] > 0 and e["counts"]["transactions"] >= 1000 and e["counts"]["customer_invoices"] >= 200
-    return {"alpha/general_ledger.csv": table(GL_HEAD, a.rows()), "alpha/invoices.csv": table(INVOICE_HEAD, invoices),
+    inputs = planning(e)
+    return {"alpha/planning.json": json.dumps(inputs, indent=1, sort_keys=True) + "\n",
+            "alpha/general_ledger.csv": table(GL_HEAD, a.rows()), "alpha/invoices.csv": table(INVOICE_HEAD, invoices),
             f"alpha/bank_statement_{MONTH}.csv": table(STATEMENT_HEAD, rows), "beta/general_ledger.csv": table(GL_HEAD, z.rows()),
             "expected.json": json.dumps(expected, indent=1, ensure_ascii=False, sort_keys=True) + "\n"}, expected
 

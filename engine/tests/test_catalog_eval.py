@@ -1,6 +1,6 @@
 """The evaluation of the catalog's agents (``tests/catalog_eval.py``), run with the scripted model.
 
-The replies are written by hand, so what is shown here is that the evaluation reports what it should: an honest
+The replies are fixed, so what is shown here is that the evaluation reports what it should: an honest
 result passes, and a result that states a figure one cent off, a figure found in nothing the agent read, a figure
 rounded away from the books, or no figure at all does not. Every company and figure is invented.
 """
@@ -50,26 +50,34 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertEqual((bank["statement_closing"], bank["ledger_closing"]), (115182.36, 171482.49))
         self.assertEqual(ev.ANSWERS["ledger-hygiene-check"]["paid twice: Quartz Imports Synthetic"], 25687.52)
         self.assertEqual(ev.ANSWERS["monthly-statements-digest"][f"Marketing, {ev.MONTH}"], 46350.0)
-        for entry_id, why in ev.NO_ANSWERS.items():
-            self.assertEqual(ev.ANSWERS[entry_id], {}, why)
+        self.assertEqual(ev.ANSWERS["forecast-against-actuals"]["net profit, difference"], -35853.63)
+        self.assertEqual(ev.ANSWERS["project-cost-watch"]["Marketing (synthetic), remaining"], 3650.0)
+        self.assertEqual(ev.ALPHA["cost_centres"]["Training (synthetic)"], {"cost": 18500.0})
+
+    def test_saved_forecast_matches_the_worked_answers(self) -> None:
+        # calc_variance takes its inputs from the script. Check the saved projection independently.
+        path = f"/api/w/{self.ws}/forecasts"
+        forecast, = self.h.api("GET", path)
+        self.assertEqual(forecast["start_month"], ev.MONTH)
+        result = self.h.api("GET", f"{path}/{forecast['id']}")["result"]
+        expected = ev.ALPHA["forecast"]
+        self.assertEqual(result["lines"]["revenue"], [expected["revenue"]["forecast"]])
+        self.assertEqual(result["lines"]["cogs"], [expected["cost of sales"]["forecast"]])
+        self.assertEqual(result["net_profit"], [expected["net profit"]["forecast"]])
 
     # -- the scripted run --------------------------------------------------------------------------------------
     def test_each_file_gets_the_verdict_its_reply_deserves(self) -> None:
-        self.assertEqual({k: r["verdict"] for k, r in self.results.items()}, {
-            "bank-reconciliation-watch": ev.PASS, "forecast-against-actuals": ev.NOTHING,
-            "ledger-hygiene-check": ev.PASS, "monthly-statements-digest": ev.PASS, "project-cost-watch": ev.NOT_RUN})
-        for entry_id in ("bank-reconciliation-watch", "ledger-hygiene-check", "monthly-statements-digest"):
-            r = self.results[entry_id]
+        for entry_id, r in self.results.items():
+            self.assertEqual(r["verdict"], ev.PASS, r)
             self.assertEqual((r["missing"], r["not_traced"]), ([], []), entry_id)
             self.assertEqual({row["desk"] for row in r["figures"]}, {"tool"}, entry_id)
-        self.assertIn("no cost centre", self.results["project-cost-watch"]["why"])
-        self.assertIn("no forecast", self.results["forecast-against-actuals"]["why"])
 
     def test_the_report_names_each_figure_with_both_verdicts_and_is_the_same_every_time(self) -> None:
         report = ev.format_report(self.results)
         self.assertIn("| 115,182.36 | matches: statement closing balance | tool |", report)
         self.assertIn("| bank-reconciliation-watch | pass | 10 | 9 of 9 |", report)
-        self.assertIn("| project-cost-watch | not run | 0 | - |", report)
+        self.assertIn("| project-cost-watch | pass | 4 | 4 of 4 |", report)
+        self.assertIn("| forecast-against-actuals | pass | 9 | 9 of 9 |", report)
         other = ev.new_workspace(self.h)
         self.h.api("POST", f"/api/w/{other}/providers", json={"kind": "openai_compatible", "label": "Scripted",
                                                                "base_url": FakeLLM.BASE, "api_key": "sk-test"})

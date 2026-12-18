@@ -70,6 +70,16 @@
    }
   },
   "company": "Alpha Trading",
+  "cost_centres": {
+   "Marketing (synthetic)": {
+    "budget": 50000,
+    "cost": 46350.0,
+    "remaining": 3650.0
+   },
+   "Training (synthetic)": {
+    "cost": 18500.0
+   }
+  },
   "counts": {
    "currencies": [
     "AED",
@@ -322,6 +332,23 @@
    "not_posted": [
     "Utilities"
    ]
+  },
+  "forecast": {
+   "cost of sales": {
+    "actual": 225527.52,
+    "difference": 15527.52,
+    "forecast": 210000
+   },
+   "net profit": {
+    "actual": -10853.63,
+    "difference": -35853.63,
+    "forecast": 25000
+   },
+   "revenue": {
+    "actual": 532541.23,
+    "difference": 22541.23,
+    "forecast": 510000
+   }
   },
   "hostile": [
    {

@@ -22,3 +22,10 @@ What the books hold, and the conventions of `expected.json`, are in
 
 The script does not draw random numbers the usual way: it asks only for `random()`, which gives the same sequence
 on every Python, so the files do not depend on the version that wrote them.
+
+## November planning inputs
+
+`alpha/planning.json` is for the catalog evaluation only. It saves a single month of fixed assumptions and
+matches each cost centre by account name and November posting date. The generator counts income less all
+costs and expenses as actual net profit, and subtracts forecast from actual for each difference. Marketing's
+remaining budget is its budget less November postings. Training has no budget, not a budget of zero.
