@@ -15,7 +15,7 @@ A particle is taken off only when at least three letters are left, because و ف
 ordinary words (بنك، وصل، فرع، كشف): «بنك» keeps its ب, and a search for «وصل» cannot reach a passage that says «صلة».
 A word is never replaced by its shortened form: both go into the index, so «لجنة» is still found as it was written.
 
-The cost is index size: on Arabic prose the index holds about a third more words than the text does, and
+The cost is index size: on Arabic prose the index holds about half again as many words as the text does, and
 tests/test_arabic_keyword_search.py holds that figure on every build.
 """
 
