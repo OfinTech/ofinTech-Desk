@@ -17,7 +17,7 @@ Two rules apply to everything on this page, and a contribution that breaks eithe
 reader accepts) and `expected.json`.
 Full instructions, and two worked examples, in [`../fixtures/README.md`](../fixtures/README.md). If you would
 rather not open a pull request, the issue form
-[*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Dask/issues/new?template=statement-not-read.yml)
+[*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=statement-not-read.yml)
 asks for the top of the file with invented figures and what the file says.
 
 Six shapes are in the corpus: three examples, `sa`, `np`, and a `gb` workbook whose statement is the second tab.
@@ -72,7 +72,7 @@ can be tested against the demo company's books.
 ## 5. Where a figure is wrong
 
 Not a gap to fill, but the most valuable report this project receives. The issue form
-[*A figure is wrong*](https://github.com/OfinTech/ofinTech-Dask/issues/new?template=wrong-figure.yml) asks for the
+[*A figure is wrong*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=wrong-figure.yml) asks for the
 account, the period, both figures and where yours comes from. Every figure the product shows is meant to be
 traceable to a journal entry, so a wrong one is either a bug with an exact reproduction or a disagreement about an
 accounting rule — and both are worth the issue.

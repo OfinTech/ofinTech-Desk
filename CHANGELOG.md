@@ -24,6 +24,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   kind of question, and fails if a score drops below its floor. `python -m tests.retrieval_bench` runs the same
   questions with a real embedding model, for hybrid figures; it is not part of the build. The first keyword figures
   are in `docs/KNOWLEDGE.md`.
+- **An evaluation of the catalog's agents on the synthetic books.** `engine/tests/catalog_eval.py` runs an agent
+  started from each file of the catalog on Alpha Trading's books and reports, for every figure of its result,
+  whether it is one of the books' worked answers (`expected.json`, to the cent) and what the Desk's own figure check
+  found. The build runs it with hand-written replies and a scripted model (`engine/tests/test_catalog_eval.py`);
+  `python -m tests.catalog_eval --base-url <url> --model <model>` runs it with a real model by hand. The books hold
+  no forecast and no cost centre, so two of the five files have nothing to compare yet. See
+  `docs/agent-studio/06-financial-integrity.md`.
 
 - **Anomalies report a supplier paid the same amount twice within a week.** A bill paid twice showed on the ageing
   page only when the supplier had nothing else open; among open bills the second payment was simply set against the
@@ -590,6 +597,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   and the Caddy image in both Compose files named a tag, which the publisher can move to different contents. Each
   now names the tag and its `@sha256:` digest, so a build gets the image that was tested. Dependabot moves the tag
   and the digest together: the Dockerfiles as before, and the Compose files through a new `docker-compose` entry.
+- **Signed deliveries can no longer be replayed.** An incoming webhook checked the signature of the body and
+  nothing else, so a captured delivery passed again and started its workflow again. A sender can now add
+  `X-OfinTech-Timestamp` and sign `<timestamp>.<body>`: a delivery more than five minutes from the server's clock
+  is refused (`401`), and the same one a second time gets `409 duplicate`. Senders that sign the body alone, or use
+  the bearer form, work as before without that protection. Telegram updates and WhatsApp messages are acted on once
+  per update or message id for 24 hours, which also stops Meta's retries from answering a message twice. The memory
+  of what was seen is per process and is lost on restart. `docs/WEBHOOKS.md`.
 - **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
   arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
   and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
@@ -609,6 +623,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Links to the repository used its old name, `ofinTech-Dask`.** GitHub redirects them today, but only for as long
+  as nobody makes a repository with that name. The issue-template links, CONTRIBUTING, ROADMAP, WANTED, and the
+  website's clone command and download button now point at `ofinTech-Desk`.
+- **The README said anything that leaves the conversation waits for approval.** New dashboards, workbooks and
+  reports in the workspace do not wait (they need the editor role), so the line now says what does: actions that
+  leave the workspace and edits to your own files, with a link to the full list in `docs/SECURITY.md`.
 - **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
   in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
   The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a

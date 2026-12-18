@@ -58,8 +58,8 @@
     <p data-en="Requirements: Docker Engine 24 or newer with Compose v2, a DNS record pointing at the machine, and ports 80 and 443 open.">
       المتطلبات: Docker Engine 24 أو أحدث مع Compose v2، وسجل DNS يشير إلى الخادم، والمنفذان 80 و443 مفتوحان.
     </p>
-<pre><code>git clone https://github.com/OfinTech/ofinTech-Dask.git
-cd ofinTech-Dask/server
+<pre><code>git clone https://github.com/OfinTech/ofinTech-Desk.git
+cd ofinTech-Desk/server
 cp .env.example .env            # set DESK_DOMAIN and DESK_PUBLIC_URL
 python -m desk_engine keygen &gt; master.key    # keep this outside the backups
 docker compose up -d --build

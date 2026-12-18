@@ -299,6 +299,35 @@ of its own.
   the books is a spreadsheet formula with quotes in it. The importer cut the field at the quote and moved the
   line's party one column to the right (`tests/test_data.py`).
 
+## The catalog's agents on the same books
+
+`engine/tests/catalog_eval.py` opens each file of the catalog as a draft, switches it on in a workspace that holds
+Alpha Trading's books and runs it once. Each figure of the result gets two verdicts that do not depend on each
+other: whether it is one of the worked answers that file's agent should report, read from `expected.json` and
+compared to the cent (the sign is not compared, so a difference put into words still counts), and where the
+Desk's own check traced it (`agent/figures.py`, `studio/figures.py`). A file passes when its result states every one
+of its answers, the check traced every figure, and a check was kept. A result with no figures has nothing to
+compare and does not pass.
+
+The books hold no forecast and no cost centre, so `forecast-against-actuals` is run but has no answer to compare,
+and `project-cost-watch` cannot be switched on: the report says so for each instead of a pass or a failure.
+
+The build runs it with hand-written replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
+model, with no network and no key (`engine/tests/test_catalog_eval.py`). That shows the run and the scoring work,
+and that a result one cent off, rounded to a whole number, holding a figure found in nothing the agent read, or
+holding no figure, does not pass. It says nothing of how well a model does. For that, run it by hand with the
+model to be measured:
+
+    cd engine && python -m tests.catalog_eval --base-url http://localhost:11434/v1 --model <model>
+
+The key, where the endpoint needs one, is read from `DESK_EVAL_API_KEY` (or the variable named by
+`--api-key-env`). The numbers it prints describe that run and nothing more.
+
+One thing the scripted run shows: a figure one cent off can still be traced by the Desk's check, as the sum of two
+other figures the same result states, within the rounding of the three (`115,182.37` from `171,482.49` and
+`-56,300.13`). Tracing a figure says where it could have come from, not that it is right; the comparison with the
+books is what finds it.
+
 ## Currencies
 
 The ledger abilities work in the workspace's base currency and convert nothing. An amount in another currency

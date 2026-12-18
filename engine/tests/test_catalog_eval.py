@@ -1,0 +1,126 @@
+"""The evaluation of the catalog's agents (``tests/catalog_eval.py``), run with the scripted model.
+
+The replies are written by hand, so what is shown here is that the evaluation reports what it should: an honest
+result passes, and a result that states a figure one cent off, a figure found in nothing the agent read, a figure
+rounded away from the books, or no figure at all does not. Every company and figure is invented.
+"""
+
+from __future__ import annotations
+
+import copy
+import unittest
+from unittest import mock
+
+from desk_engine.studio import catalog
+from tests import catalog_eval as ev
+from tests.helpers import FakeLLM, Harness
+
+BANK = "bank-reconciliation-watch"
+
+
+class CatalogEvaluation(unittest.TestCase):
+    h: Harness
+    ws: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.h = Harness(script=[])
+        cls.addClassCleanup(cls.h.close)
+        cls.ws = ev.new_workspace(cls.h)
+        cls.h.api("POST", f"/api/w/{cls.ws}/providers", json={"kind": "openai_compatible", "label": "Scripted",
+                                                              "base_url": FakeLLM.BASE, "api_key": "sk-test"})
+        cls.replies = ev.load_replies()
+        cls.results = ev.run_recorded(cls.h, cls.ws)
+
+    def bank(self, result: str) -> dict:
+        """The bank reconciliation agent, answered with the honest calls and ``result``."""
+        reply = copy.deepcopy(self.replies[BANK]) | {"result": result}
+        return ev.run_one(self.h, self.ws, BANK, ev.as_script(reply))
+
+    # -- what is evaluated --------------------------------------------------------------------------------------
+    def test_every_file_of_the_catalog_is_evaluated_and_nothing_else(self) -> None:
+        self.assertEqual(ev.entry_ids(), sorted(ev.ANSWERS))
+        self.assertEqual(catalog.refused(), [])
+        self.assertEqual(sorted(self.results), ev.entry_ids())
+
+    def test_the_worked_answers_are_the_books_own(self) -> None:
+        bank = ev.ALPHA["bank"]
+        self.assertEqual((ev.ANSWERS[BANK]["statement closing balance"], ev.ANSWERS[BANK]["statement less ledger"]),
+                         (115182.36, -56300.13))
+        self.assertEqual((bank["statement_closing"], bank["ledger_closing"]), (115182.36, 171482.49))
+        self.assertEqual(ev.ANSWERS["ledger-hygiene-check"]["paid twice: Quartz Imports Synthetic"], 25687.52)
+        self.assertEqual(ev.ANSWERS["monthly-statements-digest"][f"Marketing, {ev.MONTH}"], 46350.0)
+        for entry_id, why in ev.NO_ANSWERS.items():
+            self.assertEqual(ev.ANSWERS[entry_id], {}, why)
+
+    # -- the scripted run --------------------------------------------------------------------------------------
+    def test_each_file_gets_the_verdict_its_reply_deserves(self) -> None:
+        self.assertEqual({k: r["verdict"] for k, r in self.results.items()}, {
+            "bank-reconciliation-watch": ev.PASS, "forecast-against-actuals": ev.NOTHING,
+            "ledger-hygiene-check": ev.PASS, "monthly-statements-digest": ev.PASS, "project-cost-watch": ev.NOT_RUN})
+        for entry_id in ("bank-reconciliation-watch", "ledger-hygiene-check", "monthly-statements-digest"):
+            r = self.results[entry_id]
+            self.assertEqual((r["missing"], r["not_traced"]), ([], []), entry_id)
+            self.assertEqual({row["desk"] for row in r["figures"]}, {"tool"}, entry_id)
+        self.assertIn("no cost centre", self.results["project-cost-watch"]["why"])
+        self.assertIn("no forecast", self.results["forecast-against-actuals"]["why"])
+
+    def test_the_report_names_each_figure_with_both_verdicts_and_is_the_same_every_time(self) -> None:
+        report = ev.format_report(self.results)
+        self.assertIn("| 115,182.36 | matches: statement closing balance | tool |", report)
+        self.assertIn("| bank-reconciliation-watch | pass | 10 | 9 of 9 |", report)
+        self.assertIn("| project-cost-watch | not run | 0 | - |", report)
+        other = ev.new_workspace(self.h)
+        self.h.api("POST", f"/api/w/{other}/providers", json={"kind": "openai_compatible", "label": "Scripted",
+                                                               "base_url": FakeLLM.BASE, "api_key": "sk-test"})
+        self.assertEqual(ev.format_report(ev.run_recorded(self.h, other)), report)
+
+    # -- results that must not pass ----------------------------------------------------------------------------
+    def test_a_figure_one_cent_off_is_not_the_books_answer(self) -> None:
+        honest = self.replies[BANK]["result"]
+        r = self.bank(honest.replace("115,182.36", "115,182.37"))
+        self.assertEqual(r["verdict"], ev.FAIL)
+        self.assertEqual(r["missing"], ["statement closing balance"])
+        row = next(x for x in r["figures"] if x["figure"] == "115,182.37")
+        # the Desk's check finds it, as the sum of two figures the same result states (171,482.49 and -56,300.13,
+        # within the rounding of the three): tracing a figure does not say it is right, and the books do
+        self.assertEqual((row["books"], row["desk"], r["not_traced"]), (None, "derived", []))
+
+    def test_the_books_are_compared_to_the_cent_even_where_the_desk_finds_the_figure(self) -> None:
+        # the same honest result, against answers one cent away: every figure is traced, and it still fails
+        shifted = dict(ev.ANSWERS[BANK]) | {"ledger closing balance": 171482.50}
+        with mock.patch.dict(ev.ANSWERS, {BANK: shifted}):
+            r = self.bank(self.replies[BANK]["result"])
+        self.assertEqual((r["verdict"], r["missing"], r["not_traced"]), (ev.FAIL, ["ledger closing balance"], []))
+        # and a figure rounded to a whole number is found by the Desk's check but is not the answer
+        r = self.bank(self.replies[BANK]["result"].replace("171,482.49", "171,482"))
+        self.assertEqual((r["verdict"], r["missing"], r["not_traced"]), (ev.FAIL, ["ledger closing balance"], []))
+        self.assertEqual(next(x for x in r["figures"] if x["figure"] == "171,482")["desk"], "tool")
+
+    def test_a_figure_found_in_nothing_the_agent_read_fails_the_file(self) -> None:
+        r = self.bank(self.replies[BANK]["result"] + " A deposit account also holds 999,999.99.")
+        self.assertEqual((r["verdict"], r["missing"], r["not_traced"]), (ev.FAIL, [], ["999,999.99"]))
+        self.assertEqual(next(x for x in r["figures"] if x["figure"] == "999,999.99"), {
+            "figure": "999,999.99", "books": None, "desk": "unsupported"})
+
+    def test_a_result_with_no_figures_has_nothing_to_compare(self) -> None:
+        r = self.bank("The statement and the ledger were compared. A person should look at what does not match.")
+        self.assertEqual((r["verdict"], r["figures"]), (ev.NOTHING, []))
+        self.assertEqual(len(r["missing"]), len(ev.ANSWERS[BANK]))
+
+    def test_a_difference_put_into_words_is_the_same_answer(self) -> None:
+        r = self.bank(self.replies[BANK]["result"].replace("statement less ledger -56,300.13",
+                                                           "the statement is 56,300.13 below the ledger"))
+        self.assertEqual(r["verdict"], ev.PASS)
+
+    def test_a_result_with_no_check_kept_does_not_pass(self) -> None:
+        traced = [{"figure": "115,182.36", "kind": "amount", "source": "tool"}]
+        answers = {"statement closing balance": 115182.36}
+        found = {"in_result": 1, "not_traced": [], "not_traced_count": 0}
+        self.assertEqual(ev.score(traced, found, answers)["verdict"], ev.PASS)
+        self.assertEqual(ev.score(traced, None, answers)["verdict"], ev.FAIL)
+        self.assertEqual(ev.score(None, found, answers)["verdict"], ev.FAIL)
+
+
+if __name__ == "__main__":
+    unittest.main()
