@@ -586,6 +586,10 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **Container base images are pinned by digest.** `server/Dockerfile` (Node and Python), `site/Dockerfile` (nginx)
+  and the Caddy image in both Compose files named a tag, which the publisher can move to different contents. Each
+  now names the tag and its `@sha256:` digest, so a build gets the image that was tested. Dependabot moves the tag
+  and the digest together: the Dockerfiles as before, and the Compose files through a new `docker-compose` entry.
 - **An approval waiting for a decision shows its exact arguments.** The card led with the summary and kept the
   arguments behind a closed *Exact arguments* disclosure. A summary is a shortened view: an e-mail's leaves out `cc`
   and cuts the body, a workflow run's cuts its input at 200 characters, a file edit's only counts the changes. So a
