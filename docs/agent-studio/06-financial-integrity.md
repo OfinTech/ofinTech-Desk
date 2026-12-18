@@ -323,10 +323,10 @@ model to be measured:
 The key, where the endpoint needs one, is read from `DESK_EVAL_API_KEY` (or the variable named by
 `--api-key-env`). The numbers it prints describe that run and nothing more.
 
-One thing the scripted run shows: a figure one cent off can still be traced by the Desk's check, as the sum of two
-other figures the same result states, within the rounding of the three (`115,182.37` from `171,482.49` and
-`-56,300.13`). Tracing a figure says where it could have come from, not that it is right; the comparison with the
-books is what finds it.
+For a sum or difference of amounts stated to the cent (or finer), the two inputs and the result must agree
+exactly at their stated precision. For example, `171,482.49` plus `-56,300.13` gives `115,182.36`, not
+`115,182.37`. If any of the three is shown at a coarser precision, the check still allows for the stated
+rounding. Tracing a figure is not the same as checking it against the books; the evaluation does both.
 
 ## Currencies
 

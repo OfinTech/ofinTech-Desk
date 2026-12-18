@@ -82,9 +82,8 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertEqual(r["verdict"], ev.FAIL)
         self.assertEqual(r["missing"], ["statement closing balance"])
         row = next(x for x in r["figures"] if x["figure"] == "115,182.37")
-        # the Desk's check finds it, as the sum of two figures the same result states (171,482.49 and -56,300.13,
-        # within the rounding of the three): tracing a figure does not say it is right, and the books do
-        self.assertEqual((row["books"], row["desk"], r["not_traced"]), (None, "derived", []))
+        # Both the books comparison and the Desk's check reject the cent-off result.
+        self.assertEqual((row["books"], row["desk"], r["not_traced"]), (None, "unsupported", ["115,182.37"]))
 
     def test_the_books_are_compared_to_the_cent_even_where_the_desk_finds_the_figure(self) -> None:
         # the same honest result, against answers one cent away: every figure is traced, and it still fails
