@@ -44,6 +44,15 @@ updates:
       docker-images:
         patterns: ["*"]
 
+  # Base images are pinned by digest (tag@sha256:...); Dependabot moves the tag and the digest together. The
+  # Compose files' own images (Caddy) are a separate ecosystem, or nothing would move their digest.
+  - package-ecosystem: docker-compose
+    directories: [/server, /site]
+    schedule: { interval: weekly, day: monday }
+    groups:
+      compose-images:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }

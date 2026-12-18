@@ -593,6 +593,10 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Changed
 
+- **Container base images are pinned by digest.** `server/Dockerfile` (Node and Python), `site/Dockerfile` (nginx)
+  and the Caddy image in both Compose files named a tag, which the publisher can move to different contents. Each
+  now names the tag and its `@sha256:` digest, so a build gets the image that was tested. Dependabot moves the tag
+  and the digest together: the Dockerfiles as before, and the Compose files through a new `docker-compose` entry.
 - **The private-network guard no longer remembers that a host was external.** On a Team Server, every outgoing
   request is checked against the private network when it is made, but the answer for a name was kept for 60
   seconds. A name that answered a public address and then rebound to an internal one (`127.0.0.1`, the cloud

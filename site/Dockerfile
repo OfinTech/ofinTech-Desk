@@ -5,7 +5,7 @@
 # Everything in this folder ships except the files that describe how to ship it; see .dockerignore. A page added
 # here is served without touching this file, which is the point -- the previous arrangement listed the pages and
 # a new one would have been left behind.
-FROM nginxinc/nginx-unprivileged:1.31-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --chown=nginx:nginx . /usr/share/nginx/html/
