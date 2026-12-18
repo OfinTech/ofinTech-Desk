@@ -26,11 +26,13 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 body{{font:16px/1.5 system-ui,sans-serif;background:#f3f5f4;color:#14231d;display:grid;place-items:center;min-height:100vh;margin:0}}
 main{{max-width:28rem;padding:2rem;background:#fff;border:1px solid #d5dcd8;border-radius:10px}}
 h1{{font-size:1.25rem;margin:0 0 .5rem}}p{{margin:.25rem 0}}
-</style></head><body><main><h1>{title}</h1><p>{body}</p></main></body></html>"""
+button{{font:inherit;margin-top:1rem;padding:.5rem 1rem;border:0;border-radius:6px;background:#14532d;color:#fff;cursor:pointer}}
+</style></head><body><main><h1>{title}</h1><p>{body}</p>{form}</main></body></html>"""
 
 
-def page(title: str, body: str, status: int = 200) -> HTMLResponse:
-    return HTMLResponse(PAGE.format(title=html.escape(title), body=html.escape(body)), status_code=status)
+def page(title: str, body: str, status: int = 200, form: str = "") -> HTMLResponse:
+    """A plain page; ``form`` is HTML the caller built, with anything variable in it already escaped."""
+    return HTMLResponse(PAGE.format(title=html.escape(title), body=html.escape(body), form=form), status_code=status)
 
 
 async def oauth_callback(request: Request) -> Response:
@@ -344,10 +346,20 @@ async def auth_form_sign_up(request: Request) -> Response:
 
 
 async def auth_verify_email(request: Request) -> Response:
-    """The link in the confirmation e-mail. Following it proves the person reads this address's mail."""
+    """The link in the confirmation e-mail. Opening it only shows a button: mail scanners open every link in a
+    message, and a scanner confirming the address would vouch for an account nobody who reads this mail created.
+    Pressing the button (a POST, which scanners do not send) is what proves a person reads this address's mail."""
     from .auth import verify_email
 
-    if verify_email(request.app.state.engine, request.query_params.get("token", "")):
+    engine = request.app.state.engine
+    if request.method == "GET":
+        token = html.escape(request.query_params.get("token", "")[:200], quote=True)
+        return page("Confirm your e-mail address", "Confirm that this address is yours to finish setting up the account.",
+                    form=f'<form method="post" action="/auth/verify-email"><input type="hidden" name="token" '
+                         f'value="{token}"><button type="submit">Confirm my e-mail address</button></form>')
+    if not _allowed_origin(engine, request):
+        return page("Confirmation refused", "This form was sent from a site that is not allowed.", 403)
+    if verify_email(engine, (await _form(request)).get("token", "")):
         return page("E-mail address confirmed", "Thank you. You can close this page and sign in to OfinTech Desk.")
     return page("Link not valid", "This confirmation link is not valid, has expired or was already used.", 400)
 
@@ -408,7 +420,7 @@ routes = [
     Route("/auth/form/sign-in", auth_form_sign_in, methods=["POST"]),
     Route("/auth/form/sign-up", auth_form_sign_up, methods=["POST"]),
     Route("/auth/form/google", auth_form_google, methods=["GET"]),
-    Route("/auth/verify-email", auth_verify_email, methods=["GET"]),
+    Route("/auth/verify-email", auth_verify_email, methods=["GET", "POST"]),
     Route("/oauth/callback", oauth_callback, methods=["GET"]),
     Route("/hooks/telegram/{cid}", telegram_hook, methods=["POST"]),
     Route("/hooks/whatsapp/{cid}", whatsapp_hook, methods=["GET", "POST"]),

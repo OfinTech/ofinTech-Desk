@@ -601,7 +601,10 @@ migrations are applied automatically on start-up and are never rewritten once re
   the colleague later opened with Google. Password sign-ups are now sent a confirmation link (when the server has
   e-mail); until it is followed the account signs in with its password as before, but Google sign-in is refused for
   it and sends the link again. Accounts Google created count as confirmed. Migration 37 adds `users.email_verified_at`;
-  existing password accounts start unconfirmed.
+  existing password accounts start unconfirmed. The link opens a page with a *Confirm* button, and only the button
+  (a POST) confirms, because mail scanners open every link in a message. When Google joins an existing account, the
+  account's password is removed and its sessions, unused password-reset links and MCP keys end, so whoever set the
+  password loses access; the owner can set a new password with *Forgot password*.
 - **Seven interface strings about cloud vision were question marks in Arabic, and had lost their accented letters
   in Spanish and French** (Settings, data boundaries: "Allow cloud vision", its explanation and its confirmations).
   The translations are written again. `npm run i18n:check` now names a translation that lost its letters, and a

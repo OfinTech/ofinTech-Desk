@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tempfile
@@ -421,6 +422,10 @@ class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
         q = parse_qs(urlsplit(browser.post("/api/auth/google/start", json={}).json()["url"]).query)
         return browser.get("/oauth/callback", params={"code": "c", "state": q["state"][0]}, follow_redirects=False)
 
+    def confirm(self, token: str, origin: dict[str, str] = ORIGIN) -> httpx.Response:
+        """Presses the button on the confirmation page."""
+        return self.client().post("/auth/verify-email", data={"token": token}, headers=origin)
+
     def verify_link(self) -> str:
         link = re.search(r"https://\S+/auth/verify-email\?token=\S+", self.h.engine.mailer.sent[-1].get_content())
         assert link
@@ -428,7 +433,7 @@ class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
 
     def test_google_pre_registered_password_account_not_merged(self) -> None:
         attacker = self.client()
-        r = attacker.post("/api/auth/signup", json={"email": "v@x.test", "name": "x", "password": "Attacker-12345"})
+        r = attacker.post("/api/auth/signup", json={"email": "v@x.test", "name": "x", "password": PW})
         self.assertEqual(r.status_code, 200, r.text)
         row = self.h.engine.db.one("SELECT * FROM users WHERE email = 'v@x.test'")
         self.assertIsNone(row["email_verified_at"])
@@ -446,11 +451,17 @@ class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
         link = self.verify_link()
         self.assertIsNone(self.h.engine.db.scalar("SELECT email_verified_at FROM users WHERE email = 'v@x.test'"))
         self.assertEqual(anon.post("/api/auth/login", json={"email": "v@x.test", "password": PW}, headers=ORIGIN).status_code, 200)
-        bad = self.client().get("/auth/verify-email", params={"token": "x" * 43})
-        self.assertEqual(bad.status_code, 400)
-        self.assertEqual(self.client().get(link).status_code, 200)
+        self.assertEqual(self.confirm("x" * 43).status_code, 400)
+        # opening the link, as a mail scanner does, only shows the button; it confirms nothing
+        shown = self.client().get(link)
+        self.assertEqual(shown.status_code, 200)
+        self.assertIn('<form method="post" action="/auth/verify-email">', shown.text)
+        self.assertIsNone(self.h.engine.db.scalar("SELECT email_verified_at FROM users WHERE email = 'v@x.test'"))
+        token = parse_qs(urlsplit(link).query)["token"][0]
+        self.assertEqual(self.confirm(token, origin={"origin": "https://evil.example"}).status_code, 403)
+        self.assertEqual(self.confirm(token).status_code, 200)
         self.assertIsNotNone(self.h.engine.db.scalar("SELECT email_verified_at FROM users WHERE email = 'v@x.test'"))
-        self.assertEqual(self.client().get(link).status_code, 400)  # works once
+        self.assertEqual(self.confirm(token).status_code, 400)  # works once
         # once confirmed, the owner's Google account joins their own account
         r = self.google()
         self.assertEqual(r.status_code, 303)
@@ -464,3 +475,33 @@ class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
         self.assertEqual(anon.post("/api/auth/login", json={"email": "v@x.test", "password": PW}, headers=ORIGIN).status_code, 200)
         self.assertEqual(self.google().status_code, 400)
         self.assertEqual(self.h.engine.db.scalar("SELECT COUNT(*) FROM email_verifications"), before)
+
+    def test_pre_registered_then_confirmed_account_loses_the_attackers_access_when_google_joins(self) -> None:
+        """The attacker registers the owner's address with their own password, keeps a session and an MCP key, and
+        the address gets confirmed (a careless click on the mail they triggered). When the owner then signs in with
+        Google, the password, the session and the key stop working."""
+        attacker = self.client()
+        attacker.post("/api/auth/signup", json={"email": "v@x.test", "name": "x", "password": PW})
+        uid = self.h.engine.db.scalar("SELECT id FROM users WHERE email = 'v@x.test'")
+        ws = attacker.post("/api/workspaces", json={"name": "Planted"}, headers=ORIGIN).json()["id"]
+        key = attacker.post(f"/api/w/{ws}/mcp-keys", json={"name": "keep"}, headers=ORIGIN)
+        self.assertEqual(key.status_code, 200, key.text)
+        attacker.post("/api/auth/forgot", json={"email": "v@x.test"})      # a reset link in flight too
+        self.assertEqual(self.confirm(parse_qs(urlsplit(self.verify_link()).query)["token"][0]).status_code, 200)
+        self.assertEqual(attacker.get("/api/session").json()["user"]["email"], "v@x.test")
+
+        owner = self.google()
+        self.assertEqual(owner.status_code, 303)
+        db = self.h.engine.db
+        self.assertEqual(db.scalar("SELECT google_sub FROM users WHERE id = ?", (uid,)), "g-victim")
+        self.assertIsNone(db.scalar("SELECT password_hash FROM users WHERE id = ?", (uid,)))
+        # the attacker's session, password, key and reset link no longer work
+        self.assertIsNone(attacker.get("/api/session").json().get("user"))
+        login = self.client().post("/api/auth/login", json={"email": "v@x.test", "password": PW}, headers=ORIGIN)
+        self.assertEqual(login.status_code, 401)
+        self.assertEqual(db.scalar("SELECT COUNT(*) FROM mcp_keys WHERE user_id = ?", (uid,)), 0)
+        self.assertEqual(db.scalar("SELECT COUNT(*) FROM password_resets WHERE user_id = ?", (uid,)), 0)
+        # the only session left is the one Google just opened
+        self.assertEqual(db.scalar("SELECT COUNT(*) FROM sessions WHERE user_id = ?", (uid,)), 1)
+        audit = db.one("SELECT detail FROM audit_log WHERE action = 'user.google_joined' AND target = ?", (uid,))
+        self.assertEqual(json.loads(audit["detail"]), {"signed_out": 1, "mcp_keys_revoked": 1, "login_removed": True})

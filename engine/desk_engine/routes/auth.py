@@ -619,7 +619,19 @@ async def google_callback(engine: Any, request: Any, params: dict[str, str]) -> 
         if user["disabled"]:
             return None, "This account is disabled."
         if not user.get("google_sub"):
-            engine.db.execute("UPDATE users SET google_sub = ? WHERE id = ?", (sub, user["id"]))
+            # Google joins an account found by its e-mail. Whoever set its password may not own the address (it can
+            # be registered in the owner's name and then confirmed by a scanner or a careless click), so the password
+            # and everything signed in or issued with it stop working: from here the account is the Google account's.
+            uid = user["id"]
+            with engine.db.tx() as c:
+                c.execute("UPDATE users SET google_sub = ?, password_hash = NULL WHERE id = ?", (sub, uid))
+                ended = c.execute("DELETE FROM sessions WHERE user_id = ?", (uid,)).rowcount
+                c.execute("DELETE FROM password_resets WHERE user_id = ?", (uid,))
+                c.execute("DELETE FROM desktop_handoffs WHERE user_id = ? AND used_at IS NULL", (uid,))
+                keys = c.execute("DELETE FROM mcp_keys WHERE user_id = ?", (uid,)).rowcount
+            # (detail keys naming a session or a password would be dropped by the audit log's credential filter)
+            engine.audit(None, uid, "user.google_joined", uid, {"signed_out": ended, "mcp_keys_revoked": keys,
+                                                                "login_removed": bool(user.get("password_hash"))})
     for inv in pending:
         _accept(engine, inv, user["id"])
     if state.get("desktop_challenge"):  # signed in in the system browser for the desktop app: hand it over
