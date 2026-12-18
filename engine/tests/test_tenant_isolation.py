@@ -24,6 +24,8 @@ import sqlite3
 import unittest
 from typing import Any
 
+from desk_engine.textnorm import index_text
+
 from .helpers import Harness
 
 ORIGIN = {"origin": "http://localhost"}
@@ -127,6 +129,9 @@ class TenantIsolation(unittest.TestCase):
                 # transaction, and the engine's own connection must not be left with its guarantees relaxed.
                 with sqlite3.connect(h.settings.db_path) as raw:
                     raw.execute("PRAGMA foreign_keys=OFF")
+                    # the function the engine registers on its own connections (db.py), which the triggers of
+                    # migration 34 call: without it an insert into memories fails and memories goes unchecked
+                    raw.create_function("desk_index_text", 1, index_text, deterministic=True)
                     cols = ", ".join(values)
                     raw.execute(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({', '.join('?' * len(values))})",
                                 list(values.values()))
@@ -163,6 +168,13 @@ class TenantIsolation(unittest.TestCase):
         self.assertEqual(set(), unmapped,
                          "add these to RESOURCE_TABLES in this file so the isolation proof covers them:\n  "
                          + "\n  ".join(sorted(unmapped)))
+
+    def test_every_resource_table_is_planted(self) -> None:
+        """A table with no canary row is a resource family nobody checks, so it fails here rather than in a log line."""
+        missing = {t for t, _ in RESOURCE_TABLES.values()} - set(self.planted)
+        failed = {table: self.plant_errors.get(table, "unknown") for table in missing} | self.plant_errors
+        self.assertEqual({}, failed, "no canary row could be planted for:\n  " + "\n  ".join(
+            f"{table}: {error}" for table, error in sorted(failed.items())))
 
     def test_no_route_serves_another_workspaces_resource(self) -> None:
         leaks: list[str] = []
