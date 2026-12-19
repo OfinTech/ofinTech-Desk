@@ -43,6 +43,10 @@ are added up by hand in a comment of the script. The conventions are the ordinar
 - **Age.** Counted from the document's own date to 30 November 2026. "Over 30" is older than 30 days, "over 90"
   older than 90. "Past the due date" is counted from the due date instead, and differs for the three customers
   whose invoices are due in 45 or 60 days.
+- **Collections.** What customers owe at the end of October and of November, net of money paid ahead; what is
+  left open of invoices older than 60 and 90 days at each date (not net of it); days sales outstanding, the
+  month-end balance over the sales of the three months to it times 91.25 days; and the five largest balances of
+  named customers, with their share of the total. The change in what is over 90 days is November's less October's.
 - **Cash.** The bank balance at the end of the month. Net cash out is what left the bank in a month less what came
   in; the capital paid in on the first day is not trading and is left out. Months of cash left is the balance
   divided by the average net cash out of the last three months.

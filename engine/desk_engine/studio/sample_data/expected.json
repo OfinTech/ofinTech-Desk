@@ -69,6 +69,32 @@
     "2026-11": 74467.06
    }
   },
+  "collections": {
+   "2026-10": {
+    "days_sales_outstanding": 64.53,
+    "over_60": 289127.89,
+    "over_90": 207804.41,
+    "sales_of_three_months": 1419177.17,
+    "total": 1003636.58
+   },
+   "2026-11": {
+    "days_sales_outstanding": 68.21,
+    "over_60": 419722.95,
+    "over_90": 289127.89,
+    "over_90_change": 81323.48,
+    "sales_of_three_months": 1497176.8,
+    "top_five": {
+     "Cedar Market Synthetic": 70207.79,
+     "Ember Clinics Synthetic": 61614.93,
+     "Garnet Hotels Synthetic": 88876.33,
+     "Harbor Schools Synthetic": 191119.14,
+     "Juniper Builders Synthetic": 452222.54
+    },
+    "top_five_share": 0.7721,
+    "top_five_total": 864040.73,
+    "total": 1119075.73
+   }
+  },
   "company": "Alpha Trading",
   "cost_centres": {
    "Marketing (synthetic)": {

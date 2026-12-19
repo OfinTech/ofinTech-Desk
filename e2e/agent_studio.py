@@ -2276,8 +2276,8 @@ def from_the_catalog(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("h1:text-is('Catalog')")
     cards = pg.locator(".studio-catalog > li")
     cards.first.wait_for()
-    assert cards.count() == 10, cards.count()
-    assert pg.locator("text=Shown: 10 of 10.").count() == 1
+    assert cards.count() == 11, cards.count()
+    assert pg.locator("text=Shown: 11 of 11.").count() == 1
     assert pg.get_by_label("Category").locator("option").count() == 11                     # the ten, and all of them
     assert cards.locator("h2").all_inner_texts()[:5] == ["Accounts receivable follow-up", "Duplicate payment check", "Cash flow watch",
                                                           "Expense review", "Month-end close assistant"]
@@ -2291,19 +2291,19 @@ def from_the_catalog(pg: Page, base: str, out: Path, ws: str) -> None:
     shot(pg, out / "studio-catalog.png")
     # searched, and narrowed
     pg.get_by_label("Search the catalog").fill("bank statement")
-    pg.wait_for_selector("text=Shown: 3 of 10.")               # every word typed is somewhere in what an entry says
+    pg.wait_for_selector("text=Shown: 3 of 11.")               # every word typed is somewhere in what an entry says
     pg.get_by_label("Search the catalog").fill("statement lines LARGEST")
-    pg.wait_for_selector("text=Shown: 1 of 10.")
+    pg.wait_for_selector("text=Shown: 1 of 11.")
     assert cards.locator("h2").all_inner_texts() == ["Bank reconciliation watch"]
     pg.get_by_label("Search the catalog").fill("nothing like this is in it")
     pg.wait_for_selector("text=Nothing in the catalog fits")
     pg.get_by_label("Search the catalog").fill("")
     pg.get_by_label("Category").select_option("treasury")
-    pg.wait_for_selector("text=Shown: 1 of 10.")
+    pg.wait_for_selector("text=Shown: 1 of 11.")
     assert cards.locator("h2").all_inner_texts() == ["Cash flow watch"]
     pg.get_by_label("Category").select_option("")
     pg.get_by_label("Where it is from").select_option("file")
-    pg.wait_for_selector("text=Shown: 5 of 10.")
+    pg.wait_for_selector("text=Shown: 6 of 11.")
     # an entry's words, read before it is used
     card = cards.filter(has_text="Bank reconciliation watch")
     assert "List the statement lines that have no entry in the ledger" not in card.inner_text()

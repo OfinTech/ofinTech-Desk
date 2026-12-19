@@ -312,7 +312,13 @@ compare and does not pass.
 The evaluation saves the November forecast and two cost centres from `alpha/planning.json` in its temporary
 workspace. `forecast-against-actuals` compares revenue, cost of sales and net profit with the forecast, including
 the difference on each line. `project-cost-watch` reports Marketing's cost, budget and remaining amount and
-Training's cost. Training has no budget. The generator calculates these answers separately in `expected.json`.
+Training's cost. Training has no budget. `collections-dso-watch` reports what customers owe at the end of October
+and of November, what is older than 60 and 90 days, how much the part over 90 days changed in November and the five largest
+customer balances. The generator calculates these answers separately in `expected.json`.
+
+Days sales outstanding is shown to the agent in whole days, which the scoring does not compare. The test holds the
+Desk's own figure for October and November to the generator's instead, to the hundredth of a day, and a result that
+states it a day off fails because nothing the agent read holds that figure.
 
 The build runs it with fixed replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
 model, with no network and no key (`engine/tests/test_catalog_eval.py`). That shows the run and the scoring work,
