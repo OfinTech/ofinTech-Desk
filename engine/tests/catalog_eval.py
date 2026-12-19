@@ -32,6 +32,7 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -237,6 +238,26 @@ def run_recorded(h: Any, ws: str, replies: dict[str, dict[str, Any]] | None = No
             for entry_id in entry_ids()}
 
 
+def evaluate_repetitions(run_once: Callable[[], dict[str, dict[str, Any]]], repetitions: int) -> str:
+    """Report each attempt and show how often each template passed over the planned attempts."""
+    attempts = [run_once() for _ in range(repetitions)]
+    if repetitions == 1:
+        return format_report(attempts[0])
+
+    reports = ["## Passes across planned attempts", "",
+               "| File | Passed / planned | Failed | Nothing to compare | Not run |",
+               "|---|---:|---:|---:|---:|"]
+    for entry_id in entry_ids():
+        verdicts = [attempt.get(entry_id, {}).get("verdict", NOT_RUN) for attempt in attempts]
+        reports.append(f"| {entry_id} | {verdicts.count(PASS)} / {repetitions} | {verdicts.count(FAIL)} | "
+                       f"{verdicts.count(NOTHING)} | {verdicts.count(NOT_RUN)} |")
+
+    for index, attempt in enumerate(attempts, 1):
+        reports += ["", f"# Attempt {index} of {repetitions}", "", format_report(attempt).rstrip()]
+
+    return "\n".join(reports) + "\n"
+
+
 def main(argv: list[str] | None = None) -> None:
     from starlette.testclient import TestClient
 
@@ -248,18 +269,25 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--base-url", help="OpenAI-compatible base URL of a real model; without it, the scripted replies")
     parser.add_argument("--model", help="model name at that endpoint")
     parser.add_argument("--api-key-env", default="DESK_EVAL_API_KEY", help="environment variable holding the key")
+    parser.add_argument("--repetitions", type=int, default=1, help="run the catalog this many times, each with fresh books")
     args = parser.parse_args(argv)
+    if args.repetitions < 1:
+        parser.error("--repetitions must be positive")
     if bool(args.base_url) != bool(args.model):
         parser.error("--base-url and --model go together")
 
     if not args.base_url:
         h = Harness(script=[])
-        try:
+
+        def scripted_run() -> dict[str, dict[str, Any]]:
             ws = new_workspace(h)
             h.api("POST", f"/api/w/{ws}/providers", json={"kind": "openai_compatible", "label": "Scripted",
                                                          "base_url": FakeLLM.BASE, "api_key": "sk-test"})
+            return run_recorded(h, ws)
+
+        try:
             print("Scripted replies (tests/fixtures/catalog_eval_replies.json), not a model:\n")
-            print(format_report(run_recorded(h, ws)), end="")
+            print(evaluate_repetitions(scripted_run, args.repetitions), end="")
         finally:
             h.close()
         return
@@ -283,14 +311,17 @@ def main(argv: list[str] | None = None) -> None:
                 return resp.json() if resp.content else None
 
         h = Live()
-        try:
+
+        def live_run() -> dict[str, dict[str, Any]]:
             ws = new_workspace(h)
             h.api("POST", f"/api/w/{ws}/providers", json={
                 "kind": "openai_compatible", "label": "Evaluated model", "base_url": args.base_url,
                 "api_key": os.environ.get(args.api_key_env, "none"), "models": [args.model]})
-            results = {entry_id: run_one(h, ws, entry_id) for entry_id in entry_ids()}
+            return {entry_id: run_one(h, ws, entry_id) for entry_id in entry_ids()}
+
+        try:
             print(f"Model {args.model} at {args.base_url}, {time.strftime('%Y-%m-%d')}:\n")
-            print(format_report(results), end="")
+            print(evaluate_repetitions(live_run, args.repetitions), end="")
         finally:
             client.__exit__(None, None, None)
             engine.db.close()

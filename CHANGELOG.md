@@ -7,6 +7,9 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Repeat an Agent Studio catalog evaluation.** Each repetition uses a fresh workspace with the synthetic books.
+  The report gives each agent's passes out of all planned attempts, followed by the check for each attempt.
+
 - **A catalog agent for collections: `collections-dso-watch`.** Once a month it compares what customers owe with the
   month before: days sales outstanding, what is older than 60 and 90 days and how that changed, and the share the
   five largest customers hold. It reads and calculates only. The catalog evaluation checks it against worked answers
