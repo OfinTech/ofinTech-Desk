@@ -328,6 +328,12 @@ model to be measured:
 
     cd engine && python -m tests.catalog_eval --base-url http://localhost:11434/v1 --model <model>
 
+Add `--repetitions 3` to run the same catalog three times, each in a new workspace with the same synthetic books.
+The summary shows passes out of planned attempts for each agent, with separate counts for failed, unscorable and
+unrun attempts. The detailed reports follow, so a missing figure or trace can be checked on the attempt where it
+occurred. Repeated scripted replies check the harness. Repetitions with a real model measure observed consistency
+on these books and make a separate set of model calls for each repetition.
+
 The key, where the endpoint needs one, is read from `DESK_EVAL_API_KEY` (or the variable named by
 `--api-key-env`). The numbers it prints describe that run and nothing more.
 

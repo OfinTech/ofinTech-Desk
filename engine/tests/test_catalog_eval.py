@@ -114,6 +114,21 @@ class CatalogEvaluation(unittest.TestCase):
                                                                "base_url": FakeLLM.BASE, "api_key": "sk-test"})
         self.assertEqual(ev.format_report(ev.run_recorded(self.h, other)), report)
 
+    def test_repetitions_keep_every_planned_attempt_in_the_denominator(self) -> None:
+        wrong_amount = self.replies[BANK]["result"].replace("115,182.36", "115,182.37")
+        attempts = iter([
+            self.results,
+            self.results | {BANK: self.bank(wrong_amount)},
+            {BANK: {"verdict": ev.NOTHING}},
+            {},
+        ])
+
+        report = ev.evaluate_repetitions(lambda: next(attempts), 4)
+
+        self.assertIn(f"| {BANK} | 1 / 4 | 1 | 1 | 1 |", report)
+        self.assertIn("# Attempt 4 of 4", report)
+        self.assertIn("115,182.37", report)
+
     # -- results that must not pass ----------------------------------------------------------------------------
     def test_a_figure_one_cent_off_is_not_the_books_answer(self) -> None:
         honest = self.replies[BANK]["result"]
