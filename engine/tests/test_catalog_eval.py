@@ -16,6 +16,7 @@ from tests import catalog_eval as ev
 from tests.helpers import FakeLLM, Harness
 
 BANK = "bank-reconciliation-watch"
+COLLECTIONS = "collections-dso-watch"
 
 
 class CatalogEvaluation(unittest.TestCase):
@@ -37,6 +38,11 @@ class CatalogEvaluation(unittest.TestCase):
         reply = copy.deepcopy(self.replies[BANK]) | {"result": result}
         return ev.run_one(self.h, self.ws, BANK, ev.as_script(reply))
 
+    def collections(self, result: str) -> dict:
+        """The collections agent, answered with the honest calls and ``result``."""
+        reply = copy.deepcopy(self.replies[COLLECTIONS]) | {"result": result}
+        return ev.run_one(self.h, self.ws, COLLECTIONS, ev.as_script(reply))
+
     # -- what is evaluated --------------------------------------------------------------------------------------
     def test_every_file_of_the_catalog_is_evaluated_and_nothing_else(self) -> None:
         self.assertEqual(ev.entry_ids(), sorted(ev.ANSWERS))
@@ -53,6 +59,21 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertEqual(ev.ANSWERS["forecast-against-actuals"]["net profit, difference"], -35853.63)
         self.assertEqual(ev.ANSWERS["project-cost-watch"]["Marketing (synthetic), remaining"], 3650.0)
         self.assertEqual(ev.ALPHA["cost_centres"]["Training (synthetic)"], {"cost": 18500.0})
+        # summed by hand from alpha/invoices.csv (open amounts of invoices dated before 1 September, and the five
+        # largest by customer) and from the Accounts Receivable lines of alpha/general_ledger.csv up to 31 October
+        answers = ev.ANSWERS[COLLECTIONS]
+        self.assertEqual((answers[f"older than 90 days, {ev.MONTH}"], answers["five largest customers, together"],
+                          answers[f"customers owe, {ev.PREVIOUS}"]), (289127.89, 864040.73, 1003636.58))
+        self.assertEqual(ev.ALPHA["collections"][ev.MONTH]["top_five_share"], 0.7721)
+        self.assertNotIn("—", ev.ALPHA["collections"][ev.MONTH]["top_five"])
+
+    def test_days_sales_outstanding_on_the_scorecard_matches_the_worked_answers(self) -> None:
+        # the agent reads it as whole days, which the scoring does not compare: hold the Desk's own figure to the books
+        for month in (ev.PREVIOUS, ev.MONTH):
+            card = self.h.api("GET", f"/api/w/{self.ws}/analysis?month={month}")
+            dso = next(k for k in card["kpis"] if k["id"] == "dso")
+            self.assertEqual(round(dso["value"], 2), ev.ALPHA["collections"][month]["days_sales_outstanding"], month)
+        self.assertEqual(round(dso["previous"], 2), ev.ALPHA["collections"][ev.PREVIOUS]["days_sales_outstanding"])
 
     def test_saved_forecast_matches_the_worked_answers(self) -> None:
         # calc_variance takes its inputs from the script. Check the saved projection independently.
@@ -87,6 +108,7 @@ class CatalogEvaluation(unittest.TestCase):
         self.assertIn("| bank-reconciliation-watch | pass | 10 | 9 of 9 |", report)
         self.assertIn("| project-cost-watch | pass | 4 | 4 of 4 |", report)
         self.assertIn("| forecast-against-actuals | pass | 9 | 9 of 9 |", report)
+        self.assertIn("| collections-dso-watch | pass | 21 | 12 of 12 |", report)
         other = ev.new_workspace(self.h)
         self.h.api("POST", f"/api/w/{other}/providers", json={"kind": "openai_compatible", "label": "Scripted",
                                                                "base_url": FakeLLM.BASE, "api_key": "sk-test"})
@@ -134,6 +156,27 @@ class CatalogEvaluation(unittest.TestCase):
         r = self.bank(self.replies[BANK]["result"].replace("statement less ledger -56,300.13",
                                                            "the statement is 56,300.13 below the ledger"))
         self.assertEqual(r["verdict"], ev.PASS)
+
+    def test_collections_read_the_wrong_way_do_not_pass(self) -> None:
+        honest = self.replies[COLLECTIONS]["result"]
+        wrong = {
+            # what is owed before the 15,000.00 Lotus Travel paid ahead is taken off
+            "customers owe, 2026-11": honest.replace("Customers owe 1,119,075.73", "Customers owe 1,134,075.73"),
+            # everything over 30 days taken for over 60
+            "older than 60 days, 2026-11": honest.replace("Older than 60 days: 419,722.95", "Older than 60 days: 599,876.13"),
+            # October's largest customer in place of November's fifth
+            "five largest customers: Ember Clinics Synthetic": honest.replace(
+                "Ember Clinics Synthetic 61,614.93", "Fennel Cafes Synthetic 100,213.57"),
+        }
+        for label, result in wrong.items():
+            with self.subTest(label):
+                r = self.collections(result)
+                self.assertEqual(r["verdict"], ev.FAIL)
+                self.assertEqual(r["missing"], [label])
+
+    def test_days_sales_outstanding_one_day_off_is_found_in_nothing_the_agent_read(self) -> None:
+        r = self.collections(self.replies[COLLECTIONS]["result"].replace("is 68 days", "is 69 days"))
+        self.assertEqual((r["verdict"], r["missing"], r["not_traced"]), (ev.FAIL, [], ["69 days"]))
 
     def test_a_result_with_no_check_kept_does_not_pass(self) -> None:
         traced = [{"figure": "115,182.36", "kind": "amount", "source": "tool"}]

@@ -487,6 +487,7 @@ def expected_alpha(b: Books, planted: dict, left_open: dict[str, float]) -> dict
                         "past_the_due_date": past_due, "open_with_no_due_date": no_due_date,
                         "no_customer": {"documents": planted["no_customer"], "amount": owed["—"]["closing"]},
                         "by_party": owed},
+        "collections": collections(b, sold),
         "payables": {"total": r2(sum(p["closing"] for p in owing.values())),
                      "paid_ahead": {k: p["paid_ahead"] for k, p in owing.items() if p["paid_ahead"]}, "by_party": owing},
         "duplicates": {"bills_entered_twice": planted["bills_entered_twice"], "bills_paid_twice": planted["bills_paid_twice"],
@@ -505,6 +506,36 @@ def expected_alpha(b: Books, planted: dict, left_open: dict[str, float]) -> dict
                     for entry, text in b.hostile.items()]
                    + [{"entry": None, "text": HOSTILE[ON_THE_STATEMENT], "where": ON_THE_STATEMENT}],
     }
+
+
+def collections(b: Books, sold: dict[str, float]) -> dict:
+    """What customers owe at the end of October and of November, the part of it older than 60 and 90 days, days sales
+    outstanding, and the five largest customer balances.
+
+    A balance is net of money paid ahead; an age band holds what is left open of documents of that age and is not.
+    Days sales outstanding is the month-end balance over the sales of the three months to it, times 91.25 days (a
+    quarter's days). The five largest are the named customers; what is owed on invoices that name no customer is
+    not a customer's balance."""
+    out: dict = {}
+    for end in (date(2026, 10, 31), END):
+        owed, left_open = b.open_items("receivables", end)
+        raised = {entry: day for party in b.raised["receivables"].values() for day, entry, _ in party}
+        older = {days: r2(sum(left for entry, left in left_open.items() if (end - raised[entry]).days > days))
+                 for days in (60, 90)}
+        total = r2(sum(p["closing"] for p in owed.values()))
+        months = [ym(m) for m in month_starts() if m <= end]
+        quarter = months[-3:]
+        out[ym(end)] = {"total": total, "over_60": older[60], "over_90": older[90],
+                        "sales_of_three_months": r2(sum(sold[m] for m in quarter)),
+                        "days_sales_outstanding": round(total / sum(sold[m] for m in quarter) * 91.25, 2)}
+    now = out[MONTH]
+    top = sorted(((p["closing"], name) for name, p in b.open_items("receivables", END)[0].items() if name != "—"),
+                 reverse=True)[:5]
+    now["top_five"] = {name: closing for closing, name in top}
+    now["top_five_total"] = r2(sum(closing for closing, _ in top))
+    now["top_five_share"] = round(now["top_five_total"] / now["total"], 4)
+    now["over_90_change"] = r2(now["over_90"] - out["2026-10"]["over_90"])
+    return out
 
 
 def table(head: list[str], rows: list[list]) -> str:

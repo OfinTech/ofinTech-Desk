@@ -7,6 +7,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **A catalog agent for collections: `collections-dso-watch`.** Once a month it compares what customers owe with the
+  month before: days sales outstanding, what is older than 60 and 90 days and how that changed, and the share the
+  five largest customers hold. It reads and calculates only. The catalog evaluation checks it against worked answers
+  for October and November that `fixtures/agent-studio/generate.py` adds to `expected.json`.
+
 - **Two more catalog agents are checked against the synthetic books.** November now has a forecast and two
   cost centres, one with a budget and one without. The scripted evaluation checks all five catalog agents.
 

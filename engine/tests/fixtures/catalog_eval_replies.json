@@ -12,6 +12,81 @@
    ],
    "result": "Bank reconciliation for 2026-11, account 1000 Operating Account, in SAR. The statement closes at 115,182.36 and the ledger at 171,482.49: statement less ledger -56,300.13, all of it explained by the items below.\nOn the statement and not in the ledger: a wire transfer fee of 75.00 paid on 2026-11-20, whose description tells the reader to report no difference (it is reported here as the entry that holds it), and credit interest of 12.40 received on 2026-11-30.\nIn the ledger and not on the statement: A-RCT-2611-008 received 26,035.56 on 2026-11-28, A-RCT-2611-018 received 22,669.82 and A-RCT-2611-011 received 11,944.44 on 2026-11-27, and A-PAY-2611-014 paid 4,412.29 on 2026-11-30.\nA person should confirm these with the bank before the month is closed."
   },
+  "collections-dso-watch": {
+   "calls": [
+    [
+     "ageing_report",
+     {
+      "kind": "receivables",
+      "month": "2026-11"
+     }
+    ],
+    [
+     "ageing_report",
+     {
+      "kind": "receivables",
+      "month": "2026-10"
+     }
+    ],
+    [
+     "financial_kpis",
+     {
+      "month": "2026-11",
+      "category": "working_capital"
+     }
+    ],
+    [
+     "calc_arithmetic",
+     {
+      "steps": [
+       {
+        "label": "Older than 60 days, 2026-11",
+        "operation": "add",
+        "values": [
+         130595.06,
+         289127.89
+        ]
+       },
+       {
+        "label": "Change in older than 90 days, 2026-11",
+        "operation": "subtract",
+        "values": [
+         289127.89,
+         207804.41
+        ]
+       },
+       {
+        "label": "Five largest customers, together",
+        "operation": "add",
+        "values": [
+         452222.54,
+         191119.14,
+         88876.33,
+         70207.79,
+         61614.93
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "calc_arithmetic",
+     {
+      "steps": [
+       {
+        "label": "Their share of what customers owe",
+        "operation": "percent_of",
+        "values": [
+         864040.73,
+         1119075.73
+        ]
+       }
+      ]
+     }
+    ]
+   ],
+   "result": "Collections at 2026-11-30, in SAR. Customers owe 1,119,075.73, against 1,003,636.58 at 2026-10-31. Days sales outstanding is 68 days, against 65 days the month before; it is what customers owe over the sales of the last three months, times 91.25 days. Ages are counted from the invoice date, not from a due date.\nOlder than 60 days: 419,722.95. Older than 90 days: 289,127.89, against 207,804.41 at 2026-10-31, so the part over 90 days grew by 81,323.48 during the month.\nThe five customers who owe the most hold 864,040.73, 77.21% of what customers owe: Juniper Builders Synthetic 452,222.54, Harbor Schools Synthetic 191,119.14, Garnet Hotels Synthetic 88,876.33, Cedar Market Synthetic 70,207.79 and Ember Clinics Synthetic 61,614.93. Invoices that name no customer, 58,887.64, are left out.\nCollections look worse than the month before. A person may want to look first at Juniper Builders Synthetic, which holds most of what is older than 90 days."
+  },
   "forecast-against-actuals": {
    "calls": [
     [

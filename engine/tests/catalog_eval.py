@@ -42,6 +42,7 @@ DATA = Path(sample.__file__).resolve().parent / "sample_data"
 EXPECTED = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
 ALPHA = EXPECTED["alpha"]
 MONTH = ALPHA["month"]
+PREVIOUS = "2026-10"
 REPLIES = Path(__file__).parent / "fixtures" / "catalog_eval_replies.json"
 ENDED = {"done", "failed", "stopped", "rejected", "waiting_approval"}
 
@@ -67,6 +68,20 @@ def _accounts(*names: str) -> dict[str, float]:
     return out
 
 
+def _collections() -> dict[str, float]:
+    now, before = ALPHA["collections"][MONTH], ALPHA["collections"][PREVIOUS]
+    return {
+        f"customers owe, {MONTH}": now["total"],
+        f"customers owe, {PREVIOUS}": before["total"],
+        f"older than 60 days, {MONTH}": now["over_60"],
+        f"older than 90 days, {MONTH}": now["over_90"],
+        f"older than 90 days, {PREVIOUS}": before["over_90"],
+        f"change in older than 90 days, {MONTH}": now["over_90_change"],
+        "five largest customers, together": now["top_five_total"],
+        **{f"five largest customers: {name}": owed for name, owed in now["top_five"].items()},
+    }
+
+
 # What the books say each file's agent should report about November 2026, by what its responsibilities ask for.
 ANSWERS: dict[str, dict[str, float]] = {
     "bank-reconciliation-watch": {
@@ -75,6 +90,7 @@ ANSWERS: dict[str, dict[str, float]] = {
         "statement less ledger": ALPHA["bank"]["statement_less_ledger"],
         **_bank_items(),
     },
+    "collections-dso-watch": _collections(),
     "forecast-against-actuals": {
         f"{name}, {kind}": value for name, line in ALPHA["forecast"].items() for kind, value in line.items()
     },
