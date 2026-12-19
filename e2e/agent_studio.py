@@ -1657,7 +1657,8 @@ def from_something_saved(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.goto(f"{base}/#/dashboards")
     pg.goto(f"{base}/#/dashboards/{board}")
     pg.wait_for_selector("h1:text-is('Ledger at a glance')")
-    assert pg.get_by_role("button", name="Turn into an agent").is_visible()
+    # the button comes with the board's own data, a moment after its title: wait for it, then check it is there
+    pg.get_by_role("button", name="Turn into an agent").wait_for(state="visible")
 
     # -- its page offers to turn it into an agent: a draft, and nothing else ---------------------------------------------
     pg.get_by_role("button", name="Turn into an agent").click()
@@ -2011,6 +2012,9 @@ def what_it_remembers(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("html[dir=rtl][lang=ar]", state="attached")
     pg.goto(f"{base}/#/agents/{agent_id}")
     pg.wait_for_selector(f"h2:text-is({q(table['What it would be told from memory'])})")
+    # the section's heading comes before what it says: wait for the sentence, as the English page above does
+    pg.locator("section.studio-memory-view").get_by_text(table["This agent runs without memory."]).wait_for()
+    pg.locator(".studio-cols .facts").get_by_text(table["From memory"]).first.wait_for()
     arabic = pg.locator("section.studio-memory-view").inner_text()
     assert table["This agent runs without memory."] in arabic and "runs without memory" not in arabic, arabic
     assert table["From memory"] in pg.locator(".studio-cols .facts").inner_text()
