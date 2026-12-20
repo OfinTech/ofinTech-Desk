@@ -159,6 +159,24 @@
    ],
    "result": "Statements for 2026-11 against 2026-10, in SAR: revenue 532,541.23 against 473,185.44; gross profit 307,013.71 against 278,975.98; operating and net profit -10,853.63 against 13,934.79.\nAgainst the average of the six months before, the lines that moved the profit most were Marketing, 46,350.00 against 9,093.48; Cost of Goods, 225,527.52 against 192,632.91; and Training, 18,500.00 against nothing before."
   },
+  "payables-close-review": {
+   "calls": [
+    [
+     "ageing_report",
+     {
+      "kind": "payables",
+      "month": "2026-11"
+     }
+    ],
+    [
+     "ledger_anomalies",
+     {
+      "month": "2026-11"
+     }
+    ]
+   ],
+   "result": "Payables close review for 2026-11, in SAR. Closing payables are 225,609.40 and agree with the ledger. The largest positive supplier balance is Pioneer Wholesale Synthetic, 120,538.02. Marble Estates Synthetic has an unapplied payment of 21,000.00. It is already reflected in closing payables. The bands use bill dates; due dates are not established here.\nPossible duplicate supplier payments: Marble Estates Synthetic, 21,000.00, entries A-PAY-2611-001 and A-PAY-2611-002 (2026-11-08 and 2026-11-11); Quartz Imports Synthetic, 25,687.52, entries A-PAY-2611-010 and A-PAY-2611-011 (2026-11-19 and 2026-11-22). An accountant should verify the entries against the bills and the payment records before closing. Keep the Marble advance and possible duplicate separate in the review without adding them together."
+  },
   "project-cost-watch": {
    "calls": [
     [

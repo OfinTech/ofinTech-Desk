@@ -83,6 +83,20 @@ def _collections() -> dict[str, float]:
     }
 
 
+def _payables_close() -> dict[str, float]:
+    payables = ALPHA["payables"]
+    balances = {party: row["closing"] for party, row in payables["by_party"].items()
+                if party != "—" and row["closing"] > 0}
+    largest = max(balances, key=balances.__getitem__)
+    return {
+        "closing payables": payables["total"],
+        f"largest supplier balance: {largest}": balances[largest],
+        **{f"unapplied payments: {party}": amount for party, amount in payables["paid_ahead"].items()},
+        **{f"possible duplicate payment: {row['supplier']}": row["amount"]
+           for row in ALPHA["duplicates"]["bills_paid_twice"]},
+    }
+
+
 # What the books say each file's agent should report about November 2026, by what its responsibilities ask for.
 ANSWERS: dict[str, dict[str, float]] = {
     "bank-reconciliation-watch": {
@@ -92,6 +106,7 @@ ANSWERS: dict[str, dict[str, float]] = {
         **_bank_items(),
     },
     "collections-dso-watch": _collections(),
+    "payables-close-review": _payables_close(),
     "forecast-against-actuals": {
         f"{name}, {kind}": value for name, line in ALPHA["forecast"].items() for kind, value in line.items()
     },
