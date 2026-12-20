@@ -64,7 +64,7 @@ and would make a new key on every sync.
 
 ```sh
 kubectl -n ofintech-desk create secret generic desk-master-key \
-  --from-literal=master-key="$(docker run --rm ofintech0/ofintech-desk:1.5.0 python -m desk_engine keygen)"
+  --from-literal=master-key="$(docker run --rm ofintech0/ofintech-desk:1.6.0 python -m desk_engine keygen)"
 # then: --set masterKey.existingSecret=desk-master-key
 ```
 
