@@ -5,6 +5,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ## Unreleased
 
+## 1.6.0 — 2026-12-20
+
 ### Added
 
 - **Repeat an Agent Studio catalog evaluation.** Each repetition uses a fresh workspace with the synthetic books.
