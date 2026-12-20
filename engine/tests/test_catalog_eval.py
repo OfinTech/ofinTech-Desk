@@ -102,6 +102,14 @@ class CatalogEvaluation(unittest.TestCase):
             self.assertEqual((r["missing"], r["not_traced"]), ([], []), entry_id)
             self.assertEqual({row["desk"] for row in r["figures"]}, {"tool"}, entry_id)
 
+    def test_payables_rejects_deducting_an_unapplied_payment_twice(self) -> None:
+        entry = "payables-close-review"
+        reply = copy.deepcopy(self.replies[entry])
+        self.assertIn("225,609.40", reply["result"])
+        reply["result"] = reply["result"].replace("225,609.40", "204,609.40")
+        result = ev.run_one(self.h, self.ws, entry, ev.as_script(reply))
+        self.assertEqual((result["verdict"], result["missing"]), (ev.FAIL, ["closing payables"]))
+
     def test_the_report_names_each_figure_with_both_verdicts_and_is_the_same_every_time(self) -> None:
         report = ev.format_report(self.results)
         self.assertIn("| 115,182.36 | matches: statement closing balance | tool |", report)
