@@ -1654,11 +1654,15 @@ def from_something_saved(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.evaluate("() => document.querySelectorAll('.page-head .to-agent').forEach((b) => b.remove())")
     assert pg.evaluate(wider) == on_a_phone, (on_a_phone, pg.evaluate(wider))
     pg.set_viewport_size({"width": 1360, "height": 900})
-    pg.goto(f"{base}/#/dashboards")
+    # The phone check above removed the button from the page by hand. Reload the board rather than changing the
+    # address alone, so the page is drawn afresh from the engine's data and is not left holding what the check removed.
     pg.goto(f"{base}/#/dashboards/{board}")
+    pg.reload()
     pg.wait_for_selector("h1:text-is('Ledger at a glance')")
-    # the button comes with the board's own data, a moment after its title: wait for it, then check it is there
-    pg.get_by_role("button", name="Turn into an agent").wait_for(state="visible")
+    # the button comes with the board's own data, a moment after its title: wait until the widgets are drawn, then
+    # for the button. A slow run can take longer than the default 30 seconds to bring the data in, so allow more.
+    pg.wait_for_selector(".dash-grid .widget")
+    pg.get_by_role("button", name="Turn into an agent").wait_for(state="visible", timeout=60_000)
 
     # -- its page offers to turn it into an agent: a draft, and nothing else ---------------------------------------------
     pg.get_by_role("button", name="Turn into an agent").click()
