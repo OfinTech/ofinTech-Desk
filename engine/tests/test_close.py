@@ -107,6 +107,32 @@ def statement_ofx() -> bytes:
             + "</BANKTRANLIST><LEDGERBAL><BALAMT>146475.00<DTASOF>20260930</LEDGERBAL></STMTRS></OFX>").encode()
 
 
+def statement_camt053() -> bytes:
+    """The same lines in ISO 20022 camt.053, from the 144,000.00 of 31 August, with a payment not booked yet."""
+    lines = (("2026-09-11", "30000.00", "CRDT", "BOOK", "TRANSFER CUSTOMER A"), ("2026-09-16", "9000.00", "DBIT", "BOOK", "ADVISORY LLP"),
+             ("2026-09-28", "20000.00", "DBIT", "BOOK", "PAYROLL SEPTEMBER"),
+             ("2026-09-29", "1500.00", "CRDT", "BOOK", "TRANSFER FROM ACME TRADING"),
+             ("2026-09-30", "25.00", "DBIT", "BOOK", "MONTHLY SERVICE CHARGE"), ("2026-09-30", "700.00", "DBIT", "PDNG", "NOT YET"))
+    balances = (("OPBD", "144000.00", "2026-09-01"), ("CLBD", "146475.00", "2026-09-30"))
+    return ('<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt><Acct><Id><Othr><Id>1</Id>'
+            "</Othr></Id></Acct>"
+            + "".join(f'<Bal><Tp><CdOrPrtry><Cd>{c}</Cd></CdOrPrtry></Tp><Amt Ccy="USD">{a}</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+                      f"<Dt><Dt>{d}</Dt></Dt></Bal>" for c, a, d in balances)
+            + "".join(f'<Ntry><Amt Ccy="USD">{a}</Amt><CdtDbtInd>{side}</CdtDbtInd><Sts><Cd>{status}</Cd></Sts><BookgDt><Dt>{d}</Dt>'
+                      f"</BookgDt><AddtlNtryInf>{n}</AddtlNtryInf></Ntry>" for d, a, side, status, n in lines)
+            + "</Stmt></BkToCstmrStmt></Document>").encode()
+
+
+def statement_mt940() -> bytes:
+    """The same lines in SWIFT MT940, on two pages that meet at 144,000 + 30,000 - 9,000 = 165,000."""
+    return "\r\n".join((":20:P1", ":25:1", ":28C:9/1", ":60F:C260831USD144000,00", ":61:260911C30000,00NTRFNONREF",
+                        ":86:TRANSFER CUSTOMER A", ":61:260916D9000,00NTRFNONREF", ":86:ADVISORY LLP",
+                        ":62M:C260916USD165000,00", "-", ":20:P2", ":25:1", ":28C:9/2", ":60M:C260916USD165000,00",
+                        ":61:260928D20000,00NTRFNONREF", ":86:PAYROLL SEPTEMBER", ":61:260929C1500,00NTRFNONREF",
+                        ":86:TRANSFER FROM ACME TRADING", ":61:260930D25,00FCHGNONREF", ":86:MONTHLY SERVICE CHARGE",
+                        ":62F:C260930USD146475,00", ":64:C260930USD140000,00", "-", "")).encode()
+
+
 class Close(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Harness()
@@ -265,6 +291,29 @@ class Close(unittest.TestCase):
                          {("bank_fee", 25.0), ("bank_unknown", 1500.0)})
         self.assertEqual((v["statement"]["first_date"], v["statement"]["last_date"], v["statement"]["file_closing"]),
                          ("2026-09-11", "2026-09-30", {"date": "2026-09-30", "amount": 146475.0}))
+
+    def test_a_statement_in_camt053_or_mt940_reconciles_as_the_table_does(self) -> None:
+        h, ws = self.h, self.ws
+        v = h.api("POST", f"/api/w/{ws}/close", json={"month": "2026-09", "dataset_id": self.did})
+        url = f"/api/w/{ws}/close/{v['id']}/statement"
+        camt, mt = statement_camt053(), statement_mt940()
+        for name, body, says in (("sep.xml", b'<!DOCTYPE Document [<!ENTITY x "y">]>' + camt, "DOCTYPE"),
+                                 ("sep.xml", camt.replace(b"146475", b"146575"), "146,575.00"), ("sep.xml", camt[:-20], "cut short"),
+                                 ("sep.sta", mt.replace(b"146475", b"146575"), "146,475.00"), ("sep.sta", mt[:mt.index(b"-")], "last page")):
+            refused = h.api("POST", url, files={"file": (name, body)}, expect=422)
+            self.assertIn(says, str(refused))
+        self.assertIsNone(h.api("GET", f"/api/w/{ws}/close/{v['id']}")["statement"])
+        for name, body, left_out in (("sep.xml", camt, 1), ("sep.sta", mt, 0), ("sep.txt", mt, 0)):
+            with self.subTest(name=name):
+                v = h.api("POST", url, files={"file": (name, body)})
+                b = v["bank"]
+                self.assertEqual((b["statement_lines"], b["matched"], b["closing_balance"], b["difference"]), (5, 3, 146475.0, 0.0))
+                self.assertEqual([x["entry"] for x in b["ledger_only"]], ["PAY-S1"])
+                self.assertEqual({(i["kind"], i["data"]["amount"]) for i in v["items"] if i["kind"].startswith("bank_")},
+                                 {("bank_fee", 25.0), ("bank_unknown", 1500.0)})
+                self.assertEqual((v["statement"]["first_date"], v["statement"]["last_date"], v["statement"]["file_closing"],
+                                  v["statement"]["left_out"]),
+                                 ("2026-09-11", "2026-09-30", {"date": "2026-09-30", "amount": 146475.0}, left_out))
 
     def test_statement_closing_balance_and_overnight_template(self) -> None:
         h, ws = self.h, self.ws

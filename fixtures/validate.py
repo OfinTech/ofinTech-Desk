@@ -72,7 +72,7 @@ def check(folder: Path) -> list[str]:
     if not statement.exists():
         return problems + [f"{statement.name} is missing"]
 
-    if statement.suffix.lower() in {".csv", ".txt", ".ofx", ".qfx"}:
+    if statement.suffix.lower() in {".csv", ".txt", ".ofx", ".qfx", ".xml", ".sta"}:
         text = statement.read_text(encoding="utf-8", errors="replace")
         card = looks_like_a_card(text)
         if card:

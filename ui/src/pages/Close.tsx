@@ -378,7 +378,7 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
   return (
     <section className="cc-section">
       <h2 className="h3">{tr("Bank against the statement")}</h2>
-      <p className="small muted" style={{ maxWidth: "75ch" }}>{tr("Upload the month's bank statement (OFX, QFX, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.")}</p>
+      <p className="small muted" style={{ maxWidth: "75ch" }}>{tr("Upload the month's bank statement (OFX, QFX, camt.053, MT940, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.")}</p>
       {canEdit && (
         <div className="row wrap" style={{ alignItems: "end", marginBottom: 12 }}>
           {accounts.length > 1 && <Field label={tr("Bank account")}>
@@ -389,7 +389,7 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
             <input className="input" style={{ width: 180 }} inputMode="decimal" value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
           {v.statement && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
           <label className={`btn ${v.statement ? "" : "primary"} ${busy ? "disabled" : ""}`}><Icon name="upload" />{v.statement ? tr("Replace statement") : tr("Upload statement")}
-            <input type="file" hidden accept=".xlsx,.xlsm,.csv,.txt,.ofx,.qfx" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <input type="file" hidden accept=".xlsx,.xlsm,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940,.940" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
       )}
       {v.statement && <p className="xs muted">{tr("{0}: {1} lines, {2} to {3}, added {4}.", { 0: v.statement.filename, 1: v.statement.lines,
@@ -399,6 +399,7 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
           ? tr("No date in this statement shows whether the day or the month comes first. It was read month first, as statements in the United States are written. Check the dates above.")
           : tr("No date in this statement shows whether the day or the month comes first. It was read day first. Check the dates above.")}</div>
       )}
+      {v.statement?.left_out > 0 && <p className="xs muted">{tr("Entries in the file left out because they are not in the booked balance: {0}.", { 0: v.statement.left_out })}</p>}
       {b && (
         <div className="cc-cols">
           <table className="ledger">
