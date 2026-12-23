@@ -96,6 +96,17 @@ def statement_csv(closing: float | None) -> bytes:
     return buf.getvalue().encode()
 
 
+def statement_ofx() -> bytes:
+    """The lines of ``statement_csv`` as a bank writes them in OFX 1.x, closing on the 146,475.00 worked out there:
+    143,000 in the ledger, the 2,000 cheque not cleared, 1,500 received and 25 charged."""
+    lines = (("20260911", "30000.00", "TRANSFER CUSTOMER A"), ("20260916", "-9000.00", "ADVISORY LLP"),
+             ("20260928", "-20000.00", "PAYROLL SEPTEMBER"), ("20260929", "1500.00", "TRANSFER FROM ACME TRADING"),
+             ("20260930", "-25.00", "MONTHLY SERVICE CHARGE"))
+    return ("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><STMTRS><CURDEF>USD<BANKTRANLIST>"
+            + "".join(f"<STMTTRN><DTPOSTED>{d}120000[-5:EST]<TRNAMT>{a}<NAME>{n}</STMTTRN>" for d, a, n in lines)
+            + "</BANKTRANLIST><LEDGERBAL><BALAMT>146475.00<DTASOF>20260930</LEDGERBAL></STMTRS></OFX>").encode()
+
+
 class Close(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Harness()
@@ -236,6 +247,24 @@ class Close(unittest.TestCase):
         self.assertIn("Month-end close 2026-09", tool["content"])
         audit = [a["action"] for a in h.engine.db.all("SELECT action FROM audit_log WHERE workspace_id = ?", (ws,))]
         self.assertIn("close.closed", audit)
+
+    def test_a_statement_in_ofx_reconciles_as_the_table_does(self) -> None:
+        h, ws = self.h, self.ws
+        v = h.api("POST", f"/api/w/{ws}/close", json={"month": "2026-09", "dataset_id": self.did})
+        url = f"/api/w/{ws}/close/{v['id']}/statement"
+        doctype = b'<?xml version="1.0"?><!DOCTYPE OFX [<!ENTITY x "y">]><OFX>&x;</OFX>'
+        two = statement_ofx().replace(b"</OFX>", statement_ofx().partition(b"<OFX>")[2])
+        for body in (doctype, two, statement_ofx()[:-20]):
+            h.api("POST", url, files={"file": ("sep.ofx", body)}, expect=422)
+        self.assertIsNone(h.api("GET", f"/api/w/{ws}/close/{v['id']}")["statement"])
+        v = h.api("POST", url, files={"file": ("sep.ofx", statement_ofx())})
+        b = v["bank"]
+        self.assertEqual((b["statement_lines"], b["matched"], b["closing_balance"], b["difference"]), (5, 3, 146475.0, 0.0))
+        self.assertEqual([x["entry"] for x in b["ledger_only"]], ["PAY-S1"])
+        self.assertEqual({(i["kind"], i["data"]["amount"]) for i in v["items"] if i["kind"].startswith("bank_")},
+                         {("bank_fee", 25.0), ("bank_unknown", 1500.0)})
+        self.assertEqual((v["statement"]["first_date"], v["statement"]["last_date"], v["statement"]["file_closing"]),
+                         ("2026-09-11", "2026-09-30", {"date": "2026-09-30", "amount": 146475.0}))
 
     def test_statement_closing_balance_and_overnight_template(self) -> None:
         h, ws = self.h, self.ws

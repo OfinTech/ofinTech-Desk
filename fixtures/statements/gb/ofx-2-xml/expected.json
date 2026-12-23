@@ -1,0 +1,14 @@
+{
+  "about": "OFX 2.x, which is XML. Dates with no time or zone, one payee written as a group of its own instead of a name, letters outside ASCII, and a pending payment that is not on the statement yet and must not be counted.",
+  "country": "gb",
+  "bank": "Saltmarsh Bank (invented)",
+  "file": "statement.ofx",
+  "invented": true,
+  "expect": {
+    "lines": 6,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": 1415.60,
+    "closing": { "date": "2026-11-30", "amount": 3566.00 }
+  }
+}

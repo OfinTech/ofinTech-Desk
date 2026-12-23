@@ -1401,7 +1401,7 @@ const d: Record<string, string> = {
   "{0} by {1}, {2}": "{0} بواسطة {1}، {2}",
   "Statement matched": "تمت مطابقة كشف الحساب",
   "Bank against the statement": "مطابقة الحساب البنكي مع كشف الحساب",
-  "Upload the month's bank statement (Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "ارفع كشف الحساب البنكي للشهر (ملف Excel أو CSV يحتوي التاريخ، البيان، والمبلغ). تتم مطابقة الأسطر مع الدفتر بناءً على المبلغ والتاريخ خلال 5 أيام.",
+  "Upload the month's bank statement (OFX, QFX, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "ارفع كشف الحساب البنكي للشهر (ملف OFX أو QFX، أو ملف Excel أو CSV يحتوي التاريخ، البيان، والمبلغ). تتم مطابقة الأسطر مع الدفتر بناءً على المبلغ والتاريخ خلال 5 أيام.",
   "Bank account": "الحساب البنكي",
   "The busiest bank account": "الحساب البنكي الأكثر حركة",
   "Closing balance on the statement": "الرصيد الختامي في كشف الحساب",

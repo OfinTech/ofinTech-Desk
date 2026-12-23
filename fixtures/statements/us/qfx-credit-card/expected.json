@@ -1,0 +1,14 @@
+{
+  "about": "QFX, the OFX 1.x a Quicken download gives, with its INTU tags and every tag closed. A credit card: purchases are negative, the payment to the card is positive, and the balance owed is negative.",
+  "country": "us",
+  "bank": "Prairie Gate Card (invented)",
+  "file": "statement.qfx",
+  "invented": true,
+  "expect": {
+    "lines": 5,
+    "first_date": "2026-11-03",
+    "last_date": "2026-11-28",
+    "total": 181.16,
+    "closing": { "date": "2026-11-30", "amount": -229.09 }
+  }
+}

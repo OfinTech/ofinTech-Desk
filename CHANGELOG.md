@@ -15,6 +15,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   who have left the workspace can still be chosen. The page now shows times in the workspace's time zone, not the
   browser's, so that they agree with the period, and loads older entries.
 
+- **Bank statements in OFX and QFX.** The month-end close reads OFX 1.x and 2.x and QFX files: the day the bank
+  wrote, the amount with its own sign, the name and memo, and the ledger balance as the closing balance. A file
+  with more than one account is refused, and so is one that is damaged or declares a document type. Nothing
+  new to install. Two shapes join the corpus for `us` and one for `gb`.
+
 ### Fixed
 
 - **A bank statement with "Debit Amount" and "Credit Amount" columns is read as money out and money in.** The first of
