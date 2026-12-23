@@ -11,6 +11,8 @@ Whatever does not agree is shown as the unexplained difference.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
@@ -22,6 +24,9 @@ DATE_WORDS = ["date", "value date", "posting date", "transaction date", "booking
               "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur"]
 DESC_WORDS = ["description", "details", "narrative", "narration", "memo", "reference", "particulars", "transaction",
               "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation"]
+# Read before the other names above when a file has both: some exports head a column "Details" that holds only DEBIT
+# or CREDIT, or "Reference" that holds a number, and put the text of the line under "Description".
+DESC_FIRST = ["description"]
 # One column for both sides, which is how a statement writes the amount when the sign is carried in the figure
 # ("1,234.00-", "1,234.00 CR") rather than in the column. Only the joined headings belong here: a column headed
 # plainly "Debit" is one side of a pair and is read below, and a reader that took that for the amount would
@@ -85,14 +90,48 @@ def date_order(cells: list[Any], country: str | None = None) -> dict[str, Any] |
     return {"order": "DMY", "by": "assumed", "rows": rows}
 
 
-def _col(header: list[str], words: list[str]) -> int | None:
-    names = [norm(h) for h in header]
-    for i, n in enumerate(names):          # exact header first
-        if n in words:
-            return i
-    for i, n in enumerate(names):
-        if n and any(n.startswith(w) or f" {w}" in f" {n}" for w in words):
-            return i
+def _exact(names: list[str], words: list[str], skip: Collection[int] = ()) -> int | None:
+    return next((i for i, n in enumerate(names) if i not in skip and n in words), None)
+
+
+def _loose(names: list[str], words: list[str], skip: Collection[int] = ()) -> int | None:
+    return next((i for i, n in enumerate(names) if i not in skip and n
+                 and any(n.startswith(w) or f" {w}" in f" {n}" for w in words)), None)
+
+
+def _col(names: list[str], words: list[str]) -> int | None:
+    i = _exact(names, words)               # exact header first
+    return i if i is not None else _loose(names, words)
+
+
+def _says(name: str, words: list[str]) -> bool:
+    """Whether a heading has one of the words in it, whole: "amount (debit)" says debit, "debited" does not."""
+    text = " " + re.sub(r"\W+", " ", name).strip() + " "
+    return any(f" {w} " in text for w in words)
+
+
+def _pair(names: list[str], words: dict[str, list[str]]) -> tuple[int, int] | None:
+    """The money-out and money-in columns, when the file has one for each: headed plainly ("Debit"), or as the
+    amount of one side ("Debit Amount"). A heading that names both sides is one joined column and never half of a
+    pair, and one that names a side and no amount ("Debit Account") may not hold money at all."""
+    def side(this: str, other: str) -> int | None:
+        i = _exact(names, words[this])
+        return i if i is not None else next(
+            (i for i, n in enumerate(names)
+             if _says(n, words["amount"]) and _says(n, words[this]) and not _says(n, words[other])), None)
+
+    c_out, c_in = side("out", "in"), side("in", "out")
+    return (c_out, c_in) if c_out is not None and c_in is not None else None
+
+
+def _description(names: list[str], words: dict[str, list[str]], taken: Collection[int]) -> int | None:
+    """The column with the text of the line: never one that is read as something else, nor another date."""
+    skip = {*taken, *(i for i, n in enumerate(names) if n in words["date"])}
+    for find in (_exact, _loose):
+        for wanted in (words["desc_first"], words["desc"]):
+            i = find(names, wanted, skip)
+            if i is not None:
+                return i
     return None
 
 
@@ -105,25 +144,35 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     from ..data.importer import date_readings, parse_date, parse_number, read_workbook
 
     words = {"date": [norm(w) for w in DATE_WORDS], "desc": [norm(w) for w in DESC_WORDS],
+             "desc_first": [norm(w) for w in DESC_FIRST],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],
              "in": [norm(w) for w in IN_WORDS], "balance": [norm(w) for w in BALANCE_WORDS]}
     for table in read_workbook(data, filename):
         for hi, row in enumerate(table.raw[:30]):
-            header = [str(v or "").strip() for v in row]
-            c_date = _col(header, words["date"])
+            names = [norm(str(v or "").strip()) for v in row]
+            c_date = _col(names, words["date"])
             if c_date is None:
                 continue
-            c_amt, c_out, c_in = _col(header, words["amount"]), _col(header, words["out"]), _col(header, words["in"])
+            c_amt, c_out, c_in = _col(names, words["amount"]), _col(names, words["out"]), _col(names, words["in"])
+            if c_amt is not None and names[c_amt] not in words["amount"]:
+                # Found by a word inside its heading only. "Debit Amount" says amount and is one side of the money:
+                # taken for the signed amount, it read every payment as money in and dropped every receipt. Two
+                # columns that are the two sides settle it.
+                pair = _pair(names, words)
+                if pair is not None:
+                    c_amt, (c_out, c_in) = None, pair
             if c_amt is None and (c_out is None or c_in is None):
                 continue
-            c_desc, c_bal = _col(header, words["desc"]), _col(header, words["balance"])
+            c_bal = _col(names, words["balance"])
+            taken = {c for c in (c_date, c_bal, *((c_out, c_in) if c_amt is None else (c_amt,))) if c is not None}
+            c_desc = _description(names, words, taken)
             lines: list[dict[str, Any]] = []
             # One order for the statement, not one per row. Read row by row, 04/07/2026 was the 4th of July and
             # the 04/19/2026 under it the 19th of April: two calendars in one file, and every line dated on or
             # before the 12th of a month-first statement landed in the wrong month.
             order = date_order([r[c_date] for r in table.raw[hi + 1:] if len(r) > c_date], country)
             for n, raw in enumerate(table.raw[hi + 1:], start=hi + 2):
-                raw = list(raw) + [None] * len(header)
+                raw = list(raw) + [None] * len(names)
                 d = None
                 if raw[c_date] not in (None, ""):
                     # A date that cannot be read in the statement's order (19/07 in a month-first file) has only

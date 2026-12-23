@@ -5,6 +5,13 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ## Unreleased
 
+### Fixed
+
+- **A bank statement with "Debit Amount" and "Credit Amount" columns is read as money out and money in.** The first of
+  the two was taken for one signed amount, so payments were read as money in and receipts were left out. The
+  description is now taken from "Description" before "Details" or "Reference", and never from a date, amount or
+  balance column, so a bank fee in such a file is recognised as one. Two shapes join the corpus, one `gb` and one `us`.
+
 ## 1.6.0 — 2026-12-20
 
 ### Added

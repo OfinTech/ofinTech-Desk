@@ -28,8 +28,10 @@ What the corpus holds today — `fixtures/statements/`:
 | `np` | four-row letterhead, `DD/MM/YYYY` dates, separate debit / credit columns |
 | `sa` | one joined column, Arabic-Indic digits |
 | `gb` | the statement on the second tab of a workbook, an account summary on the first |
+| `gb` | "Debit Amount" and "Credit Amount" columns, "Transaction Date" and "Transaction Type" before the description |
+| `us` | a "Details" column of DEBIT / CREDIT before the "Description", one signed amount, `MM/DD/YYYY` dates |
 
-Six shapes. `gb` is the first one whose statement is not the whole file: the reader has to find the statement
+Eight shapes. The `gb` workbook is the first one whose statement is not the whole file: the reader has to find the statement
 table among the sheets, which is how most banks ship a statement. `engine/tests/test_statement_corpus.py` reads
 every one on every build, so a shape that is read today keeps being read while the reader is changed for somebody
 else's bank. **Contributing one needs no code and no real statement** — [`fixtures/README.md`](fixtures/README.md),

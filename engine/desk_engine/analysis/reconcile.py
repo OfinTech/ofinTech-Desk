@@ -70,7 +70,11 @@ def detect_columns(columns: list[dict[str, Any]], given: dict[str, Any] | None =
     for role, usual in NAMES.items():
         if role in found:
             continue
-        hit = next((i for i, n in enumerate(names) if n in usual and i not in found.values()), None)
+        hits = [i for i, n in enumerate(names) if n in usual and i not in found.values()]
+        hit = hits[0] if hits else None
+        if role == "description":
+            # "Details" holds only DEBIT or CREDIT in some exports, beside a "Description" with the text of the line
+            hit = next((i for i in hits if names[i] == "description"), hit)
         if hit is None and role == "date":
             hit = next((i for i, c in enumerate(columns) if c.get("type") == "date"), None)
         if hit is not None:
