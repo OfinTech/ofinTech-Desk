@@ -5,6 +5,16 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ## Unreleased
 
+### Added
+
+- **Filters on the audit log, and an export an admin can hand to an auditor.** Settings → Audit log and
+  `GET /api/w/{ws}/audit` take a person, an action (or the start of one, such as `agent.`) and a period in whole days
+  of the workspace's time zone, both days included. `GET /api/w/{ws}/audit/export?format=csv|jsonl` writes everything
+  the same filters select, however long it is. Admins only; text that a spreadsheet would read as a formula stays
+  text in the CSV; every export is itself an entry (`audit.export`) with its filters and the number of entries. People
+  who have left the workspace can still be chosen. The page now shows times in the workspace's time zone, not the
+  browser's, so that they agree with the period, and loads older entries.
+
 ## 1.6.0 — 2026-12-20
 
 ### Added

@@ -3158,5 +3158,14 @@ const d: Record<string, string> = {
   "{name} switched version {n} on.": "{name} a activé la version {n}.",
   "{name} took it out of the archive.": "{name} l’a sorti des archives.",
   "{name} took version {n} out as a file.": "{name} a sorti la version {n} sous forme de fichier.",
+  "Anyone": "Tout le monde",
+  "Any action": "Toute action",
+  "Every {0} action": "Toutes les actions {0}",
+  "{0} (not a member)": "{0} (non membre)",
+  "Export as CSV": "Exporter en CSV",
+  "Export as JSON lines": "Exporter en JSON lines",
+  "Show older entries": "Afficher les entrées plus anciennes",
+  "No entries match these filters.": "Aucune entrée ne correspond à ces filtres.",
+  "Days and times are in the workspace's time zone, {0}, and the last day is included. An export holds every entry the filters select, not only the ones shown here, and is itself recorded in this log.": "Les jours et les heures sont dans le fuseau horaire de l’espace de travail, {0}, et le dernier jour est compris. Un export contient toutes les entrées que les filtres sélectionnent, pas seulement celles affichées ici, et il est lui-même consigné dans ce journal.",
 };
 export default d;

@@ -3158,5 +3158,14 @@ const d: Record<string, string> = {
   "{name} switched version {n} on.": "فعّل {name} النسخة {n}.",
   "{name} took it out of the archive.": "أخرجه {name} من الأرشيف.",
   "{name} took version {n} out as a file.": "أخرج {name} النسخة {n} ملفاً.",
+  "Anyone": "أي شخص",
+  "Any action": "أي إجراء",
+  "Every {0} action": "كل إجراءات {0}",
+  "{0} (not a member)": "{0} (ليس عضواً)",
+  "Export as CSV": "تصدير بصيغة CSV",
+  "Export as JSON lines": "تصدير بصيغة JSON lines",
+  "Show older entries": "عرض السجلات الأقدم",
+  "No entries match these filters.": "لا توجد سجلات تطابق عوامل التصفية هذه.",
+  "Days and times are in the workspace's time zone, {0}, and the last day is included. An export holds every entry the filters select, not only the ones shown here, and is itself recorded in this log.": "الأيام والأوقات بالمنطقة الزمنية لمساحة العمل ({0})، واليوم الأخير مشمول. يحتوي ملف التصدير على كل السجلات التي تحددها عوامل التصفية، لا المعروضة هنا فقط، ويُسجَّل التصدير نفسه في هذا السجل.",
 };
 export default d;

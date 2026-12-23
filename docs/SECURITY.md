@@ -237,6 +237,19 @@
   more widely than the ledger. Before this, the two hardest promises in the product kept themselves silently, so a
   workspace where something tried repeatedly to move money or to push a ledger outside looked exactly like one
   where nothing had happened.
+- **Reading it and taking it out** needs the admin role. `GET /api/w/{ws}/audit` returns the newest 200 entries and
+  older ones with `before=<id of the last one>`; `GET /api/w/{ws}/audit/export?format=csv|jsonl` writes all of them.
+  Both take the same filters, and refuse one they cannot read instead of ignoring it:
+  - `user`: a person's id, or `system` for entries that carry no person. `GET /api/w/{ws}/audit/choices` lists the
+    people, including those who have left, and the actions the log holds.
+  - `action`: one action (`agent.run`), or the start of one when it ends in a dot (`agent.`).
+  - `from`, `to`: days as `YYYY-MM-DD` on the workspace's clock, both included. An exported entry carries its time in
+    UTC and on that clock.
+- An export is written to the log before the file is sent, as `audit.export` with the format, the filters, the time
+  zone and the number of entries; the file does not hold the entry about itself. In the CSV a value that a
+  spreadsheet would read as a formula starts with an apostrophe; JSON lines carry the value as it is.
+- Sign-ins, sign-outs and password resets are recorded for an account, not for a workspace, so they are not in a
+  workspace's log or its export.
 
 ## Not done yet
 
