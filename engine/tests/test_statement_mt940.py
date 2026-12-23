@@ -222,6 +222,17 @@ class TheFile(Mt940):
         self.refused(self.whole + ":61:261110D10,00NTRFNONREF\n", "unreadable_file", "damaged or was cut short")
         self.refused(self.whole.partition("\n")[2] + self.whole, "unreadable_file", "damaged or was cut short")
 
+    def test_what_ends_a_message_is_not_part_of_it(self) -> None:
+        december = page(":61:261210D10,00NTRFNONREF", ":86:GAS", opening="60F:C261130EUR90,00", closing="62F:C261231EUR80,00")
+        for end in ("-\n", "-", ":64:C261130EUR5,00\n-\n", "-}{5:{CHK:000000000000}}\n", "-}\n{5:{CHK:000000000000}}\n"):
+            with self.subTest(end=end):
+                got = read(self.whole + end)
+                self.assertEqual((got["closing"]["amount"], [x["description"] for x in got["lines"]]), (90.0, ["RENT"]))
+        for between in ("-\n", "-}{5:{CHK:000000000000}}\n{1:F01EXAMNL2AXXXX0000000000}{4:\n"):
+            with self.subTest(between=between):
+                got = read(self.whole + between + december + "-")
+                self.assertEqual((got["closing"]["amount"], [x["description"] for x in got["lines"]]), (80.0, ["RENT", "GAS"]))
+
     def test_a_file_of_nothing_but_lines_is_refused(self) -> None:
         self.refused(self.whole + ":20:\n" * 2_000_001, "unreadable_file", "too large")
 
