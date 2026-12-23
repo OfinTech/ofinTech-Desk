@@ -20,9 +20,10 @@ rather not open a pull request, the issue form
 [*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=statement-not-read.yml)
 asks for the top of the file with invented figures and what the file says.
 
-Six shapes are in the corpus: three examples, `sa`, `np`, and a `gb` workbook whose statement is the second tab.
-Everything below has never been read — the `gb` row is still open because the shape there is the date, not the
-workbook:
+Eight shapes are in the corpus: three examples, `sa`, `np`, a `gb` workbook whose statement is the second tab, a `gb`
+file with "Debit Amount" and "Credit Amount" columns, and a `us` checking account with a "Details" column before the
+description. The `us` and `gb` rows below are still open because their other banks write other columns; nothing else
+in the table has been read:
 
 | Wanted | Why it is awkward |
 |---|---|

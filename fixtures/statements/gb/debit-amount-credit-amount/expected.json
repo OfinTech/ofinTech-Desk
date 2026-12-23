@@ -1,0 +1,14 @@
+{
+  "about": "Money out and money in headed \"Debit Amount\" and \"Credit Amount\", both written as positive figures. Taken for one signed amount column, every payment is read as money in and every receipt is lost. The date and the type are headed \"Transaction …\" too, before the description. The columns Lloyds writes; the transaction type codes are only examples.",
+  "country": "gb",
+  "bank": "Fernhill Business Bank (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 8,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": 474.60,
+    "closing": { "date": "2026-11-30", "amount": 3674.60 }
+  }
+}

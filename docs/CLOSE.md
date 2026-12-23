@@ -79,6 +79,11 @@ Upload the month's statement as Excel or CSV. The reader looks for a header row 
 
 Headings in English, Arabic, Spanish and French are recognised.
 
+**Which column is which.** A column headed plainly "Amount" is the signed amount. Two columns headed as the two
+sides of the money, "Debit" and "Credit" or "Debit Amount" and "Credit Amount", are read as money out and money in;
+neither is taken for a signed amount. A column headed "Description" is read before "Details", "Reference" and the
+other names for it, and a date, amount or balance column is never shown as the description.
+
 **Dates written as numbers.** `04/07/2026` is the 4th of July or the 7th of April, and only a date with a number
 above 12 in it says which. The statement is read in one order throughout, settled by the dates in its own date
 column: a single `04/19/2026` makes every date in the file month first. A date shows the order only when it is a
