@@ -18,7 +18,9 @@ from typing import Any
 
 from ..costcentres.rules import norm
 from ..errors import Invalid
+from .camt053 import is_camt, read_camt053
 from .compute import r2
+from .mt940 import is_mt940, read_mt940
 from .ofx import is_ofx, read_ofx
 
 DATE_WORDS = ["date", "value date", "posting date", "transaction date", "booking date", "تاريخ", "التاريخ",
@@ -140,7 +142,8 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     """Statement lines (date, description, amount with money in positive) and the closing balance if the file has a
     balance column. Raises Invalid naming what is missing.
 
-    An OFX or QFX file states these facts in fields of its own and is read by ``read_ofx``; everything else is a table.
+    An OFX or QFX file, a camt.053 and an MT940 state these facts in fields of their own and are read by ``read_ofx``,
+    ``read_camt053`` and ``read_mt940``; everything else is a table.
 
     Dates written as numbers (04/07/2026) are read in one order for the whole statement, settled by ``date_order``
     from the date column; ``country`` is the workspace's, and decides only when the file shows nothing."""
@@ -148,6 +151,10 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
 
     if is_ofx(data, filename):
         return read_ofx(data)
+    if is_camt(data, filename):
+        return read_camt053(data)
+    if is_mt940(data, filename):
+        return read_mt940(data)
     words = {"date": [norm(w) for w in DATE_WORDS], "desc": [norm(w) for w in DESC_WORDS],
              "desc_first": [norm(w) for w in DESC_FIRST],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],

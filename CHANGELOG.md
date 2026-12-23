@@ -20,6 +20,12 @@ migrations are applied automatically on start-up and are never rewritten once re
   with more than one account is refused, and so is one that is damaged or declares a document type. Nothing
   new to install. Two shapes join the corpus for `us` and one for `gb`.
 
+- **Bank statements in ISO 20022 camt.053 and SWIFT MT940.** The month-end close reads both: the day each line was
+  booked, money in and out by the bank's own mark, and the booked closing balance. The opening balance and the lines
+  must come to the closing balance, or the file is refused with both figures. Pages and daily statements of one account
+  are joined when nothing is missing between them. Entries that are not booked are left out and counted on the page.
+  Nothing new to install. Two shapes join the corpus for `de` and two for `nl`.
+
 ### Fixed
 
 - **A bank statement with "Debit Amount" and "Credit Amount" columns is read as money out and money in.** The first of

@@ -1,0 +1,14 @@
+{
+  "about": "SWIFT MT940 as two messages in their envelopes, the two pages of one statement over New Year. The day of an entry has no year: 0102 beside a value date of 31 December is in the new year, 1231 beside one of 2 January in the old. The account starts overdrawn, one line reverses a credit, and the last field 86 is about the statement and not the line before it.",
+  "country": "nl",
+  "bank": "Polderbank (invented)",
+  "file": "statement.txt",
+  "invented": true,
+  "expect": {
+    "lines": 4,
+    "first_date": "2026-12-31",
+    "last_date": "2027-01-04",
+    "total": 871.50,
+    "closing": { "date": "2027-01-04", "amount": 621.50 }
+  }
+}

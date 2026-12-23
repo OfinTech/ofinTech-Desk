@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<n:Document xmlns:n="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <n:BkToCstmrStmt>
+    <n:GrpHdr><n:MsgId>M8</n:MsgId><n:CreDtTm>2026-12-01T06:00:00Z</n:CreDtTm></n:GrpHdr>
+    <n:Stmt>
+      <n:Id>T3</n:Id>
+      <n:Acct><n:Id><n:Othr><n:Id>0000001234</n:Id></n:Othr></n:Id><n:Ccy>EUR</n:Ccy></n:Acct>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>OPBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">640.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-30</n:Dt></n:Dt></n:Bal>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>CLBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">628.50</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-30</n:Dt></n:Dt></n:Bal>
+      <n:Ntry><n:Amt Ccy="EUR">12.40</n:Amt><n:CdtDbtInd>DBIT</n:CdtDbtInd><n:Sts><n:Cd>BOOK</n:Cd></n:Sts><n:BookgDt><n:Dt>2026-11-30</n:Dt></n:BookgDt><n:ValDt><n:Dt>2026-11-30</n:Dt></n:ValDt><n:AddtlNtryInf>KONTOFÜHRUNG</n:AddtlNtryInf></n:Ntry>
+      <n:Ntry><n:Amt Ccy="EUR">0.90</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Sts><n:Cd>BOOK</n:Cd></n:Sts><n:BookgDt><n:Dt>2026-11-30</n:Dt></n:BookgDt><n:ValDt><n:Dt>2026-11-30</n:Dt></n:ValDt><n:AddtlNtryInf>HABENZINSEN</n:AddtlNtryInf></n:Ntry>
+      <n:Ntry><n:Amt Ccy="EUR">500.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Sts><n:Cd>FUTR</n:Cd></n:Sts><n:BookgDt><n:Dt>2026-12-02</n:Dt></n:BookgDt><n:ValDt><n:Dt>2026-12-02</n:Dt></n:ValDt><n:AddtlNtryInf>VALUE IN DECEMBER</n:AddtlNtryInf></n:Ntry>
+    </n:Stmt>
+    <n:Stmt>
+      <n:Id>T2</n:Id>
+      <n:Acct><n:Id><n:Othr><n:Id>0000001234</n:Id></n:Othr></n:Id><n:Ccy>EUR</n:Ccy></n:Acct>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>OPBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">550.00</n:Amt><n:CdtDbtInd>DBIT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-03</n:Dt></n:Dt></n:Bal>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>CLBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">640.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-03</n:Dt></n:Dt></n:Bal>
+      <n:Ntry><n:Amt Ccy="EUR">1190.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Sts><n:Cd>BOOK</n:Cd></n:Sts><n:BookgDt><n:Dt>2026-11-03</n:Dt></n:BookgDt><n:ValDt><n:Dt>2026-11-03</n:Dt></n:ValDt><n:NtryDtls><n:TxDtls><n:RltdPties><n:Dbtr><n:Pty><n:Nm>MUSTERKUNDE GMBH</n:Nm></n:Pty></n:Dbtr></n:RltdPties><n:RmtInf><n:Strd><n:RfrdDocInf><n:Nb>RE-2026-041</n:Nb></n:RfrdDocInf></n:Strd></n:RmtInf></n:TxDtls></n:NtryDtls></n:Ntry>
+    </n:Stmt>
+    <n:Stmt>
+      <n:Id>T1</n:Id>
+      <n:Acct><n:Id><n:Othr><n:Id>0000001234</n:Id></n:Othr></n:Id><n:Ccy>EUR</n:Ccy></n:Acct>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>OPBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">300.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-02</n:Dt></n:Dt></n:Bal>
+      <n:Bal><n:Tp><n:CdOrPrtry><n:Cd>CLBD</n:Cd></n:CdOrPrtry></n:Tp><n:Amt Ccy="EUR">550.00</n:Amt><n:CdtDbtInd>DBIT</n:CdtDbtInd><n:Dt><n:Dt>2026-11-02</n:Dt></n:Dt></n:Bal>
+      <n:Ntry><n:Amt Ccy="EUR">850.00</n:Amt><n:CdtDbtInd>DBIT</n:CdtDbtInd><n:Sts><n:Cd>BOOK</n:Cd></n:Sts><n:BookgDt><n:Dt>2026-11-02</n:Dt></n:BookgDt><n:ValDt><n:Dt>2026-11-02</n:Dt></n:ValDt><n:NtryDtls><n:TxDtls><n:RltdPties><n:Cdtr><n:Pty><n:Nm>HAUSVERWALTUNG BEISPIEL</n:Nm></n:Pty></n:Cdtr></n:RltdPties><n:RmtInf><n:Ustrd>Miete November</n:Ustrd></n:RmtInf></n:TxDtls></n:NtryDtls></n:Ntry>
+    </n:Stmt>
+  </n:BkToCstmrStmt>
+</n:Document>

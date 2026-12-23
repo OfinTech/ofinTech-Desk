@@ -458,7 +458,8 @@ class Close:
                           "closing_balance": stmt.get("closing_balance"),
                           "file_closing": stmt["parsed"].get("closing"), "lines": len(stmt["parsed"]["lines"]),
                           "first_date": stmt["parsed"]["first_date"], "last_date": stmt["parsed"]["last_date"],
-                          "date_order": stmt["parsed"].get("date_order")}
+                          "date_order": stmt["parsed"].get("date_order"),
+                          "left_out": sum((stmt["parsed"].get("left_out") or {}).values())}
             if stmt else None,
             "items": [{k: i[k] for k in ("id", "kind", "status", "note", "data", "decided_at")}
                       | {"decided_by_name": i["decided_by_name"]} for i in items],

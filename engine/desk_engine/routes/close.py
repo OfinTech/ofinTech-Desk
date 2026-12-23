@@ -63,7 +63,7 @@ def _float(v: Any) -> float | None:
 
 @router.post("/api/w/{ws}/close/{rid}/statement", role="editor")
 async def statement(ctx: Ctx) -> dict[str, Any]:
-    """The month's bank statement (.xlsx, .csv, .ofx or .qfx), with optional bank account and closing balance."""
+    """The month's bank statement (.xlsx, .csv, .ofx, .qfx, camt.053 or MT940), with optional bank account and closing balance."""
     limit = ctx.engine.settings.max_upload_mb * 1024 * 1024
     if int(ctx.request.headers.get("content-length") or 0) > limit + 10000:
         raise Invalid(f"Files up to {ctx.engine.settings.max_upload_mb} MB can be uploaded.")

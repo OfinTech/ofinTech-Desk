@@ -1,0 +1,14 @@
+{
+  "about": "SWIFT MT940 with no envelope, in the Windows character set. The mark of each line is followed by a funds code (CR is a credit in EUR, not a reversal), RD is money coming back, and the text of field 86 is in numbered parts cut wherever the line was full. The available balance after the closing balance is a different figure.",
+  "country": "de",
+  "bank": "Beispielbank Nord (invented)",
+  "file": "statement.sta",
+  "invented": true,
+  "expect": {
+    "lines": 5,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": 332.10,
+    "closing": { "date": "2026-11-30", "amount": 5332.10 }
+  }
+}

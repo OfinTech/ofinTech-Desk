@@ -1,0 +1,14 @@
+{
+  "about": "ISO 20022 camt.053 version 2, one statement for the month. Amounts have no sign of their own, three salaries are booked as one amount, a payment came back (a credit marked as a reversal), one entry has a time and a zone (a quarter past midnight, still the day before in Greenwich), and one is pending and must not be counted. The available balance is a different figure.",
+  "country": "nl",
+  "bank": "Polderbank (invented)",
+  "file": "statement.xml",
+  "invented": true,
+  "expect": {
+    "lines": 6,
+    "first_date": "2026-11-03",
+    "last_date": "2026-11-30",
+    "total": -3714.25,
+    "closing": { "date": "2026-11-30", "amount": 8785.75 }
+  }
+}

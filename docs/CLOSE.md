@@ -71,7 +71,7 @@ account you use before importing.
 
 ## The bank statement
 
-Upload the month's statement as Excel, CSV, OFX or QFX. In Excel and CSV the reader looks for a header row with:
+Upload the month's statement as Excel, CSV, OFX, QFX, camt.053 or MT940. In Excel and CSV the reader looks for a header row with:
 
 - a date column;
 - either an amount column (money in positive) or money-in and money-out columns;
@@ -107,10 +107,33 @@ accounts, so a card kept as a liability cannot be reconciled here yet.
 - The closing balance is the ledger balance (`LEDGERBAL`) on its own date. A bank may date it the day of the download:
   when that is after the month being closed, type the closing balance in.
 - Pending transactions are left out. A transaction that a later one in the file replaces or deletes is not counted.
+- A transaction of zero is left out: there is nothing to match in the ledger.
 
 A file with more than one account is refused and names the last four characters of each account number; download one
 account at a time. So is a file that is cut short, that has no transactions, that holds an unconverted amount in
 another currency, or in which one date or amount cannot be read.
+
+**camt.053 (ISO 20022) and MT940 (SWIFT).** These are the statements of corporate banking portals. They name each fact too,
+and give the balance the statement starts from as well as the one it ends on. All versions of camt.053 are read.
+
+| | camt.053 | MT940 |
+|---|---|---|
+| Date | the booking date (`BookgDt`), or the value date when there is none; a time and a zone do not move it | the entry date of `:61:`, or the value date when there is none; its year is the one that puts it inside the statement |
+| Money in or out | `CdtDbtInd` only; a reversal (`RvslInd`) is already on the right side | `C` and `RD` are money in, `D` and `RC` are money out; a funds code after them is not used |
+| Description | the other party and the remittance text, or the bank's own words for the entry | the other party and the remittance text when `:86:` is in numbered parts, or `:86:` as written |
+| Closing balance | `CLBD`, never the available balance | `:62F:`, never `:64:` |
+
+- **It has to add up.** When the opening balance and the lines do not come to the closing balance, the file is refused and
+  the message gives both figures. A camt.053 file without one of the two balances is read, but this cannot be checked.
+- **Pages and daily statements** of one account in one file are joined when each starts from the balance the one before it
+  ended on. When a page or a statement is missing, the file is refused.
+- **camt.053 entries that are not booked** (`PDNG`, `INFO`, `FUTR`) are left out, and the page says how many. Any other
+  status is refused. A batch is one line, of the amount the bank booked.
+- An entry of zero is left out, as in OFX.
+- A file with more than one account or currency is refused, and so is one that is damaged, that has no transactions, or
+  in which one entry cannot be read. Interim reports and notifications (camt.052, camt.054, MT942) are not statements.
+- Figures are added up with every decimal the bank wrote; the close then works to the cent, also for a currency with
+  three decimals.
 
 **Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount
 (to the cent) dated within five days, nearest first. With several bank accounts, choose which one the statement
@@ -125,7 +148,7 @@ unexplained difference  = adjusted bank balance − adjusted ledger balance
 ```
 
 - The **closing balance** comes from the statement's balance column on the month's last date, or from the ledger balance
-  of an OFX file dated in the month, or you type it in.
+  of an OFX file or the booked balance of a camt.053 or MT940 file dated in the month, or you type it in.
 - The **ledger balance** is the sum of every ledger line on that bank account up to the month end. A ledger that
   starts mid-way without an opening-balance entry shows that missing opening balance as an unexplained difference.
 
