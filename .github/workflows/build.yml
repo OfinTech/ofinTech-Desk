@@ -52,7 +52,11 @@ jobs:
         working-directory: engine
         run: |
           pip install pip-audit
-          pip-audit -r requirements.txt --strict --progress-spinner off
+          # CVE-2026-137940 (Pillow, ImageMath: INT32_MIN divided or taken modulo by -1 stops the process). Every
+          # release up to 13.0.0, the newest, is named and no fixed release is published (seen 23 Dec 2026), so
+          # there is nothing to move to. The engine opens images and never calls ImageMath (no use of it under
+          # engine/). Take this line out when requirements.txt pins a Pillow that carries the fix.
+          pip-audit -r requirements.txt --strict --progress-spinner off --ignore-vuln CVE-2026-137940
       - name: Known vulnerabilities in runtime npm dependencies
         run: |
           (cd ui && npm ci --no-audit --no-fund && npm audit --omit=dev --audit-level=high)
