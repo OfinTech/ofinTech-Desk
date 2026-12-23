@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import BaseModel, Field, field_validator
+from starlette.responses import StreamingResponse
 
-from ..db import loads, new_id, now
+from .. import audit_read
+from ..db import new_id, now
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..security import new_token, token_hash
 from ..web import ROLES, Ctx, Email, Router
@@ -267,17 +270,34 @@ async def read_notifications(ctx: Ctx) -> None:
 
 @router.get("/api/w/{ws}/audit", role="admin")
 async def audit_log(ctx: Ctx) -> list[dict[str, Any]]:
-    before = ctx.request.query_params.get("before")
-    params: list[Any] = [ctx.ws_id]
-    sql = ("SELECT a.*, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE "
-           "a.workspace_id = ?")
-    if before and before.isdigit():
-        sql += " AND a.id < ?"
-        params.append(int(before))
-    rows = ctx.engine.db.all(sql + " ORDER BY a.id DESC LIMIT 200", params)
-    for r in rows:
-        r["detail"] = loads(r["detail"], None)
-    return rows
+    """The newest entries that ``user``, ``action``, ``from`` and ``to`` select (all of them when none is given);
+    ``before`` is the id of the last entry of the page before."""
+    q = ctx.request.query_params
+    before = q.get("before")
+    chosen = audit_read.select(ctx.workspace, q)  # type: ignore[arg-type]
+    return await asyncio.to_thread(audit_read.page, ctx.engine.db, chosen,
+                                   before=int(before) if before and before.isdigit() else None)
+
+
+@router.get("/api/w/{ws}/audit/choices", role="admin")
+async def audit_choices(ctx: Ctx) -> dict[str, Any]:
+    return await asyncio.to_thread(audit_read.choices, ctx.engine.db, ctx.ws_id)
+
+
+@router.get("/api/w/{ws}/audit/export", role="admin")
+async def audit_export(ctx: Ctx) -> StreamingResponse:
+    """Everything the same filters select, not a page of it, as ``format=csv`` or ``jsonl``."""
+    fmt = ctx.request.query_params.get("format", "csv")
+    if fmt not in audit_read.FORMATS:
+        raise Invalid("The audit log is exported as csv or jsonl.")
+    db = ctx.engine.db
+    chosen = audit_read.select(ctx.workspace, ctx.request.query_params)  # type: ignore[arg-type]
+    entries, newest = await asyncio.to_thread(audit_read.extent, db, chosen)
+    # written before the first byte leaves, so no file goes out unrecorded; it is newer than ``newest``, so the file
+    # does not hold the entry about itself and its count can be held against the number of rows
+    ctx.audit("audit.export", fmt, {"filters": chosen.asked, "timezone": chosen.zone.key, "entries": entries})
+    return StreamingResponse(audit_read.write(db, chosen, fmt, newest), media_type=audit_read.FORMATS[fmt], headers={
+        "content-disposition": f'attachment; filename="OfinTech-Desk-audit-log.{fmt}"', "cache-control": "no-store"})
 
 
 @router.get("/api/w/{ws}/usage", role="admin")

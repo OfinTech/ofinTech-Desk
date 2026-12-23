@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { del, get, patch, post, put } from "../lib/api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { del, download, get, patch, post, put } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
 import { CURRENCIES, MONTHS, fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtRelative } from "../lib/format";
-import { Confirm, ErrorBox, Field, Icon, LanguagePicker, Loading, Modal, PageHead, go, useAction, useLoad, useToast } from "../components/ui";
+import { Confirm, ErrorBox, Field, Icon, LanguagePicker, Loading, Modal, PageHead, errorText, go, useAction, useLoad, useToast } from "../components/ui";
 import { modelOnSwitch, modelToTest } from "../lib/models";
 import { openExternal } from "../lib/api";
 import { N, tr } from "../lib/i18n";
@@ -315,14 +315,76 @@ function McpAccess(): ReactNode {
   );
 }
 
+const AUDIT_PAGE = 200;   // entries the engine returns at a time
+const NO_FILTERS = { user: "", action: "", from: "", to: "" };
+
 function Audit(): ReactNode {
   const { ws } = useApp();
-  const rows = useLoad(() => get<any[]>(wsPath(ws, "/audit")), [ws.id]);
-  if (!rows.data) return <Loading />;
+  const [f, setF] = useState(NO_FILTERS);
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const asked = useRef(0);   // an answer to filters that have changed since is dropped, not shown under the new ones
+  const { busy, run } = useAction();
+  const choices = useLoad(() => get<any>(wsPath(ws, "/audit/choices")), [ws.id]);
+  const filters = Object.entries(f).filter(([, v]) => v);
+  const path = (rest: string, extra: Record<string, string>) =>
+    wsPath(ws, `/audit${rest}?${new URLSearchParams([...filters, ...Object.entries(extra)])}`);
+  const load = async (before?: number) => {
+    const mine = ++asked.current;
+    try {
+      const page = await get<any[]>(path("", before ? { before: String(before) } : {}));
+      if (mine !== asked.current) return;
+      setRows((old) => (before ? [...(old || []), ...page] : page));
+      setMore(page.length === AUDIT_PAGE);
+      setError(null);
+    } catch (e) {
+      if (mine === asked.current) setError(errorText(e));
+    }
+  };
+  useEffect(() => { setRows(null); setError(null); void load(); return () => { asked.current++; }; }, [ws.id, f.user, f.action, f.from, f.to]);
+
+  const people: any[] = choices.data?.people || [];
+  const called = (p: any) => {
+    const name = people.some((x) => x.id !== p.id && x.name === p.name) ? `${p.name} · ${p.id}` : p.name;
+    return p.member ? name : tr("{0} (not a member)", { 0: name });
+  };
+  const kinds: Record<string, string[]> = {};
+  for (const a of (choices.data?.actions || []) as string[]) (kinds[a.split(".")[0]] ||= []).push(a);
+  const save = (format: string) => run(() => download(path("/export", { format }),
+    `OfinTech-Desk-audit-log${f.from || f.to ? `-${f.from || "start"}-to-${f.to || "now"}` : ""}.${format}`));
+
   return (
-    <div className="table-wrap" style={{ maxHeight: "70vh" }}><table className="ledger"><thead><tr><th>{tr("When")}</th><th>{tr("Who")}</th><th>{tr("Action")}</th><th>{tr("Target")}</th><th>{tr("Detail")}</th></tr></thead>
-      <tbody>{rows.data.map((r) => <tr key={r.id}><td className="small">{fmtDateTime(r.created_at)}</td><td>{r.user_name || tr("system")}</td>
-        <td><code>{r.action}</code></td><td className="small">{r.target}</td><td className="xs muted">{r.detail ? JSON.stringify(r.detail).slice(0, 160) : ""}</td></tr>)}</tbody></table></div>
+    <div className="stack">
+      <div className="row wrap" style={{ alignItems: "flex-start" }}>
+        <Field label={tr("Who")}><select className="select" style={{ width: 240 }} value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })}>
+          <option value="">{tr("Anyone")}</option>
+          {people.map((p) => <option key={p.id} value={p.id}>{called(p)}</option>)}
+          {choices.data?.system && <option value="system">{tr("system")}</option>}</select></Field>
+        <Field label={tr("Action")}><select className="select" style={{ width: 220 }} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}>
+          <option value="">{tr("Any action")}</option>
+          {Object.entries(kinds).map(([kind, actions]) => <optgroup key={kind} label={kind}>
+            <option value={`${kind}.`}>{tr("Every {0} action", { 0: kind })}</option>
+            {actions.map((a) => <option key={a} value={a}>{a}</option>)}</optgroup>)}</select></Field>
+        <Field label={tr("First day")}><input type="date" className="input" style={{ width: 160 }} value={f.from} max={f.to || undefined}
+          onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
+        <Field label={tr("Last day")}><input type="date" className="input" style={{ width: 160 }} value={f.to} min={f.from || undefined}
+          onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
+      </div>
+      <div className="row wrap">
+        <button className="btn" disabled={busy || !rows} onClick={() => save("csv")}><Icon name="download" />{tr("Export as CSV")}</button>
+        <button className="btn" disabled={busy || !rows} onClick={() => save("jsonl")}><Icon name="download" />{tr("Export as JSON lines")}</button>
+        {filters.length > 0 && <button className="btn ghost" onClick={() => setF(NO_FILTERS)}>{tr("Clear")}</button>}
+      </div>
+      <p className="small muted">{tr("Days and times are in the workspace's time zone, {0}, and the last day is included. An export holds every entry the filters select, not only the ones shown here, and is itself recorded in this log.", { 0: ws.timezone })}</p>
+      <ErrorBox error={error || choices.error} />
+      {!rows ? (error ? null : <Loading />) : rows.length === 0 ? <p className="muted">{tr("No entries match these filters.")}</p> : <>
+        <div className="table-wrap" style={{ maxHeight: "70vh" }}><table className="ledger"><thead><tr><th>{tr("When")}</th><th>{tr("Who")}</th><th>{tr("Action")}</th><th>{tr("Target")}</th><th>{tr("Detail")}</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td className="small">{fmtDateTime(r.created_at, ws.timezone)}</td><td>{r.user_name || tr("system")}</td>
+            <td><code>{r.action}</code></td><td className="small">{r.target}</td><td className="xs muted">{r.detail ? JSON.stringify(r.detail).slice(0, 160) : ""}</td></tr>)}</tbody></table></div>
+        {more && <div><button className="btn small" onClick={() => load(rows[rows.length - 1].id)}>{tr("Show older entries")}</button></div>}
+      </>}
+    </div>
   );
 }
 

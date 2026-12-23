@@ -4,8 +4,8 @@ Every entry carries an unpredictable event id, the UTC timestamp, a correlation 
 or the workflow run that caused it), the user and workspace, the action, the resource it touched, the authorization
 decision, the approval it rests on, the outcome and a sanitized detail. Entries are append-only: migration 19 adds
 database triggers that abort any UPDATE or DELETE, and no route exposes either. Reading needs the admin role of the
-workspace (``GET /api/w/{ws}/audit``). Retention is the operator's: the log is part of the database and of every
-encrypted backup; nothing in the engine prunes it.
+workspace (``GET /api/w/{ws}/audit`` and its export; see ``audit_read``). Retention is the operator's: the log is
+part of the database and of every encrypted backup; nothing in the engine prunes it.
 
 Nothing secret is written. ``sanitize`` drops any key that looks like a credential, strips query strings from URLs,
 masks bank identifiers, keeps only the first lines of an error and caps every string, so that a detail can be shown

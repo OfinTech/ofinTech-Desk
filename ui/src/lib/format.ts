@@ -66,9 +66,16 @@ export function fmtDate(v: unknown): string {
   return new Intl.DateTimeFormat(locales(), { dateStyle: "medium" }).format(d);
 }
 
-export function fmtDateTime(ts: number | null | undefined): string {
+/** In the reader's own time zone, or in `timeZone` (a name such as "Asia/Riyadh") where the page says so. */
+export function fmtDateTime(ts: number | null | undefined, timeZone?: string): string {
   if (!ts) return "—";
-  return new Intl.DateTimeFormat(locales(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(ts * 1000));
+  const opts: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  const at = new Date(ts * 1000);
+  try {
+    return new Intl.DateTimeFormat(locales(), { ...opts, timeZone }).format(at);
+  } catch {   // a zone this browser does not know: the engine falls back to UTC, and so does this
+    return new Intl.DateTimeFormat(locales(), { ...opts, timeZone: "UTC" }).format(at);
+  }
 }
 
 export function fmtRelative(ts: number | null | undefined): string {
