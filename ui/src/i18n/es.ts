@@ -1401,7 +1401,7 @@ const d: Record<string, string> = {
   "{0} by {1}, {2}": "{0} por {1}, {2}",
   "Statement matched": "Extracto cotejado",
   "Bank against the statement": "Banco frente al extracto",
-  "Upload the month's bank statement (Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "Suba el extracto bancario del mes (Excel o CSV con fecha, descripción e importe, o entradas y salidas). Las líneas se cotejan con el libro por importe y fecha con cinco días de margen.",
+  "Upload the month's bank statement (OFX, QFX, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "Suba el extracto bancario del mes (OFX, QFX, o Excel o CSV con fecha, descripción e importe, o entradas y salidas). Las líneas se cotejan con el libro por importe y fecha con cinco días de margen.",
   "Bank account": "Cuenta bancaria",
   "The busiest bank account": "La cuenta bancaria con más movimientos",
   "Closing balance on the statement": "Saldo final del extracto",

@@ -1401,7 +1401,7 @@ const d: Record<string, string> = {
   "{0} by {1}, {2}": "{0} par {1}, {2}",
   "Statement matched": "Relevé rapproché",
   "Bank against the statement": "Banque face au relevé",
-  "Upload the month's bank statement (Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "Téléversez le relevé bancaire du mois (Excel ou CSV avec une date, un libellé et un montant, ou des entrées et sorties). Les lignes sont rapprochées du grand livre par montant et date à cinq jours près.",
+  "Upload the month's bank statement (OFX, QFX, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.": "Téléversez le relevé bancaire du mois (OFX, QFX, ou Excel ou CSV avec une date, un libellé et un montant, ou des entrées et sorties). Les lignes sont rapprochées du grand livre par montant et date à cinq jours près.",
   "Bank account": "Compte bancaire",
   "The busiest bank account": "Le compte bancaire le plus actif",
   "Closing balance on the statement": "Solde de clôture du relevé",

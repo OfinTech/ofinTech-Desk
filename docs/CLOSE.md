@@ -71,7 +71,7 @@ account you use before importing.
 
 ## The bank statement
 
-Upload the month's statement as Excel or CSV. The reader looks for a header row with:
+Upload the month's statement as Excel, CSV, OFX or QFX. In Excel and CSV the reader looks for a header row with:
 
 - a date column;
 - either an amount column (money in positive) or money-in and money-out columns;
@@ -96,6 +96,22 @@ run of a Studio agent that reads such a close shows the reconciliation under bot
 (`agent-studio/06-financial-integrity.md`). A statement added before this was kept has to be added again for that.
 Dates such as `2026-07-04` and `4 Jul 2026` need no order.
 
+**OFX and QFX.** These files name each fact, so nothing is worked out from headings. Versions 1.x (SGML) and 2.x (XML)
+are read. The file of a credit card is read too, but the close matches a statement only to the ledger's cash and bank
+accounts, so a card kept as a liability cannot be reconciled here yet.
+
+- The date is the day the bank wrote in `DTPOSTED`. A time and a zone after it (`20261130233000[-5:EST]`) do not move
+  it to another day.
+- The amount is `TRNAMT` with its own sign, whatever the transaction type says. A comma in it is a decimal mark.
+- The description is the name (or payee) and the memo.
+- The closing balance is the ledger balance (`LEDGERBAL`) on its own date. A bank may date it the day of the download:
+  when that is after the month being closed, type the closing balance in.
+- Pending transactions are left out. A transaction that a later one in the file replaces or deletes is not counted.
+
+A file with more than one account is refused and names the last four characters of each account number; download one
+account at a time. So is a file that is cut short, that has no transactions, that holds an unconverted amount in
+another currency, or in which one date or amount cannot be read.
+
 **Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount
 (to the cent) dated within five days, nearest first. With several bank accounts, choose which one the statement
 belongs to; the default is the account with the most lines in the month.
@@ -108,7 +124,8 @@ balance per ledger      + on the statement, not in the ledger       = adjusted l
 unexplained difference  = adjusted bank balance − adjusted ledger balance
 ```
 
-- The **closing balance** comes from the statement's balance column on the month's last date, or you type it in.
+- The **closing balance** comes from the statement's balance column on the month's last date, or from the ledger balance
+  of an OFX file dated in the month, or you type it in.
 - The **ledger balance** is the sum of every ledger line on that bank account up to the month end. A ledger that
   starts mid-way without an opening-balance entry shows that missing opening balance as an unexplained difference.
 

@@ -17,7 +17,7 @@ A folder with an invented statement file and a note of what the file says:
 
 ```
 fixtures/statements/<country>/<bank-or-shape>/
-    statement.csv         the invented statement (.csv or .xlsx)
+    statement.csv         the invented statement (.csv, .xlsx, .ofx or .qfx)
     expected.json         what the file says, in words and numbers
 ```
 
@@ -46,7 +46,7 @@ header, one with a single signed amount column, a minus after the figure and a n
 ```
 
 `total` is every line added up with **money in positive and money out negative**. `closing` is the last running
-balance in the file, or `null` when the file has no balance column. Leave out anything your file does not have.
+balance in the file (in OFX, the ledger balance), or `null` when the file has none. Leave out anything your file does not have.
 
 ## How to make one safely
 
@@ -96,7 +96,7 @@ chart your country's accountants use is kept against what each account is *for*.
 
 لا تحتاج أن تكتب كوداً، ولا يجوز أن ترسل كشفاً حقيقياً.
 
-**الشكل:** مجلد باسم `fixtures/statements/<رمز البلد>/<البنك أو الشكل>/` فيه `statement.csv` (أو `.xlsx`)
+**الشكل:** مجلد باسم `fixtures/statements/<رمز البلد>/<البنك أو الشكل>/` فيه `statement.csv` (أو `.xlsx` أو `.ofx` أو `.qfx`)
 و`expected.json` يقول ما يقوله الملف: عدد السطور، أول تاريخ وآخره، المجموع (الداخل موجب والخارج سالب)، والرصيد
 الختامي إن كان في الملف عمود أرصدة — وإلا `null`.
 
