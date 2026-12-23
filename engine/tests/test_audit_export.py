@@ -266,7 +266,14 @@ class WhoMayRead(Base):
             theirs = {r["id"] for r in self.db.all("SELECT id FROM audit_log WHERE workspace_id IS NOT ?", (self.ws,))}
             self.assertTrue(whole and theirs)
             self.assertEqual(whole & theirs, set())
-        self.assertNotIn("beta.only", self.owner.get(f"/api/w/{self.ws}/audit/choices").json()["actions"])
+        # nor a person or an action that only the other one knows
+        self.db.execute("INSERT INTO users (id, email, name, created_at) VALUES ('u_beta', 'b@b.test', 'Bea', 1)")
+        self.entry("file.edit", "2026-08-01T10:00:00", "u_beta", ws=self.other)
+        choices = {ws: self.owner.get(f"/api/w/{ws}/audit/choices").json() for ws in (self.ws, self.other)}
+        self.assertIn("beta.only", choices[self.other]["actions"])
+        self.assertNotIn("beta.only", choices[self.ws]["actions"])
+        self.assertIn("u_beta", [p["id"] for p in choices[self.other]["people"]])
+        self.assertEqual({p["id"] for p in choices[self.ws]["people"]}, {self.owner_id, self.editor_id, self.viewer_id})
         # somebody who is an admin, but of the other workspace
         self.db.execute("DELETE FROM members WHERE workspace_id = ? AND user_id = ?", (self.ws, self.owner_id))
         for path in ("audit", "audit/choices", "audit/export"):
