@@ -11,6 +11,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   refuses every delivery that does not sign the time it was sent, so the bearer secret and a signature of the body
   alone no longer pass there. It is off until an administrator turns it on. `docs/WEBHOOKS.md`.
 
+- **Old Excel workbooks (`.xls`) are read.** Data, the month-end close and the general ledger import take the `.xls` of
+  Excel 97-2003, 5.0 and 95 and give the same table as the workbook saved as `.xlsx`: one per sheet, dates as dates,
+  numbers as numbers. A CSV, a web page or another file named `.xls` is refused with what it is, and so are encrypted
+  workbooks and files that would need too much memory. New dependency: `xlrd` 2.0.2 (BSD, 97 KB, nothing else with it).
+
 - **Filters on the audit log, and an export an admin can hand to an auditor.** Settings → Audit log and
   `GET /api/w/{ws}/audit` take a person, an action (or the start of one, such as `agent.`) and a period in whole days
   of the workspace's time zone, both days included. `GET /api/w/{ws}/audit/export?format=csv|jsonl` writes everything

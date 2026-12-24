@@ -71,7 +71,7 @@ account you use before importing.
 
 ## The bank statement
 
-Upload the month's statement as Excel, CSV, OFX, QFX, camt.053 or MT940. In Excel and CSV the reader looks for a header row with:
+Upload the month's statement as Excel (`.xlsx`, `.xlsm` or the older `.xls`), CSV, OFX, QFX, camt.053 or MT940. In Excel and CSV the reader looks for a header row with:
 
 - a date column;
 - either an amount column (money in positive) or money-in and money-out columns;

@@ -84,7 +84,7 @@
   breadcrumbs use the same name) and a component drawn on the Files list above the folders (`filesTop`). Nothing
   is registered here, so every page is the core's. A field an edition adds to a workspace in the session is
   declared in the edition's own module, since `Workspace` in `ui/src/lib/app.tsx` is an interface.
-- **Dependencies.** All dependencies are permissive and few: Starlette, uvicorn, pydantic, httpx2, mcp, openpyxl,
+- **Dependencies.** All dependencies are permissive and few: Starlette, uvicorn, pydantic, httpx2, mcp, openpyxl, xlrd,
   cryptography, PyYAML, python-multipart; React and Electron. Charts, the Markdown renderer and the workflow editor
   are written in the project, so there is no runtime CDN or font download.
 

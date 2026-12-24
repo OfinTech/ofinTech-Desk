@@ -136,6 +136,9 @@
 
 **Data import.**
 - Size limits and read-only parsing (`openpyxl` in data-only mode). Formulas are not evaluated.
+- An old `.xls` is taken apart before `xlrd` sees it: only the cells, their texts and the number formats are passed on
+  (no defined names, links, comments or macros), and what they need in memory is estimated first and held to the limit
+  an `.xlsx` is held to. A loop in the file, or two sheets in one place, is refused. So is a password-protected one.
 - Column names never become SQL identifiers.
 - Skill archives: path traversal is refused, only text files are kept, and nothing is executed.
 - CSV exports prefix cells starting with `= + - @`.

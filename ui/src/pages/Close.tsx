@@ -399,7 +399,7 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
             <input className="input" style={{ width: 180 }} inputMode="decimal" value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
           {v.statement && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
           <label className={`btn ${v.statement ? "" : "primary"} ${busy ? "disabled" : ""}`}><Icon name="upload" />{v.statement ? tr("Replace statement") : tr("Upload statement")}
-            <input type="file" hidden accept=".xlsx,.xlsm,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940,.940" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <input type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940,.940" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
       )}
       {v.statement && <p className="xs muted">{tr("{0}: {1} lines, {2} to {3}, added {4}.", { 0: v.statement.filename, 1: v.statement.lines,

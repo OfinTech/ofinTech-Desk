@@ -191,7 +191,7 @@ class DataApi(unittest.TestCase):
         # the upload is consumed
         h.api("POST", f"/api/w/{ws}/imports/{up['upload_id']}/commit", json={}, expect=404)
 
-    def test_rejects_old_xls_and_garbage(self) -> None:
+    def test_rejects_garbage(self) -> None:
         r = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("a.xls", b"\xd0\xcf\x11\xe0")}, expect=422)
         self.assertEqual(r["error"], "unsupported_file")
         r = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("a.xlsx", b"not a zip")}, expect=422)

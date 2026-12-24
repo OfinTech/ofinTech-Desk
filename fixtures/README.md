@@ -17,7 +17,7 @@ A folder with an invented statement file and a note of what the file says:
 
 ```
 fixtures/statements/<country>/<bank-or-shape>/
-    statement.csv         the invented statement (.csv, .xlsx, .ofx, .qfx, .xml or .sta)
+    statement.csv         the invented statement (.csv, .xlsx, .xls, .ofx, .qfx, .xml or .sta)
     expected.json         what the file says, in words and numbers
 ```
 
@@ -96,7 +96,7 @@ chart your country's accountants use is kept against what each account is *for*.
 
 لا تحتاج أن تكتب كوداً، ولا يجوز أن ترسل كشفاً حقيقياً.
 
-**الشكل:** مجلد باسم `fixtures/statements/<رمز البلد>/<البنك أو الشكل>/` فيه `statement.csv` (أو `.xlsx` أو `.ofx` أو `.qfx` أو `.xml` أو `.sta`)
+**الشكل:** مجلد باسم `fixtures/statements/<رمز البلد>/<البنك أو الشكل>/` فيه `statement.csv` (أو `.xlsx` أو `.xls` أو `.ofx` أو `.qfx` أو `.xml` أو `.sta`)
 و`expected.json` يقول ما يقوله الملف: عدد السطور، أول تاريخ وآخره، المجموع (الداخل موجب والخارج سالب)، والرصيد
 الختامي إن كان في الملف عمود أرصدة — وإلا `null`.
 
