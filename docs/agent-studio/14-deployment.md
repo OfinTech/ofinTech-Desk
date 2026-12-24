@@ -150,8 +150,8 @@ beyond a smaller `DESK_STUDIO_TESTS_KEPT` go when the agent is next tested.
 Each test holds a copy of data on disk while it runs ("What a test puts on disk"), so a larger
 `DESK_STUDIO_TESTS_AT_ONCE` needs that much more room on the data volume.
 
-The pages and the messages of the Desk put the defaults into words: "a day", "an hour", "the newest twenty", "at
-most 3 steps". They are not rewritten when a value is changed.
+The pages and the messages of the Desk say the values that are set. A run or a test that was ended for its time says
+the time it had when it started, also after the setting has changed.
 
 ## What is fixed
 

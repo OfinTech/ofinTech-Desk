@@ -93,7 +93,8 @@ WORDS = {
     SUPERSEDED: "A newer run started before this try's time came, so it was not made.",
     NOT_ACTIVE: "The agent was no longer switched on, so its run stopped.",
     DELETED: "This agent was deleted, so its run stopped.",
-    DEADLINE: "This run had not finished a day after it started, so it was ended.",
+    # the row's own sentence says how long the run had (``ran_out``)
+    DEADLINE: "This run had not finished in the time it was given, so it was ended.",
     CANCELLED: "A person stopped this run.",
     UNDECIDED: "Nobody decided on this run in time, so it was ended.",
     # with this code the row's own sentence says what stood in the way (a version this Desk cannot read, say)
@@ -122,7 +123,6 @@ WORDS = {
                     "stop.",
 }
 REASONS = tuple(WORDS)
-TEST_DEADLINE = "This test had not finished an hour after it started, so it was ended."
 
 
 # -- the slot ------------------------------------------------------------------------------------------------
@@ -308,6 +308,30 @@ def admit(engine: Engine, values: dict[str, Any], *, waiting: str | None = None,
 def run_seconds(engine: Engine, mode: str) -> int:
     """How long after it started a run that has not finished is ended."""
     return engine.settings.studio_test_seconds if mode == TEST else engine.settings.studio_run_seconds
+
+
+def time_given(run: dict[str, Any]) -> int | None:
+    """How many seconds the run had, from its start to the moment it is ended at. Read from its own row and not from
+    the settings: a run keeps the last moment it was given when it started, whatever is set afterwards."""
+    started, last = run.get("started_at"), run.get("deadline_at")
+    return round(last - started) if started and last and last > started else None
+
+
+def _length(seconds: int) -> str:
+    """A length of time that was set, said exactly: in the largest unit it holds two or more whole ones of."""
+    for unit, name in ((86400, "days"), (3600, "hours"), (60, "minutes")):
+        if seconds >= 2 * unit and seconds % unit == 0:
+            return f"{seconds // unit} {name}"
+    return f"{seconds} seconds"
+
+
+def ran_out(run: dict[str, Any]) -> str:
+    """The sentence of a run that has run out of time, with the time it had."""
+    given = time_given(run)
+    if given is None:
+        return WORDS[DEADLINE]
+    return (f"This {'test' if run.get('mode') == TEST else 'run'} had not finished {_length(given)} after it started, "
+            "so it was ended.")
 
 
 # -- a slot that is passed over ------------------------------------------------------------------------------
@@ -502,10 +526,7 @@ async def out_of_time(engine: Engine, ts: float) -> None:
         engine.db.all, f"SELECT * FROM workflow_runs INDEXED BY ix_runs_open WHERE finished_at IS NULL AND status IN "  # noqa: S608
                        f"({marks}) AND deadline_at <= ?", (*UNDER_WAY, ts))
     for run in late:
-        if run.get("mode") == TEST:
-            halt(engine, run, "stopped", DEADLINE, TEST_DEADLINE)
-        else:
-            halt(engine, run, "failed", DEADLINE, WORDS[DEADLINE])
+        halt(engine, run, "stopped" if run.get("mode") == TEST else "failed", DEADLINE, ran_out(run))
 
 
 async def tries(engine: Engine, ts: float) -> None:

@@ -137,7 +137,8 @@ second try
 The owner is told that a run failed when there is no further try, and not before.
 
 **Running out of time.** A run that has not finished a day after it started is ended as failed, whatever it was
-doing; a test, after an hour. Its approvals are closed with it
+doing; a test, after an hour. An operator can set both (`14-deployment.md`), and the row says how long the run had,
+which is read from the run and not from the setting. Its approvals are closed with it
 (`test_a_run_that_has_not_finished_a_day_after_it_started_is_ended`,
 `test_a_run_that_is_working_when_its_time_runs_out_is_cut_off`).
 

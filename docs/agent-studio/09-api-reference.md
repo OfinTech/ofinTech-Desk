@@ -43,7 +43,7 @@ sample company, through the embedded gateway with its integration key and nothin
 | `POST agents/{id}/runs/{run}/stop` | editor | owner or admin | | `{"id", "status"}`: `stopped` for a run that was under way, `skipped` for a try that was waiting for its time |
 | `GET agents/{id}/runs/{run}/activity` | viewer | | | What the run did, in the order it happened (below). The owner and admins get all of it; any other member gets that it started and how it ended (`hidden: true`). `?lang=` for the titles |
 | `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
-| `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests"}`: the tests that are kept, newest first, each with what it was tried on and how it ended |
+| `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests", "kept"}`: the tests that are kept, newest first, each with what it was tried on and how it ended, and how many are kept |
 | `GET agents/{id}/tests/{run}` | viewer | owner or admin | | A test's report (below). `?lang=` for the titles of the abilities |
 | `POST agents/{id}/tests/{run}/stop` | editor | owner or admin | | `{"id", "status": "stopped"}`. The copy the test was reading is thrown away |
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
@@ -190,6 +190,7 @@ these; they hold none of the run's words.
 | `due`, `late`, `missed` | The moment the time was due; how many seconds late the run started, when that is five minutes or more; how many later times of the timetable had also passed by then and were not run |
 | `attempt`, `tries`, `retry_of` | Which try of its time this is, out of how many at most (3), and the first try's run. `tries` is empty for a run started by hand, which is never tried again |
 | `start_after` | For `scheduled`: when the try starts |
+| `time_given` | How many seconds after its start the run is ended when it has not finished, as it was set when the run started. Empty for a row that has not run |
 | `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `missing_data`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable`; and six of a team: `team_step_failed`, `team_limit_calls`, `team_limit_budget`, `team_limit_time` and `team_path` for a team's run, `team_ended` for a step whose team's run ended (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
 
 A `skipped` or `scheduled` row has no steps: `timeline` is empty. The interface has a sentence for each reason in
@@ -499,7 +500,8 @@ has ended (`done`, `failed`, `stopped`). A run is not served here and a test is 
 | Field | Meaning |
 |---|---|
 | `id`, `status`, `agent_version`, `started_at`, `finished_at`, `error` | The test |
-| `reason` | Why the Studio ended it, when it did: `cancelled` (a person stopped it), `deadline` (it had not finished after an hour), `owner_cannot_act`. Empty otherwise |
+| `reason` | Why the Studio ended it, when it did: `cancelled` (a person stopped it), `deadline` (it had not finished in the time it was given), `owner_cannot_act`. Empty otherwise |
+| `time_given` | How many seconds the test may take, as it was set when the test started |
 | `data` | What it was tried on: `kind` (`sample` or `workspace`), `company` (the sample's name), `from`, `to`, `today` (the day the agent was told it is), `closes` (month-end closes copied) and `datasets` |
 | `data.datasets[]` | `name`; `rows` in the workspace; `kept` in the copy; `later`, left out as dated after `to`; `undated`, kept with no date; `in_period`, dated from `from` to `to`; `by`: `posting_date`, `earliest_date` or `no_date`; `first` and `last` date |
 | `result` | What the agent wrote, or null |

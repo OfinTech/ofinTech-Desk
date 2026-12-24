@@ -130,11 +130,11 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
                          set(get_args(config.Timetable.model_fields["missed"].annotation)))
         self.assertEqual({schedule.RUN, schedule.SKIP}, set(get_args(config.Timetable.model_fields["missed"].annotation)))
         self.assertEqual(config.Timetable.model_fields["missed"].default, schedule.RUN)
-        # and the numbers the pages put into words are the engine's, where an operator has set no other: a day for a
-        # run, an hour for a test, five minutes for late, three tries
+        # and the numbers the pages put into words are the engine's: five minutes for late, three tries. How long a run
+        # and a test may take is an operator's to set, so it is said from the run itself
         builder = (SOURCE.parent.parent / "pages" / "studio" / "Builder.tsx").read_text(encoding="utf-8")
-        self.assertEqual((Settings.studio_run_seconds, "It had not finished a day after it started" in self.ts), (24 * 3600, True))
-        self.assertEqual((Settings.studio_test_seconds, "The test had not finished an hour after it started" in self.ts), (3600, True))
+        self.assertIn("It had not finished {time} after it started", self.ts)
+        self.assertIn("The test had not finished {time} after it started", self.ts)
         self.assertEqual((schedule.LATE, "five minutes late or more" in builder), (300, True))
         self.assertEqual(schedule.MAX_ATTEMPTS, 3)
 
@@ -222,8 +222,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # what a plan may hold and what a run of it may use
         shown = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", self.block("export const TEAM_LIMITS = {", "}"))}
         self.assertEqual(shown, {"steps": config.MAX_TEAM_STEPS, "needs": config.MAX_NEEDS, "title": config.TITLE_CHARS,
-                                 "retries": config.MAX_RETRIES, "depth": teams.MAX_DEPTH, "agents": teams.MAX_AGENTS,
-                                 "at_once": Settings.studio_team_steps_at_once})
+                                 "retries": config.MAX_RETRIES, "depth": teams.MAX_DEPTH, "agents": teams.MAX_AGENTS})
         run = {k: (int(a), int(b), int(c)) for k, a, b, c in re.findall(
             r"(\w+): \[(\d+), (\d+), (\d+)\]", self.block("export const TEAM_RUN_LIMITS = {", "}"))}
         fields = config.TeamLimits.model_fields
@@ -257,9 +256,9 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # the kinds of record, and of step
         self.assertEqual((service.AGENT, service.TEAM), ("agent", "team"))
         self.assertIn('kind: "agent" | "team";', self.ts)
-        # the limits the pages put into words
+        # the limits the pages put into words; how many steps run at once is the operator's to set
         page = (PAGES / "Plan.tsx").read_text(encoding="utf-8")
-        self.assertIn("TEAM_LIMITS.at_once", page)
+        self.assertIn("session.team_steps_at_once", page)
         self.assertEqual(Settings.studio_retry_after, (300, 1800))
 
     def test_what_a_flow_may_hold_is_the_engines(self) -> None:
@@ -327,11 +326,9 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function leftOutWords(", "\n}\n"))), reasons)
         given = set(re.findall(r'"(unknown_ability|role_too_low|ability_off|sealed|nothing_in_copy|not_available)"', inspect.getsource(trial.plan)))
         self.assertEqual(given - {"not_available"}, set(trial.LEFT_OUT))       # not_available is what "not today" is made of
-        # the periods the page offers, the states it reads a test again in, and how many it says are kept
+        # the periods the page offers, and the states it reads a test again in
         self.assertEqual(tuple(int(n) for n in re.findall(r"\d+", self.block("export const TEST_DAYS = [", "]"))), service.TEST_DAYS)
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const TEST_WORKING = [", "]"))), service.UNDER_WAY)
-        page = (SOURCE.parent.parent / "pages" / "studio" / "Test.tsx").read_text(encoding="utf-8")
-        self.assertEqual((Settings.studio_tests_kept, "The newest twenty are kept." in page), (20, True))
 
     def test_the_kinds_the_audiences_and_the_channels_are_the_engines(self) -> None:
         kinds = set(re.findall(r"(\w+): N\(", self.block("export const KIND_WORDS: Record<AbilityKind, string> = {", "}")))
