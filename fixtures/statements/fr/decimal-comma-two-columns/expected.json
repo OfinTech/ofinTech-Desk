@@ -1,0 +1,14 @@
+{
+  "about": "A decimal comma with a no-break space between the thousands, money out and money in as two columns, the newest line first. The account is overdrawn at the end.",
+  "country": "fr",
+  "bank": "Banque du Vallon (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 6,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": -3470.05,
+    "closing": { "date": "2026-11-30", "amount": -370.05 }
+  }
+}

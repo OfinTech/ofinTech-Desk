@@ -117,7 +117,7 @@ class NumberMarks(unittest.TestCase):
         self.assertIsNone(assumed([("12,500",)], decimal_comma=True))
         self.assertIsNone(assumed([("1.100", "Rent"), ("Cash", "Rent"), ("Bank", "Rent")]), "a code in a text column")
 
-    def test_the_statement_reader_does_not_ask_the_file(self) -> None:
+    def test_a_statement_of_whole_amounts_is_read_in_thousands_too(self) -> None:
         data = b'Date,Description,Amount\n2026-11-02,Receipt,"1,000"\n2026-11-19,Rent,"-2,500"\n'
         self.assertEqual([x["amount"] for x in read_statement(data, "s.csv")["lines"]], [1000.0, -2500.0])
 

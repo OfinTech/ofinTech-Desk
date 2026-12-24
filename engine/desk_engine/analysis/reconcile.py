@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ..costcentres.rules import norm
+from ..data.importer import money_decimal_comma
 from ..data.marks import Marks, find_marks
 from ..errors import Invalid
 
@@ -108,12 +109,21 @@ def _day(v: Any) -> str | None:
     return None
 
 
-def _num(v: Any) -> float | None:
+def _decimal_comma(rows: list[list[Any]], cols: dict[str, int]) -> bool:
+    """The decimal mark of the money that is still text: a column with a dash in its empty cells is not imported as
+    numbers."""
+    money = [cols[c] for c in ("money_in", "money_out", "amount", "balance") if c in cols]
+    return money_decimal_comma([r[c] for r in rows[:500] for c in money])[0]
+
+
+def _num(v: Any, comma: bool = False) -> float | None:
     if v is None or v == "":
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    text = str(v).strip().replace(",", "").replace(" ", "").replace(" ", "")
+    text = str(v).strip()
+    text = text.replace(".", "").replace(",", ".") if comma else text.replace(",", "")
+    text = text.replace(" ", "").replace(" ", "")
     neg = text.startswith("(") and text.endswith(")")
     try:
         n = float(text.strip("()"))
@@ -131,7 +141,8 @@ def mark_of(columns: list[dict[str, Any]], rows: list[list[Any]], cols: dict[str
     if not _signed_column(cols):
         return None
     dated = [r for r in rows if _day(r[cols["date"]]) is not None]
-    return find_marks([norm(c.get("name")) for c in columns], dated, [_num(r[cols["amount"]]) for r in dated],
+    comma = _decimal_comma(rows, cols)
+    return find_marks([norm(c.get("name")) for c in columns], dated, [_num(r[cols["amount"]], comma) for r in dated],
                       cols["amount"], cols.get("balance"))
 
 
@@ -141,6 +152,7 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int],
     amount with nothing to say whether it is money in or money out."""
     out: list[dict[str, Any]] = []
     unread = 0
+    comma = _decimal_comma(rows, cols)
     for n, row in enumerate(rows, start=1):
         day = _day(row[cols["date"]])
         if day is None:
@@ -148,7 +160,7 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int],
             continue
         money_in = money_out = 0.0
         if _signed_column(cols):
-            amount = _num(row[cols["amount"]]) or 0.0
+            amount = _num(row[cols["amount"]], comma) or 0.0
             if marks and abs(amount) >= 0.005:
                 known = marks.amount(amount, row[marks.column])
                 if known is None:
@@ -157,10 +169,10 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int],
                 amount = known
             money_in, money_out = (amount, 0.0) if amount >= 0 else (0.0, -amount)
         else:
-            money_in = abs(_num(row[cols["money_in"]]) or 0.0) if "money_in" in cols else 0.0
-            money_out = abs(_num(row[cols["money_out"]]) or 0.0) if "money_out" in cols else 0.0
+            money_in = abs(_num(row[cols["money_in"]], comma) or 0.0) if "money_in" in cols else 0.0
+            money_out = abs(_num(row[cols["money_out"]], comma) or 0.0) if "money_out" in cols else 0.0
         out.append({"row": n, "date": day, "in": round(money_in, 2), "out": round(money_out, 2),
-                    "balance": _num(row[cols["balance"]]) if "balance" in cols else None,
+                    "balance": _num(row[cols["balance"]], comma) if "balance" in cols else None,
                     "text": str(row[cols["description"]] or "").strip() if "description" in cols else ""})
     return out, unread
 
