@@ -665,7 +665,7 @@ class WhoMayRun(unittest.TestCase):
                 self.assertEqual(set(run), {"id", "status", "agent_id", "agent_version", "mode", "started_by", "started_at",
                                             "finished_at", "trigger", "timeline", "error", "result_hidden", "slot",
                                             "attempt", "tries", "retry_of", "start_after", "due", "late", "missed", "reason",
-                                            "team", "part_of"})
+                                            "time_given", "team", "part_of"})
                 self.assertEqual((run["team"], run["part_of"]), (None, None))      # it is not a team's, nor a step of one
                 self.assertEqual({k for step in run["timeline"] for k in step},
                                  {"id", "name", "type", "status", "started_at", "finished_at", "ms"})

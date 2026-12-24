@@ -348,6 +348,18 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
     return comma > point, shown
 
 
+def money_decimal_comma(cells: list[Any]) -> tuple[bool, str | None]:
+    """Whether the comma is the decimal mark in the money columns of a bank statement, and the first figure that reads
+    two ways when none of them shows it: ``guess_decimal_comma``, asked only about the figures that read one way.
+
+    Nobody sees a preview of a statement, so what does not show a decimal comma is read with the point: "12,500" is
+    twelve thousand five hundred, and "12.500" is how a bank writes twelve and a half dinars."""
+    texts = [c.strip() for c in cells if isinstance(c, str)]
+    comma, shown = guess_decimal_comma([[c for c in texts if not _LONE_MARK.match(c)]])
+    return comma, None if shown else next(
+        (c for c in texts if ("," in c or "." in c) and _LONE_MARK.match(_figure_in(c))), None)
+
+
 def _figure_in(s: str) -> str:
     """The digits and marks of a cell that is a number, without its currency, sign, side or spaces; the cell as it is
     when it is not one."""

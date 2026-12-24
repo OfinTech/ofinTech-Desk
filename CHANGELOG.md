@@ -35,7 +35,8 @@ migrations are applied automatically on start-up and are never rewritten once re
   (`DESK_STUDIO_RETRY_AFTER`), how many steps of a team run at once (`DESK_STUDIO_TEAM_STEPS_AT_ONCE`), and how many
   tests are kept for an agent and under way on a Desk (`DESK_STUDIO_TESTS_KEPT`, `DESK_STUDIO_TESTS_AT_ONCE`). With
   nothing set, each keeps the value it had. A value outside its range is brought into it and logged. The ranges are
-  in `docs/agent-studio/14-deployment.md`.
+  in `docs/agent-studio/14-deployment.md`. The pages and the messages say the values that are set, and a run or a
+  test that was ended for its time says how long it had.
 
 ### Fixed
 
@@ -43,6 +44,14 @@ migrations are applied automatically on start-up and are never rewritten once re
   WhatsApp messages that were already seen were kept in memory. They are now in the database until they expire. Also,
   two different deliveries with the bearer secret and an unsigned `X-OfinTech-Timestamp` were taken for a repeat of
   one another and the second was refused; an unsigned time is now ignored.
+
+- **A bank statement whose amounts have a decimal comma is read as it is written.** In an Excel or CSV statement
+  `1.234,56` was read as 1.23 and `45,50` as 4,550 in the month-end close; the assistant's bank reconciliation did the
+  same when the bank prints a dash in the empty debit or credit cells. The figures in the money columns now settle one
+  decimal mark for the whole statement. Unless they show a decimal comma, `12,500` stays twelve thousand five hundred
+  and `12.500` twelve and a half, and when nothing settles the mark the page says how it was read. A figure that can
+  only be read the other way is shown among the rows that could not be read. Two shapes join the corpus, one `es` and
+  one `fr`.
 
 - **A bank statement with debit or credit in a column of its own is read with the right signs.** With `400.00` in one
   column and `DR` in another, every payment was read as money in, in the month-end close and in the assistant's bank
@@ -73,7 +82,7 @@ migrations are applied automatically on start-up and are never rewritten once re
   decimal mark only when the file shows it: another number with a decimal comma, points between the thousands, or
   semicolons between the fields. `0.125` is no longer read as 125, nor `1.200,00 €` as 1.2. A file with nothing but
   three decimals after a comma (`12,500` for twelve and a half) now needs **Decimal separator** set. The assistant says
-  when nothing in the file settled it. Bank statements are read as before.
+  when nothing in the file settled it.
 
 ## 1.6.0 — 2026-12-20
 

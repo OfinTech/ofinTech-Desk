@@ -14,6 +14,7 @@ export type Session = {
   warn_seconds: number;  // how long before the sign-out the warning shows
   session_hours: number; // absolute lifetime of a session on a server (0 on the desktop)
   reauth_minutes: number; // how recently the password must have been entered for a high-risk action
+  team_steps_at_once: number; // how many steps of one team's run are under way at once
   features: { stdio_mcp: boolean; whatsapp: boolean; team: boolean; google_login?: boolean; email?: boolean; sealed?: boolean };
   user: { id: string; email: string; name: string; instance_admin: boolean; has_password?: boolean } | null;
   workspaces: Workspace[];

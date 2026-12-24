@@ -156,8 +156,8 @@ class Settings:
     # no route lifts it (studio/governance.py).
     agents_stopped: bool = False
     egress_allow: tuple[str, ...] = ()       # DESK_EGRESS_ALLOW: hosts a sealed server may still reach
-    # The Agent Studio's bounds. The defaults are the values it was built and tested with, and the pages' own
-    # words ("a day", "an hour", "the newest twenty") describe them.
+    # The Agent Studio's bounds. The defaults are the values it was built and tested with. The pages say the values
+    # that are set.
     studio_tests_at_once: int = 4            # DESK_STUDIO_TESTS_AT_ONCE: tests under way on a Desk at the same moment
     studio_tests_kept: int = 20              # DESK_STUDIO_TESTS_KEPT: the newest tests kept for an agent
     studio_run_seconds: int = 24 * 3600      # DESK_STUDIO_RUN_SECONDS: a real run still open this long is ended

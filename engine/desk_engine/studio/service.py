@@ -1217,12 +1217,13 @@ class Studio:
     def _timing(run: dict[str, Any], trigger: dict[str, Any]) -> dict[str, Any]:
         """What a run's row says about its place on the timetable, for the list and for the run itself: the time it
         was for, which try it is and of how many, when a try that waits will start, how late it started, how many
-        later times had passed by then, and why the Studio ended it or passed it over. No words of the run."""
+        later times had passed by then, how long it may take, and why the Studio ended it or passed it over. No words
+        of the run."""
         slot = run.get("slot")
         return {"slot": slot, "attempt": int(run.get("attempt") or 1), "tries": schedule.MAX_ATTEMPTS if slot else None,
                 "retry_of": run.get("retry_of"), "start_after": run.get("start_after"),
                 "due": trigger.get("due"), "late": trigger.get("late"), "missed": trigger.get("missed"),
-                "reason": run.get("reason")}
+                "time_given": schedule.time_given(run), "reason": run.get("reason")}
 
     @classmethod
     def _without_result(cls, run: dict[str, Any]) -> dict[str, Any]:
@@ -1262,13 +1263,14 @@ class Studio:
         limit = max(1, min(limit, RUNS_PAGE_MAX))
         rows = self.engine.db.all(
             "SELECT id, status, mode, agent_version, trigger, error, started_by, started_at, finished_at, slot, attempt, "
-            "retry_of, start_after, reason, team_run_id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
+            "retry_of, start_after, deadline_at, reason, team_run_id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? AND "
             f"started_at < ? AND {teams.not_an_own_step()} ORDER BY started_at DESC LIMIT ?",       # noqa: S608
             (agent_id, ws_id, REAL, before if before is not None else now() + 1, limit + 1))
         overseen = self._oversees(agent, user_id, role)
         for r in rows:
             trigger = loads(r["trigger"], {}) or {}
             r |= self._timing(r, trigger)
+            del r["deadline_at"]
             r["trigger"] = trigger.get("type")
             if not overseen:
                 r["error"] = None          # an error can quote what the run was reading
@@ -1482,7 +1484,7 @@ class Studio:
             raise Forbidden("Only the agent's owner or an admin reads its tests.", code="not_agent_owner")
 
     def tests(self, ws_id: str, agent_id: str, user_id: str, role: str) -> dict[str, Any]:
-        """The tests that are kept, newest first: what each was tried on and how it ended."""
+        """The tests that are kept, newest first: what each was tried on and how it ended. And how many are kept."""
         agent = self._row(ws_id, agent_id)
         self._reads_tests(agent, user_id, role)
         rows = self.engine.db.all(
@@ -1492,7 +1494,7 @@ class Studio:
         for r in rows:
             test = (loads(r.pop("trigger"), {}) or {}).get("test") or {}
             r["data"] = {k: test.get(k) for k in ("kind", "company", "from", "to")}
-        return {"tests": rows}
+        return {"tests": rows, "kept": self.engine.settings.studio_tests_kept}
 
     def test_report(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str,
                     lang: str | None, *, own: bool = False) -> dict[str, Any]:

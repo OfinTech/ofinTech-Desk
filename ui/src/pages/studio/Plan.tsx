@@ -100,7 +100,7 @@ export function usePlanHistory(plan: TeamPlan | null | undefined, write: (plan: 
 // ---- one step, as a form: what the list and the flow both show ----------------------------------------------------
 export function StepFields({ step: s, index: i, steps, patch, agents, abilities, me }: { step: TeamStep; index: number; steps: TeamStep[];
   patch: (change: Partial<TeamStep>) => void; agents: AgentSummary[]; abilities: Ability[]; me: string | undefined }): ReactNode {
-  const { ws } = useApp();
+  const { ws, session } = useApp();
   const mine = offered(agents, me);
   const known = new Map(agents.map((a) => [a.id, a]));
   const catalog = planCatalog(agents, abilities);
@@ -236,7 +236,7 @@ export function StepFields({ step: s, index: i, steps, patch, agents, abilities,
           </div>
         )}
         {above.length > 0 && s.needs.length === 0 && !CHECKPOINT_KINDS.includes(s.kind)
-          && <p className="xs muted">{tr("It waits for nothing, so it runs side by side with the steps before it. At most {n} steps run at once.", { n: TEAM_LIMITS.at_once })}</p>}
+          && <p className="xs muted">{tr("It waits for nothing, so it runs side by side with the steps before it. At most {n} steps run at once.", { n: session.team_steps_at_once })}</p>}
       </fieldset>
       {about.length > 0 && (
         <div className="grid2">
@@ -474,6 +474,7 @@ export function PlanFacts({ plan, agents, abilities = [], mine = true }: { plan:
 /** What a run will do, told in order, before anything runs: nothing here is carried out or sent anywhere. */
 export function PlanPreview({ plan, agents, abilities = [], recipients, reviewed, scheduled }: { plan: TeamPlan; agents: AgentSummary[];
   abilities?: Ability[]; recipients: Recipients; reviewed: boolean; scheduled: boolean }): ReactNode {
+  const { session } = useApp();
   const names = planNames(plan, agents, abilities);
   const catalog = planCatalog(agents, abilities);
   const rows = planRows(plan.steps);
@@ -486,7 +487,7 @@ export function PlanPreview({ plan, agents, abilities = [], recipients, reviewed
         <li><span className="small">{scheduled ? tr("It starts on its timetable, or when you press Run now.") : tr("It starts when you press Run now.")}</span></li>
         {rows.map((row, i) => (
           <li key={i}>
-            <span className="small">{row.length > 1 ? tr("At the same time, {n} at most:", { n: TEAM_LIMITS.at_once }) : tr("Then:")}</span>
+            <span className="small">{row.length > 1 ? tr("At the same time, {n} at most:", { n: session.team_steps_at_once }) : tr("Then:")}</span>
             <ul className="plan-preview-row">
               {row.map((s) => (
                 <li key={s.id} className="small">
