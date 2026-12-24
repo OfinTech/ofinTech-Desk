@@ -26,6 +26,14 @@ Cost centres read a **general-ledger dataset**. A connection creates it as `<con
 
 Zoho Books is not covered yet. Use the Open Accounting Connector or the template.
 
+**Numbers in a file imported under Data.** `12,500` and `1.000` can each be read two ways, so the import looks at the
+other numbers in the first 500 rows of the file. With a decimal comma among them (`12,5`, `1.234,50`), points between
+the thousands, or semicolons between the fields, `12,500` is twelve and a half. Otherwise it is twelve thousand five
+hundred. `1.000` is one thousand, unless a number such as `0.750` or `1,250.500` shows three decimals after a point and
+no plain number has a decimal comma. The preview shows the result, and **Decimal separator** overrides it. The assistant
+imports attachments and Drive files without a preview; when nothing in the file settles it, its reply says how the first
+such number was read.
+
 General-ledger columns, in this order: `Date`, `Entry`, `Type`, `Account code`, `Account`, `Account class`,
 `Debit`, `Credit`, `Description`, `Party`, `Cost centre tags`.
 
