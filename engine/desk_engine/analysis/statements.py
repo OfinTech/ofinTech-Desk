@@ -86,7 +86,7 @@ class Statements:
         Reads only."""
         from ..costcentres.service import is_ledger
         from ..data.store import find_dataset, list_datasets, table_name
-        from .reconcile import MAX_ROWS, detect_columns, reconcile, statement_balances, statement_lines
+        from .reconcile import MAX_ROWS, detect_columns, mark_of, reconcile, statement_balances, statement_lines
 
         if statement:
             ds = find_dataset(self.engine, ws_id, statement)
@@ -115,9 +115,13 @@ class Statements:
         keys = ", ".join(c["key"] for c in ds["columns"])
         rows = [list(r) for r in self.engine.db.conn.execute(
             f"SELECT {keys} FROM {table_name(ds['id'])} ORDER BY _row LIMIT ?", (MAX_ROWS,)).fetchall()]
-        lines, unread = statement_lines(rows, cols)
+        marks = mark_of(ds["columns"], rows, cols)
+        lines, unread = statement_lines(rows, cols, marks)
+        if marks:
+            cols = cols | {"mark": marks.column}
         if not lines:
-            raise Invalid(f"The statement “{ds['name']}” has no row with a date that can be read.", code="no_statement")
+            raise Invalid(f"The statement “{ds['name']}” has no row with a date that can be read"
+                          + (" and an amount whose debit or credit mark can be used." if marks else "."), code="no_statement")
         covered = sorted({x["date"][:7] for x in lines})
         m = month or covered[-1]
         if m not in covered:

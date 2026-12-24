@@ -1,0 +1,14 @@
+{
+  "about": "One amount column without a sign, and DR or CR in a column of its own after it. Arabic and English in each heading, a letterhead above the table, the newest line first. Mashreq is described as writing the amount with Dr/Cr, newest first; the headings here are invented.",
+  "country": "ae",
+  "bank": "Marsa Commercial Bank (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 8,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": 4040.00,
+    "closing": { "date": "2026-11-30", "amount": 16040.00 }
+  }
+}

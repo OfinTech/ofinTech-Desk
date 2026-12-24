@@ -35,6 +35,12 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **A bank statement with debit or credit in a column of its own is read with the right signs.** With `400.00` in one
+  column and `DR` in another, every payment was read as money in, in the month-end close and in the assistant's bank
+  reconciliation. The mark now gives the amount its sign, whatever its column is headed. A sign the amount already has
+  is never turned, and a row whose direction nothing settles is shown among the rows that could not be read. Two shapes
+  join the corpus, one `ae` and one `us`.
+
 - **Confirmation e-mails to one address are limited.** Repeated Google sign-in attempts against an unconfirmed
   account sent one e-mail each. An address now gets at most one confirmation link in five minutes and five a day.
 

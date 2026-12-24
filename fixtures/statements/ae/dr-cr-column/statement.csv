@@ -1,0 +1,13 @@
+Marsa Commercial Bank (invented),,,,
+Account statement / كشف حساب,,,,
+Currency / العملة,AED,,,
+,,,,
+التاريخ / Date,البيان / Description,المبلغ / Amount,Dr/Cr,الرصيد / Balance
+30/11/2026,ACCOUNT MAINTENANCE FEE,25.00,DR,"16,040.00"
+27/11/2026,رواتب نوفمبر,"8,200.00",DR,"16,065.00"
+23/11/2026,CHEQUE DEPOSIT AL NOOR INTERIORS,"3,150.50",CR,"24,265.00"
+18/11/2026,DEWDROP CLEANING SERVICES,640.25,DR,"21,114.50"
+12/11/2026,حوالة واردة من عميل,"15,480.00",CR,"21,754.75"
+05/11/2026,OFFICE RENT NOVEMBER,"6,500.00",DR,"6,274.75"
+03/11/2026,CARD PURCHASE STATIONERY,75.25,DR,"12,774.75"
+02/11/2026,INWARD TRANSFER PALM TRADING,850.00,CR,"12,850.00"

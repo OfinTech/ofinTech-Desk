@@ -30,6 +30,8 @@ What the corpus holds today — `fixtures/statements/`:
 | `gb` | the statement on the second tab of a workbook, an account summary on the first |
 | `gb` | "Debit Amount" and "Credit Amount" columns, "Transaction Date" and "Transaction Type" before the description |
 | `us` | a "Details" column of DEBIT / CREDIT before the "Description", one signed amount, `MM/DD/YYYY` dates |
+| `ae` | no sign on the amount, `DR` or `CR` in a column of its own, Arabic and English in each heading, newest line first |
+| `us` | no sign on "Transaction Amount", Debit or Credit under "Transaction Type", `MM/DD/YY` dates |
 | `us` | OFX 1.x with only the outer tags closed, times and zones after the dates |
 | `us` | a credit card in QFX, purchases and the balance owed negative |
 | `gb` | OFX 2.x (XML), with a pending payment that is not on the statement yet |
@@ -38,7 +40,7 @@ What the corpus holds today — `fixtures/statements/`:
 | `nl` | SWIFT MT940 in its envelope, two pages of one statement over New Year |
 | `de` | MT940 with field 86 in numbered parts |
 
-Fifteen shapes. The `gb` workbook is the first one whose statement is not the whole file: the reader has to find the statement
+Seventeen shapes. The `gb` workbook is the first one whose statement is not the whole file: the reader has to find the statement
 table among the sheets, which is how most banks ship a statement. `engine/tests/test_statement_corpus.py` reads
 every one on every build, so a shape that is read today keeps being read while the reader is changed for somebody
 else's bank. **Contributing one needs no code and no real statement** — [`fixtures/README.md`](fixtures/README.md),
