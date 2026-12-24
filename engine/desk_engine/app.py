@@ -9,6 +9,7 @@ import contextlib
 import getpass
 import logging
 import re
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -288,23 +289,36 @@ class Engine:
     # -- shared services -----------------------------------------------------------------------
     def audit(self, workspace_id: str | None, user_id: str | None, action: str, target: str | None = None,
               detail: Any = None, *, resource_type: str | None = None, decision: str | None = None,
-              approval_id: str | None = None, result: str | None = None, request_id: str | None = None) -> str:
-        """Writes one immutable security audit entry and returns its event id (see ``desk_engine.audit``)."""
+              approval_id: str | None = None, result: str | None = None, request_id: str | None = None,
+              within: sqlite3.Connection | None = None) -> str:
+        """Writes one immutable security audit entry and returns its event id (see ``desk_engine.audit``).
+
+        ``within`` is the connection of a transaction that is open: the entry is then written or lost with it, and
+        whoever opened the transaction tells the outgoing webhooks once it is through (``tell_webhooks``)."""
         from . import audit as audit_mod
 
         event_id = audit_mod.new_event_id()
         clean = audit_mod.sanitize(detail) if detail is not None else None
-        self.db.insert("audit_log", {"event_id": event_id, "workspace_id": workspace_id, "user_id": user_id,
-                                     "action": action, "target": (target or None) and str(target)[:200],
-                                     "resource_type": resource_type, "decision": decision, "approval_id": approval_id,
-                                     "result": result, "request_id": request_id or audit_mod.current_request_id.get(),
-                                     "detail": dumps(clean) if clean is not None else None, "created_at": now()})
+        entry = {"event_id": event_id, "workspace_id": workspace_id, "user_id": user_id,
+                 "action": action, "target": (target or None) and str(target)[:200],
+                 "resource_type": resource_type, "decision": decision, "approval_id": approval_id,
+                 "result": result, "request_id": request_id or audit_mod.current_request_id.get(),
+                 "detail": dumps(clean) if clean is not None else None, "created_at": now()}
+        if within is not None:
+            within.execute(f"INSERT INTO audit_log ({', '.join(entry)}) VALUES ({', '.join('?' for _ in entry)})",  # noqa: S608
+                           tuple(entry.values()))
+            return event_id
+        self.db.insert("audit_log", entry)
+        self.tell_webhooks(workspace_id, user_id, action, target, clean)
+        return event_id
+
+    def tell_webhooks(self, workspace_id: str | None, user_id: str | None, action: str, target: str | None, detail: Any) -> None:
+        """Queues what was just written to the audit log for the workspace's outgoing webhooks."""
         try:
-            self.webhooks.emit(workspace_id, user_id, action, target, clean)
+            self.webhooks.emit(workspace_id, user_id, action, target, detail)
         except Exception:  # pragma: no cover - a webhook must never break the action that was audited
             log.exception("outgoing webhook could not be queued")
             self.background_failed("webhook_queue")
-        return event_id
 
     def record_usage(self, ws_id: str, provider_id: str, model: str, usage: Usage, source: str) -> None:
         self.db.insert("usage", {"workspace_id": ws_id, "provider_id": provider_id, "model": model,

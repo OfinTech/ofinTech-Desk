@@ -450,6 +450,10 @@ What a workspace decides for all of its agents at once, and the stops (`engine/d
   and an approval its owner gave before the rule is not carried out after it
   (`test_it_needs_two_people_who_could_be_the_second`, `test_a_version_is_switched_on_only_after_somebody_else_has_read_it`,
   `test_an_owner_does_not_approve_what_their_own_agent_asks_for`).
+- **How long runs are kept.** For ever, unless an admin sets a number of days from 1 to 36,500 (`run_days`). Every
+  member reads it. Before it is saved, the page says how many runs are older than that now. What is deleted, and
+  what is not, is under "How long an agent's runs are kept" below
+  (`engine/desk_engine/studio/retention.py`, `engine/tests/test_agent_studio_retention.py`).
 - **What an agent may do now.** Every member reads, on the agent's page, what it may do as things stand: whose role
   it works with, each ability and whether it can be used now, whether it waits for a person and whether it can
   send outside, its knowledge and memory, who hears it, who decides what it asks, its limits and what stops it. It
@@ -463,8 +467,49 @@ What a workspace decides for all of its agents at once, and the stops (`engine/d
   (`test_the_workspaces_feed_tells_of_a_stop_a_rule_and_a_review_and_keeps_the_note_to_itself`).
 
 What there is not: limits on an agent's calls, tokens or time when it runs alone (a team's run has them);
-retention of runs by age (a run is kept as long as the workspace, and a test as long as its owner keeps it);
-approval thresholds by amount; a narrower scope of data than what an ability reads.
+retention of tests by age (the newest few of an agent are kept, and its owner can delete one); approval thresholds by
+amount; a narrower scope of data than what an ability reads.
+
+### How long an agent's runs are kept
+
+An example. On 31 March at 12:00 UTC a workspace that keeps runs for 30 days deletes those that ended before
+1 March at 12:00 UTC:
+
+| Run | On 31 March at 12:00 UTC |
+|---|---|
+| Started 28 February, ended 1 March at 11:59 | Deleted |
+| Started 28 February, ended 1 March at 12:00 | Kept until the next full hour |
+| Started 2 January, still waits for a person | Kept, however long it waits; its 30 days start when it ends |
+| Ended 2 January, marked to keep | Kept |
+
+- **Its age is counted from its end**, in days of 24 hours, whatever the workspace's time zone. The limit moves at each
+  full hour, so a run goes up to an hour late and never early. A run that failed, was stopped, was rejected or was
+  passed over ages like one that is done. A run that has not ended has no age: it runs, waits for a person, or is a
+  try that waits for its time (`test_the_age_is_counted_from_the_end_and_never_reached_early`,
+  `test_a_run_that_waits_for_a_person_is_not_deleted_however_old`).
+- **What goes with it.** Its result, steps and log; its conversations, with every message, figure and turn of the
+  assistant in them, also what its owner asked there after it had ended; its approvals and the notes on them; the
+  comments on the run and on its conversations; and the notices that lead to it
+  (`test_an_old_run_is_deleted_with_everything_it_kept`).
+- **What stays.** The audit log. What the run used, in the workspace's cost. The files it made, which are the
+  workspace's: their figures can no longer be followed back to the conversation they were read in. Memories. What was
+  already delivered, in the app or outside it, which can hold the start of the result.
+- **Marked to keep.** The agent's owner or an admin marks a run on its page (**Keep this run**), and takes the mark
+  away there. Both are in the agent's history (`test_a_run_marked_to_keep_stays_until_the_mark_is_taken_away`). A
+  marked run of an agent that has been deleted stays: no page leads to it any more.
+- **What goes together.** A team's run goes with the runs of its steps, counted from the end of the team's run, and the
+  tries of one time of a timetable go together, counted from the end of the last. While one of them is marked, all of
+  them stay. A run whose conversation is in use stays until that is over
+  (`test_a_teams_run_and_its_steps_go_together`, `test_a_run_whose_conversation_is_in_use_stays`).
+- **When.** Each time the scheduler comes round it deletes at most 50 runs of a workspace, in one transaction, and 200 in
+  all, and goes on the next time. A batch and its audit entry are written together or not at all, also when the server stops halfway. A stop of
+  the agents does not hold it, and neither does an agent that is paused, in the archive or deleted.
+- **What is written down.** `agent.runs.deleted`, by nobody, with the days that are set and how many runs, runs of
+  steps, conversations, approvals and comments went. No name, no id and no word of a run
+  (`test_what_was_deleted_is_counted_in_the_audit_log_without_a_word_of_it`).
+- **What it does not reach.** Another workspace, an agent's tests, and the runs of workflows, which are not an agent's.
+  A backup made earlier still holds what was deleted since. An agent's performance counts the runs that remain. A
+  deleted run cannot be brought back.
 
 ## Who decides what
 
@@ -473,6 +518,8 @@ approval thresholds by amount; a narrower scope of data than what an ability rea
 | Stopping every agent of the workspace, and lifting the stop | An admin (`POST` and `DELETE /api/w/{ws}/agent-stop`). Every member reads that it holds and why |
 | Stopping every agent of the server | The server's operator, with `DESK_AGENTS_STOPPED`. Nobody from a page |
 | Whether the workspace asks for a second person | An admin; it needs two admins to ask for one |
+| How long the workspace keeps its agents' runs | An admin (`PUT /api/w/{ws}/agent-retention`). Every member reads it |
+| Marking a run to keep, and taking the mark away | The agent's owner or an admin (`POST` and `DELETE …/runs/{run}/keep`) |
 | Reviewing a version under that rule | An admin who is not the agent's owner |
 | Taking an agent out as a file | An editor or above, of that workspace: whoever could make a copy of it there. Not a viewer |
 | What an agent made from a file may read and do | The person who brings the file in, in the builder, from what the Desk allows them there. Not the file |

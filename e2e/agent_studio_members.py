@@ -201,6 +201,7 @@ def main() -> int:
                 the_data_is_gone_when_the_time_comes(people, server, out, ws)
                 the_books_hold_an_order(people, server, out, ws)
                 an_administrator_uses_the_stop(people, server, out, ws)
+                an_administrator_says_how_long_runs_are_kept(people, server, out, ws)
             except Exception:
                 for who, pg in people.pages.items():
                     try:
@@ -579,6 +580,45 @@ def an_administrator_uses_the_stop(people: People, server: Server, out: Path, ws
     ed.wait_for_selector("text=Ada Admin reviewed version 1.")
     shot(ed, out / "members-17-what-it-may-do-now.png")
     ok(ada, "PUT", f"/api/w/{ws}/agent-governance", {"second_person": False})
+
+
+def an_administrator_says_how_long_runs_are_kept(people: People, server: Server, out: Path, ws: str) -> None:
+    """An admin sets the days through the page, which first says how many runs are older; the owner of an agent marks
+    a run to keep on its page; a viewer reads the rule and is offered neither."""
+    ed, ada, vi = people.page("ed"), people.page("ada"), people.page("vi")
+    aid = make(ed, ws, name="Kept notice", responsibilities=["Say in one line what you can help with."], abilities=["calc_arithmetic"])
+    run = run_and_wait(ed, ws, aid, "done")
+    open_studio(ed, server, ws, f"agents/{aid}?run={run['id']}")
+    ed.get_by_role("button", name="Keep this run", exact=True).click()
+    ed.wait_for_selector("text=It is not deleted, however old it gets.")
+    shot(ed, out / "members-18-a-run-is-kept.png")
+    assert ok(ed, "GET", f"/api/w/{ws}/agents/{aid}/runs/{run['id']}")["kept_at"]
+    ed.get_by_role("button", name="Do not keep this run any longer", exact=True).click()
+    ed.wait_for_selector("text=Then it is not deleted when the workspace deletes old runs.")
+    # the admin is told how many go before anything is saved, and can still leave it
+    open_studio(ada, server, ws, "agents/rules")
+    ada.wait_for_selector("text=are kept for as long as the workspace exists.")
+    days = ada.get_by_label("Days to keep a run")
+    save = ada.locator("section[aria-labelledby='studio-kept']").get_by_role("button", name="Save", exact=True)
+    for wrong in ("0", "1.5", "36501"):
+        days.fill(wrong)
+        assert save.is_disabled(), wrong
+    days.fill("30")
+    save.click()
+    ada.wait_for_selector("text=Runs that are older now and will be deleted: 0.")
+    shot(ada, out / "members-19-how-many-would-go.png")
+    ada.get_by_role("dialog").get_by_role("button", name="Cancel", exact=True).click()
+    assert ok(ada, "GET", f"/api/w/{ws}/agent-governance")["run_days"] is None
+    save.click()
+    ada.get_by_role("button", name="Save and delete", exact=True).click()
+    ada.wait_for_selector("text=Runs are deleted once this many days have passed since they ended: 30.")
+    open_studio(vi, server, ws, "agents/rules")
+    vi.wait_for_selector("text=Runs are deleted once this many days have passed since they ended: 30.")
+    assert vi.get_by_label("Days to keep a run").count() == 0
+    ada.get_by_role("button", name="Keep runs for ever", exact=True).click()
+    ada.wait_for_selector("text=are kept for as long as the workspace exists.")
+    assert ok(ed, "GET", f"/api/w/{ws}/agents/{aid}/runs/{run['id']}")["status"] == "done"
+
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -41,6 +41,8 @@ sample company, through the embedded gateway with its integration key and nothin
 | `GET agents/{id}/runs` | viewer | | | `{"runs", "next_before"}`: newest first; `?limit=` (1 to 100, 30 when left out) and `?before=`. A time of the timetable that was passed over and a try that waits for its time are rows here too (below) |
 | `GET agents/{id}/runs/{run}` | viewer | | | The run: its status, the version it ran, its place on the timetable and its steps one by one. What each step produced, the error text, the log and the definition come only for the owner, an admin, or somebody the result was delivered to; anybody else gets `result_hidden: true` and none of those (`08-workflow-engine.md`) |
 | `POST agents/{id}/runs/{run}/stop` | editor | owner or admin | | `{"id", "status"}`: `stopped` for a run that was under way, `skipped` for a try that was waiting for its time |
+| `POST agents/{id}/runs/{run}/keep` | editor | owner or admin | | `{"id", "kept"}`. The run is not deleted for its age. Twice is once. A test is not found here |
+| `DELETE agents/{id}/runs/{run}/keep` | editor | owner or admin | | The same, with the mark taken away |
 | `GET agents/{id}/runs/{run}/activity` | viewer | | | What the run did, in the order it happened (below). The owner and admins get all of it; any other member gets that it started and how it ended (`hidden: true`). `?lang=` for the titles |
 | `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
 | `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests", "kept"}`: the tests that are kept, newest first, each with what it was tried on and how it ended, and how many are kept |
@@ -53,8 +55,10 @@ sample company, through the embedded gateway with its integration key and nothin
 | `POST agent-saved` | editor | | `{"kind": "dashboard", "id": "…", "lang": "ar"}` | One of them as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
 | `GET agent-catalog` | viewer | | | Everything a person can start from, as it was shipped with this Desk: the five built-in templates and the files of the bundled catalog, each with its category, who published it, its version and what it names (below, "The catalog"). Nothing is fetched and nothing is written |
 | `GET agent-catalog/{id}` | editor | | | One entry as a draft for the caller, with the questions it leaves open. Nothing is saved, and nothing is written |
-| `GET agent-governance` | viewer | | | What the workspace decided for all of its agents: `{"stopped", "stopped_by", "stopped_at", "note", "server_stopped", "second_person", "deciders", "can": {"stop", "decide"}}` (below, "Governance") |
+| `GET agent-governance` | viewer | | | What the workspace decided for all of its agents: `{"stopped", "stopped_by", "stopped_at", "note", "server_stopped", "second_person", "run_days", "deciders", "can": {"stop", "decide"}}` (below, "Governance") |
 | `PUT agent-governance` | admin | | `{"second_person": true}` or `false` | The same. Asking for a second person needs two admins (`409 agent_governance_needs_two`); switching it off needs nobody else. Written to the audit log when it changes |
+| `GET agent-retention` | admin | | | `{"days", "runs"}`: how many runs would be deleted now if runs were kept for `?days=`. Nothing is changed. A number that is not whole or not from 1 to 36500 is refused (`422 agent_run_days`) |
+| `PUT agent-retention` | admin | | `{"days": 90}`, or `{"days": null}` for ever | The same as `GET agent-governance`, with `run_days`. The scheduler deletes the runs that ended longer ago than that (`05-permissions-and-governance.md`, "How long an agent's runs are kept"). Written to the audit log when it changes |
 | `POST agent-stop` | admin | | `{"note": "…"}` (at most 200 characters, held to the rules of an agent's words) | The same, stopped. What waits for a person and what waits for its time is ended, an assistant's turn under way is cut, and what is in the middle of a step goes no further than that step. Each owner whose runs were ended is told once. Asked twice, it is the same stop |
 | `DELETE agent-stop` | admin | | | The same, lifted. Nothing that was ended starts again, and the times that came during the stop are not made up for. The operator's stop is not lifted here |
 | `GET agents/{id}/permissions` | viewer | | | What the agent may do as things stand now, worked out when asked: whose role it runs with, each ability with whether it can be used, waits for a person and can send outside, its knowledge, memory, who hears it, who decides what it asks, its limits, what stops it, and the review of its version |
@@ -344,7 +348,9 @@ The format of `file` is published as a JSON Schema, with its constants, a checke
 may stop and lift (`stop`) and decide the second-person rule (`decide`), which is an admin. `stopped_by` is a
 name; `server_stopped` says that the operator's stop holds, which no route lifts. `deciders` is the number of
 admins whose accounts are enabled. While either stop holds, `POST agents/{id}/run`, `POST agents/{id}/tests`, a
-team's run and a decision on an agent's approval answer `409 agents_stopped` with the stop's own sentence.
+team's run and a decision on an agent's approval answer `409 agents_stopped` with the stop's own sentence. `run_days`
+is for how many days runs are kept, or `null` for ever. A run read by those who oversee its agent has `kept_at` and
+`kept_by`, which are `null` unless somebody marked it to keep.
 
 `GET agents/{id}` carries two more fields: `stopped` (`workspace_stopped`, `server_stopped` or `null`) and `review`
 (`{"needed", "reviewed", "by", "at", "can"}`, of the newest version). A version in `GET agents/{id}/versions` has

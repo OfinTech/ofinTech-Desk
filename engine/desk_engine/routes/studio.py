@@ -85,6 +85,12 @@ class GovernanceIn(_Strict):
     second_person: StrictBool
 
 
+class RetentionIn(_Strict):
+    """For how many days the runs of agents are kept; null keeps them for ever. It has to be said: a body without it
+    is refused, and so is anything that only reads like a whole number."""
+    days: Annotated[int, Field(strict=True)] | None
+
+
 class DuplicateIn(_Strict):
     name: str | None = Field(default=None, max_length=NAME_CHARS * 4)   # checked as a name by the configuration
 
@@ -292,6 +298,22 @@ async def decide_governance(ctx: Ctx) -> dict[str, Any]:
     return governance.decide(ctx.engine, ctx.ws_id, ctx.user_id, ctx.role, ctx.body.second_person)
 
 
+@router.get("/api/w/{ws}/agent-retention", role="admin")
+async def look_at_retention(ctx: Ctx) -> dict[str, Any]:
+    """How many runs are older than ``?days=`` now, for an admin to read before saving that number. Changes nothing."""
+    text = ctx.request.query_params.get("days")
+    # what is not a whole number is refused like one that is out of range, and not answered with a count of nothing
+    days = None if text is None else _whole(ctx, "days") or 0
+    return await ctx.engine.read(governance.would_delete, ctx.engine, ctx.ws_id, ctx.role, days)
+
+
+@router.put("/api/w/{ws}/agent-retention", role="admin", body=RetentionIn)
+async def decide_retention(ctx: Ctx) -> dict[str, Any]:
+    """An admin decides for how many days the runs of the workspace's agents are kept. The scheduler deletes the older
+    ones, with everything they kept, but for those that have not ended and those a person marked to keep."""
+    return governance.keep_runs_for(ctx.engine, ctx.ws_id, ctx.user_id, ctx.role, ctx.body.days)
+
+
 @router.post("/api/w/{ws}/agent-stop", role="admin", body=StopIn)
 async def stop_everything(ctx: Ctx) -> dict[str, Any]:
     """An admin stops every agent of the workspace. Nothing starts, what was waiting is ended, what is in the
@@ -494,6 +516,18 @@ async def run_activity(ctx: Ctx) -> dict[str, Any]:
 async def stop_run(ctx: Ctx) -> dict[str, Any]:
     """The owner or an admin stops a run that is under way, or a try that is waiting for its time."""
     return ctx.engine.studio.stop_run(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.request.path_params["rid"])
+
+
+@router.post("/api/w/{ws}/agents/{aid}/runs/{rid}/keep", role="editor")
+async def keep_run(ctx: Ctx) -> dict[str, Any]:
+    """The owner or an admin marks a run to keep: it is not deleted, however old it gets."""
+    return ctx.engine.studio.keep_run(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.request.path_params["rid"], True)
+
+
+@router.delete("/api/w/{ws}/agents/{aid}/runs/{rid}/keep", role="editor")
+async def let_run_go(ctx: Ctx) -> dict[str, Any]:
+    """The mark is taken away: the run is deleted at its age like any other."""
+    return ctx.engine.studio.keep_run(ctx.workspace, ctx.user_id, ctx.role, _aid(ctx), ctx.request.path_params["rid"], False)
 
 
 # -- tests -------------------------------------------------------------------------------------------------

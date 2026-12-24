@@ -732,6 +732,11 @@ it; an admin can change it.
   on only after an admin who is not its owner has reviewed it (**I have reviewed version 1** on the agent's page),
   and what an agent asks approval for is approved by an admin who is not its owner. Its owner can still reject. It
   needs two admins in the workspace.
+- **How long runs are kept.** For ever, unless an admin sets a number of days. The page says how many runs are older
+  than that now and asks once more before it is saved. From then on a run is deleted when that many days have passed
+  since it ended, with its result, its conversations, its approvals and its comments, and it cannot be brought back. A
+  run that waits for somebody is not deleted. To keep one, open it on the agent's page and choose **Keep this run**;
+  the agent's owner and admins can. Files a run made and what was already delivered stay.
 
 An agent's page also says **What it may do now**: whose role it works with, each of its abilities and whether it
 can be used at this moment, who hears it and who decides what it asks. Its owner and admins see its **History**:

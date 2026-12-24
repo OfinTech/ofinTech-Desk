@@ -558,7 +558,9 @@ A run hangs on its row of `workflows` and is deleted with it, so deleting an age
 the agent has runs. The agent and its versions are removed; the row is switched off and emptied of the agent's
 words and stays unreachable; the runs, their conversations and the audit entries stay
 (`test_deleting_an_agent_keeps_its_runs`). An agent that never ran leaves nothing. A kept run is a record: it was
-read through its agent, so once the agent is gone no route serves it.
+read through its agent, so once the agent is gone no route serves it. It is kept for as long as the workspace keeps
+runs (`05-permissions-and-governance.md`, "How long an agent's runs are kept"), and the emptied row goes with the last
+of them.
 
 ## When every agent is stopped
 

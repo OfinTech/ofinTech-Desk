@@ -1169,6 +1169,17 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX ix_seen_deliveries_expiry ON seen_deliveries(expires_at);
     """,
+    # 39 — Agent Studio, how long an agent's runs are kept (desk_engine/studio/retention.py). ``run_days`` is what an
+    #      admin decided for the workspace; NULL keeps them for ever, as before. ``kept_at`` and ``kept_by`` are the
+    #      mark of a person that this run is not deleted. The first index is what the scheduler asks each round; the
+    #      second is what deleting a conversation looks its turns up by.
+    """
+    ALTER TABLE agent_governance ADD COLUMN run_days INTEGER;
+    ALTER TABLE workflow_runs ADD COLUMN kept_at REAL;
+    ALTER TABLE workflow_runs ADD COLUMN kept_by TEXT;
+    CREATE INDEX ix_runs_age ON workflow_runs(workspace_id, finished_at) WHERE agent_id IS NOT NULL AND kept_at IS NULL;
+    CREATE INDEX ix_agent_runs_thread ON agent_runs(thread_id);
+    """,
 ]
 
 
