@@ -36,6 +36,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   description is now taken from "Description" before "Details" or "Reference", and never from a date, amount or
   balance column, so a bank fee in such a file is recognised as one. Two shapes join the corpus, one `gb` and one `us`.
 
+- **The Team Server checks the IPv4 address inside 6to4, NAT64 and Teredo addresses.** They all counted as external,
+  so `2002:7f00:1::` (127.0.0.1) and `64:ff9b::a00:1` (10.0.0.1) passed the outbound-request rules. The address inside
+  now decides, when a URL is saved and on every request. Saving a URL whose host has a public NAT64 address works; it
+  was refused as a reserved address. A sealed server still refuses all of these addresses.
+
 - **A row of an Excel or CSV bank statement that cannot be read is counted and shown with its reason.** A row with money
   on it and a date such as `31/04/2026`, no date, or an amount such as `25.00*` was left out with nothing said, and the
   close could show "Reconciled" without it. The month-end close now lists these rows, and the bank check stays a

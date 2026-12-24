@@ -104,7 +104,9 @@ _LOCAL_SUFFIXES = (".local", ".internal", ".lan", ".localdomain", ".home.arpa")
 # metadata services); Python counts it as neither private nor reserved, so it is named here.
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
-_EXTERNAL_V6 = [ipaddress.ip_network(n) for n in ("2002::/16", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32")]
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
+_EXTERNAL_V6 = [ipaddress.ip_network("2002::/16"), _NAT64, _NAT64_LOCAL, ipaddress.ip_network("2001::/32")]
 
 
 def _ip(addr: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -128,9 +130,36 @@ def _ip_internal(addr: str) -> bool:
     if ip.version == 6:
         if ip.ipv4_mapped is not None:
             return _ip_internal(str(ip.ipv4_mapped))
-        if any(ip in n for n in _EXTERNAL_V6):   # 6to4, NAT64 and Teredo carry traffic to public IPv4 hosts
+        # 6to4, NAT64 and Teredo hand the traffic to a relay, so such an address is never counted as inside, and a
+        # sealed server refuses it. Code that must keep out of the private network asks _reaches_internal instead.
+        if any(ip in n for n in _EXTERNAL_V6):
             return False
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip in _CGNAT
+
+
+def _destinations(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> list[Any]:
+    """Where a connection to ``ip`` ends: the IPv4 addresses inside a 6to4, NAT64 or Teredo address, else ``ip``."""
+    if ip.version == 4:
+        return [ip]
+    if ip.sixtofour is not None:
+        return [ip.sixtofour]
+    if ip.teredo is not None:
+        return list(ip.teredo)   # the server and the client: a relay sends to both
+    if ip in _NAT64:
+        return [ipaddress.IPv4Address(ip.packed[12:])]
+    if ip in _NAT64_LOCAL:
+        # The operator picks a prefix of 48, 56, 64 or 96 bits, and the IPv4 address follows it. Byte 8 is never part
+        # of it, and what comes after it is zero (RFC 6052, 2.2). Every reading that fits is returned.
+        b = ip.packed[:8] + ip.packed[9:]
+        found = [ipaddress.IPv4Address(b[n:n + 4]) for n in (6, 7, 8, 11) if not any(b[n + 4:])]
+        return [v4 for v4 in found if int(v4)] or found
+    return [ip]
+
+
+def _reaches_internal(addr: str) -> bool:
+    """True when a connection to ``addr`` can end on the private network, directly or through an IPv6 relay."""
+    ip = _ip(addr)
+    return ip is not None and any(_ip_internal(str(d)) for d in _destinations(ip))
 
 
 def host_internal(host: str | None, allow: frozenset[str] = frozenset(), *, resolve: bool = False) -> bool:
@@ -216,12 +245,12 @@ class PrivateNetworkGuard(httpx.AsyncBaseTransport):
         import asyncio
 
         if _ip(host) is not None:
-            return _ip_internal(host)
+            return _reaches_internal(host)
         try:
             infos = await asyncio.to_thread(socket.getaddrinfo, host, None, proto=socket.IPPROTO_TCP)
         except OSError:
             return False
-        return any(_ip_internal(i[4][0]) for i in infos)
+        return any(_reaches_internal(i[4][0]) for i in infos)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = (request.url.host or "").strip("[]").lower().rstrip(".")
