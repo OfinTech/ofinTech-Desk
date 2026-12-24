@@ -203,6 +203,9 @@
   redirect rather than messages that could be spoofed.
 - Password reset: the same answer whether or not the address has an account; at most 3 requests per address per 15
   minutes and 20 per IP; a random single-use token stored only as a hash, valid for one hour.
+- Confirmation links: at most one to an address in five minutes and five in 24 hours. A Google sign-in refused because
+  the address is not confirmed still says to follow the link sent to it, whether or not a new one was sent this time.
+  That is intended, not a bug: the answer does not change when the limit is reached.
 - Google sign-in: OIDC authorisation code flow with PKCE and a single-use `state` (15 minutes); only verified e-mail
   addresses; optional domain allow-list (`DESK_GOOGLE_ALLOWED_DOMAINS`) applied to every Google sign-in; never
   creates an account on an invitation-only server without an invitation.
