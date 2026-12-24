@@ -25,13 +25,14 @@ class WebhookIn(BaseModel):
     url: str | None = Field(default=None, max_length=500)
     events: list[str] = Field(default_factory=list, max_length=20)
     workflow_id: str | None = Field(default=None, max_length=40)
+    require_timestamp: bool = False
 
 
 @router.post("/api/w/{ws}/webhooks", role="admin", body=WebhookIn)
 async def create(ctx: Ctx) -> dict[str, Any]:
     b: WebhookIn = ctx.body
     return ctx.engine.webhooks.create(ctx.ws_id, ctx.user_id, direction=b.direction, name=b.name, url=b.url,
-                                      events=b.events, workflow_id=b.workflow_id)
+                                      events=b.events, workflow_id=b.workflow_id, require_timestamp=b.require_timestamp)
 
 
 class WebhookPatch(BaseModel):
@@ -40,6 +41,7 @@ class WebhookPatch(BaseModel):
     url: str | None = Field(default=None, max_length=500)
     events: list[str] | None = Field(default=None, max_length=20)
     workflow_id: str | None = Field(default=None, max_length=40)
+    require_timestamp: bool | None = None
 
 
 @router.patch("/api/w/{ws}/webhooks/{hid}", role="admin", body=WebhookPatch)

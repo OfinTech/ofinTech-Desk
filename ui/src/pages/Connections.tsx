@@ -100,6 +100,8 @@ export function ConnectionsPage(): ReactNode {
 }
 
 // ---- webhooks ------------------------------------------------------------------------------------
+const SIGNED_TIME = N("Every delivery must carry the time it was sent, signed with the secret, so that a captured one cannot be sent again. The secret as a bearer token, and a signature of the body alone, are then refused.");
+
 function Webhooks(): ReactNode {
   const { ws, session } = useApp();
   const data = useLoad(() => get<any>(wsPath(ws, "/webhooks")), [ws.id]);
@@ -117,6 +119,9 @@ function Webhooks(): ReactNode {
 
   async function toggle(h: any) {
     if (await run(() => patch(wsPath(ws, `/webhooks/${h.id}`), { enabled: !h.enabled }))) data.reload();
+  }
+  async function requireTimestamp(h: any, on: boolean) {
+    if (await run(() => patch(wsPath(ws, `/webhooks/${h.id}`), { require_timestamp: on }), tr("Saved"))) data.reload();
   }
   async function rotate(h: any) {
     const r: any = await run(() => post(wsPath(ws, `/webhooks/${h.id}/secret`)));
@@ -142,6 +147,10 @@ function Webhooks(): ReactNode {
           {" · "}{tr("secret {0}…", { 0: h.secret_prefix })}
           {h.last_delivery_at ? ` · ${tr("last delivery {0}", { 0: fmtRelative(h.last_delivery_at) })}` : ""}
         </div>
+        {h.direction === "in" && (admin
+          ? <label className="check small" title={tr(SIGNED_TIME)}><input type="checkbox" checked={h.require_timestamp} disabled={busy}
+            onChange={(e) => requireTimestamp(h, e.target.checked)} /><span>{tr("Require a signed timestamp")}</span></label>
+          : h.require_timestamp && <div className="xs muted">{tr("A signed timestamp is required.")}</div>)}
         <div className="row wrap">
           <button className="btn small" onClick={() => setLog(h)}>{tr("Deliveries ({0})", { 0: h.deliveries })}{h.failed ? <span className="tag red" style={{ marginInlineStart: 6 }}>{h.failed}</span> : null}</button>
           {admin && h.direction === "out" && <button className="btn small" disabled={busy || !h.enabled} onClick={() => sendTest(h)}><Icon name="send" />{tr("Send a test")}</button>}
@@ -190,12 +199,13 @@ function Webhooks(): ReactNode {
 function WebhookEditor({ direction, groups, workflows, onClose, onCreated }: { direction: "in" | "out"; groups: Record<string, string>;
   workflows: any[]; onClose: () => void; onCreated: (h: any) => void }): ReactNode {
   const { ws } = useApp();
-  const [f, setF] = useState({ name: "", url: "", workflow_id: "", events: [] as string[], all: false });
+  const [f, setF] = useState({ name: "", url: "", workflow_id: "", events: [] as string[], all: false, require_timestamp: false });
   const { busy, run } = useAction();
   const ok = f.name.trim() && (direction === "in" || (/^https?:\/\/\S+$/i.test(f.url.trim()) && (f.all || f.events.length > 0)));
   async function create() {
     const body = { direction, name: f.name.trim(), url: direction === "out" ? f.url.trim() : null,
-      events: direction === "out" ? (f.all ? ["*"] : f.events) : [], workflow_id: direction === "in" && f.workflow_id ? f.workflow_id : null };
+      events: direction === "out" ? (f.all ? ["*"] : f.events) : [], workflow_id: direction === "in" && f.workflow_id ? f.workflow_id : null,
+      require_timestamp: direction === "in" && f.require_timestamp };
     const r: any = await run(() => post(wsPath(ws, "/webhooks"), body), tr("Webhook created"));
     if (r) onCreated(r);
   }
@@ -213,6 +223,8 @@ function WebhookEditor({ direction, groups, workflows, onClose, onCreated }: { d
                 <option value="">{tr("Only log the deliveries")}</option>
                 {workflows.map((w) => <option key={w.id} value={w.id} disabled={!w.enabled}>{w.name}{w.enabled ? "" : ` (${tr("off")})`}</option>)}
               </select></Field>
+            <label className="check small"><input type="checkbox" checked={f.require_timestamp} onChange={(e) => setF({ ...f, require_timestamp: e.target.checked })} />
+              <span>{tr("Require a signed timestamp")}<span className="muted" style={{ display: "block" }}>{tr(SIGNED_TIME)}</span></span></label>
             <p className="small muted">{tr("At most 256 KB and 60 deliveries a minute per webhook. The last 500 deliveries are kept.")}</p>
           </>
         ) : (
@@ -250,9 +262,15 @@ function SecretModal({ hook, secret, onClose }: { hook: any; secret: string; onC
           {hook.direction === "in" && <button className="btn small" onClick={() => copy(hook.endpoint)}>{tr("Copy endpoint")}</button>}</div>
         {hook.direction === "in" ? (
           <div className="small stack" style={{ gap: 4 }}>
-            <div>{tr("The sender posts JSON to the endpoint with one of:")}</div>
-            <code className="excel">Authorization: Bearer {"<secret>"}</code>
-            <code className="excel">X-OfinTech-Signature-256: sha256={"<HMAC-SHA256 of the body with the secret, hex>"}</code>
+            {hook.require_timestamp ? <>
+              <div>{tr("The sender posts JSON to the endpoint with both of:")}</div>
+              <code className="excel">X-OfinTech-Timestamp: {"<Unix time in seconds>"}</code>
+              <code className="excel">X-OfinTech-Signature-256: sha256={"<HMAC-SHA256 of the timestamp, a full stop and the body with the secret, hex>"}</code>
+            </> : <>
+              <div>{tr("The sender posts JSON to the endpoint with one of:")}</div>
+              <code className="excel">Authorization: Bearer {"<secret>"}</code>
+              <code className="excel">X-OfinTech-Signature-256: sha256={"<HMAC-SHA256 of the body with the secret, hex>"}</code>
+            </>}
             <div className="muted">{tr("An optional X-OfinTech-Event header names the event; otherwise the JSON's “event” or “type” field is used.")}</div>
           </div>
         ) : (

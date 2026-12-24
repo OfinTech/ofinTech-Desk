@@ -119,20 +119,32 @@ class Harness:
 
     def __init__(self, mode: str = "desktop", script: list[Any] | None = None, router: Router | None = None,
                  **settings_kw: Any) -> None:
-        from starlette.testclient import TestClient
-
         self.tmp = tempfile.TemporaryDirectory()
         self.router = router or Router()
         self.llm = FakeLLM(self.router, script)
         self.settings = settings(Path(self.tmp.name), mode, **settings_kw)
-        self.engine = Engine(self.settings, http_transport=self.router.transport())
-        self.app = create_app(self.settings, engine=self.engine)
-        base = "http://localhost" if mode == "desktop" else "https://desk.example.com"
-        self.client = TestClient(self.app, base_url=base)
-        self.client.__enter__()
+        self._start()
         if mode == "desktop":
             self.client.headers["authorization"] = f"Bearer {LOCAL_TOKEN}"
         self.ws: str | None = None
+
+    def _start(self) -> None:
+        from starlette.testclient import TestClient
+
+        self.engine = Engine(self.settings, http_transport=self.router.transport())
+        self.app = create_app(self.settings, engine=self.engine)
+        base = "http://localhost" if self.settings.is_desktop else "https://desk.example.com"
+        self.client = TestClient(self.app, base_url=base)
+        self.client.__enter__()
+
+    def restart(self) -> None:
+        """The same installation after its process ended and another one started: the data directory, and nothing
+        that was only in memory. The person's session is kept, as a browser would keep it."""
+        headers, cookies = self.client.headers, self.client.cookies
+        self.client.__exit__(None, None, None)
+        self.engine.db.close()
+        self._start()
+        self.client.headers, self.client.cookies = headers, cookies
 
     def settle(self, timeout: float = 60) -> None:
         """Waits for background document processing; a stall becomes a failure that names the stuck tasks."""

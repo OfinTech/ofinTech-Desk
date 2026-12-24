@@ -44,15 +44,22 @@ X-OfinTech-Signature-256: sha256=<HMAC-SHA256 of "1761600000." followed by the b
 
 The server then refuses a delivery whose timestamp is more than five minutes from its own clock (`401`, logged as
 *timestamp too old or in the future*) and one it has already accepted with the same timestamp and signature (`409`,
-`{"error": "duplicate"}`). A retry after a failure should sign again with a new timestamp. Without the header the
-body-only signature and the bearer form work as before, with no replay protection.
+`{"error": "duplicate"}`). A retry after a failure should sign again with a new timestamp. What was accepted is kept
+in the database until its time is over, so a restart does not let it in again. Without the header the body-only
+signature and the bearer form work as before, with no replay protection.
+
+**Requiring it.** Once the sender signs the time, tick **Require a signed timestamp**, when the webhook is made or
+later on its entry in the list (`"require_timestamp": true` in the API). The webhook then refuses every delivery
+without a signed timestamp: the bearer secret on its own, and a signature of the body alone (`401`, logged as *no
+signed timestamp, and this webhook requires one*). It is off until an administrator turns it on. Turn it on after the
+sender has changed, not before: its deliveries are refused from that moment.
 
 Responses:
 
 | Status | Meaning |
 |---|---|
 | `202` | recorded: `{"delivery_id": "wd_…", "status": "received" \| "workflow_started", "run_id": "wr_…" \| null}` |
-| `401` | unknown webhook, wrong secret or a stale timestamp (cannot be told apart); the attempt is logged as *rejected* |
+| `401` | unknown webhook, wrong secret, or a timestamp that is stale or missing where it is required (cannot be told apart); the attempt is logged as *rejected* |
 | `409` | the webhook is switched off, or `duplicate`: this timestamped delivery was already received |
 | `413` | more than 256 KB |
 | `429` | more than 60 deliveries a minute for this webhook |

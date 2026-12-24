@@ -140,25 +140,19 @@ def hmac_sha256_hex(key: str, body: bytes) -> str:
 
 class Recent:
     """Keys seen in the last ``window`` seconds, so a delivery sent twice (a replay, or a sender's retry) is acted on
-    once. Kept in memory like the webhook rate limit: a restart forgets it, and past ``limit`` keys the oldest go
-    first. Incoming webhooks bound that with a signed timestamp; Telegram and WhatsApp have none to bound it with."""
+    once. Kept in the database, so a restart does not forget them. Only a delivery that has proved itself is
+    remembered, and each for its window alone, so there is no limit whose oldest key could be pushed out and replayed."""
 
-    def __init__(self, window: float, limit: int = 10_000) -> None:
-        self.window, self.limit = window, limit
-        self._until: dict[str, float] = {}       # insertion order is expiry order: the window never changes
+    def __init__(self, db: Database, window: float) -> None:
+        self.db, self.window = db, window
 
     def first(self, key: str) -> bool:
         """True the first time ``key`` is seen within the window, False for a repeat."""
-        t = time.monotonic()
-        while self._until and next(iter(self._until.values())) <= t:
-            del self._until[next(iter(self._until))]
-        if key in self._until:
-            return False
-        while self._until and len(self._until) >= self.limit:
-            del self._until[next(iter(self._until))]
-        if self.limit > 0:
-            self._until[key] = t + self.window
-        return True
+        t = time.time()
+        with self.db.tx() as c:
+            c.execute("DELETE FROM seen_deliveries WHERE expires_at <= ?", (t,))
+            return c.execute("INSERT OR IGNORE INTO seen_deliveries (key, expires_at) VALUES (?, ?)",
+                             (token_hash(key), t + self.window)).rowcount == 1
 
 
 # --- outbound URL policy (SSRF guard) --------------------------------------------------------
