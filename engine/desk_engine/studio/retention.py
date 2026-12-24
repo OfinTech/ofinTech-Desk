@@ -100,7 +100,11 @@ def _in_use(c: Any, ws_id: str, ts: float) -> list[str]:
     # a step's run holds the whole of its team's run back
     teams = c.execute(f"SELECT team_run_id FROM workflow_runs WHERE workspace_id = ? AND team_run_id IS NOT NULL AND id IN "  # noqa: S608
                       f"({_marks(found)})", (ws_id, *found)).fetchall()
-    return sorted(found | {t["team_run_id"] for t in teams})
+    found |= {t["team_run_id"] for t in teams}
+    # and a try holds back the other tries of its time
+    tries = c.execute("SELECT o.id FROM workflow_runs r JOIN workflow_runs o ON o.agent_id = r.agent_id AND o.slot = r.slot AND "  # noqa: S608
+                      f"o.workspace_id = r.workspace_id WHERE r.workspace_id = ? AND r.id IN ({_marks(found)})", (ws_id, *found))
+    return sorted(found | {t["id"] for t in tries})
 
 
 def _due(c: Any, ws_id: str, days: int, ts: float, what: str, tail: str = "") -> Any:

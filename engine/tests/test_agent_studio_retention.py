@@ -383,7 +383,13 @@ class Together(Kept, Plans):
         self.sweep()
         self.assertEqual(self.there(first, second, other), [True, True, False])
         self.aged(second, OLD + 600)
+        # both are old now, but something can still be decided in the second one
+        self.db.insert("approvals", {"id": "ap_try", "workspace_id": self.ws, "source": "workflow", "source_id": second,
+                                     "tool": "message_colleague", "summary": "Tell a colleague", "arguments": "{}", "status": "pending",
+                                     "requested_by": self.ids["editor"], "created_at": OLD, "expires_at": NOON + 60})
         self.sweep()
+        self.assertEqual(self.there(first, second), [True, True])
+        self.sweep(NOON + 3_600)
         self.assertEqual(self.there(first, second), [False, False])
 
 
