@@ -26,6 +26,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   are joined when nothing is missing between them. Entries that are not booked are left out and counted on the page.
   Nothing new to install. Two shapes join the corpus for `de` and two for `nl`.
 
+- **Agent Studio's bounds are settings.** An operator can change how long a run and a test may take
+  (`DESK_STUDIO_RUN_SECONDS`, `DESK_STUDIO_TEST_SECONDS`), the waits before a failed run is tried again
+  (`DESK_STUDIO_RETRY_AFTER`), how many steps of a team run at once (`DESK_STUDIO_TEAM_STEPS_AT_ONCE`), and how many
+  tests are kept for an agent and under way on a Desk (`DESK_STUDIO_TESTS_KEPT`, `DESK_STUDIO_TESTS_AT_ONCE`). With
+  nothing set, each keeps the value it had. A value outside its range is brought into it and logged. The ranges are
+  in `docs/agent-studio/14-deployment.md`.
+
 ### Fixed
 
 - **Confirmation e-mails to one address are limited.** Repeated Google sign-in attempts against an unconfirmed

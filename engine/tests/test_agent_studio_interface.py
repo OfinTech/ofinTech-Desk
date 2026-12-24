@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 
+from desk_engine.config import Settings
 from desk_engine.routes import studio as routes
 from desk_engine.studio import (abilities, activity, catalog, config, figures, governance, memory, performance, policy, portable, propose, review,
                                 saved, schedule, service, sources, teams, templates, trial, working)
@@ -129,11 +130,11 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
                          set(get_args(config.Timetable.model_fields["missed"].annotation)))
         self.assertEqual({schedule.RUN, schedule.SKIP}, set(get_args(config.Timetable.model_fields["missed"].annotation)))
         self.assertEqual(config.Timetable.model_fields["missed"].default, schedule.RUN)
-        # and the numbers the pages put into words are the engine's: a day for a run, an hour for a test, five
-        # minutes for late, three tries
+        # and the numbers the pages put into words are the engine's, where an operator has set no other: a day for a
+        # run, an hour for a test, five minutes for late, three tries
         builder = (SOURCE.parent.parent / "pages" / "studio" / "Builder.tsx").read_text(encoding="utf-8")
-        self.assertEqual((schedule.RUN_SECONDS, "It had not finished a day after it started" in self.ts), (24 * 3600, True))
-        self.assertEqual((schedule.TEST_SECONDS, "The test had not finished an hour after it started" in self.ts), (3600, True))
+        self.assertEqual((Settings.studio_run_seconds, "It had not finished a day after it started" in self.ts), (24 * 3600, True))
+        self.assertEqual((Settings.studio_test_seconds, "The test had not finished an hour after it started" in self.ts), (3600, True))
         self.assertEqual((schedule.LATE, "five minutes late or more" in builder), (300, True))
         self.assertEqual(schedule.MAX_ATTEMPTS, 3)
 
@@ -222,7 +223,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         shown = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", self.block("export const TEAM_LIMITS = {", "}"))}
         self.assertEqual(shown, {"steps": config.MAX_TEAM_STEPS, "needs": config.MAX_NEEDS, "title": config.TITLE_CHARS,
                                  "retries": config.MAX_RETRIES, "depth": teams.MAX_DEPTH, "agents": teams.MAX_AGENTS,
-                                 "at_once": teams.SIDE_BY_SIDE})
+                                 "at_once": Settings.studio_team_steps_at_once})
         run = {k: (int(a), int(b), int(c)) for k, a, b, c in re.findall(
             r"(\w+): \[(\d+), (\d+), (\d+)\]", self.block("export const TEAM_RUN_LIMITS = {", "}"))}
         fields = config.TeamLimits.model_fields
@@ -259,7 +260,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         # the limits the pages put into words
         page = (PAGES / "Plan.tsx").read_text(encoding="utf-8")
         self.assertIn("TEAM_LIMITS.at_once", page)
-        self.assertEqual((teams.RETRY_AFTER, schedule.RETRY_AFTER), ((300, 1800), (300, 1800)))
+        self.assertEqual(Settings.studio_retry_after, (300, 1800))
 
     def test_what_a_flow_may_hold_is_the_engines(self) -> None:
         def listed(name: str, of: str) -> tuple[str, ...]:
@@ -330,7 +331,7 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(tuple(int(n) for n in re.findall(r"\d+", self.block("export const TEST_DAYS = [", "]"))), service.TEST_DAYS)
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const TEST_WORKING = [", "]"))), service.UNDER_WAY)
         page = (SOURCE.parent.parent / "pages" / "studio" / "Test.tsx").read_text(encoding="utf-8")
-        self.assertEqual((service.TESTS_KEPT, "The newest twenty are kept." in page), (20, True))
+        self.assertEqual((Settings.studio_tests_kept, "The newest twenty are kept." in page), (20, True))
 
     def test_the_kinds_the_audiences_and_the_channels_are_the_engines(self) -> None:
         kinds = set(re.findall(r"(\w+): N\(", self.block("export const KIND_WORDS: Record<AbilityKind, string> = {", "}")))

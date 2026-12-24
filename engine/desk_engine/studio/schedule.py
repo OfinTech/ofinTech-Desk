@@ -19,12 +19,13 @@ Desk is back, late, and the later slots that had also passed by then are counted
 can say ``skip`` instead: then a slot that is five minutes late or more is passed over.
 
 **A try that failed for a reason that may pass** is made again, twice at most, five minutes and then thirty minutes
-after the failure. Only for a run its timetable started, only when the model could not be reached or the Desk
-restarted, and never when the run had done anything a second try would do again (``carried_out``). A try that is
-waiting for its time is a row with the status ``scheduled``; it is dropped when a newer run starts first.
+after the failure unless the operator set other waits (``Settings.studio_retry_after``). Only for a run its
+timetable started, only when the model could not be reached or the Desk restarted, and never when the run had done
+anything a second try would do again (``carried_out``). A try that is waiting for its time is a row with the status
+``scheduled``; it is dropped when a newer run starts first.
 
 **A run does not stay open for ever.** A real run that has not finished a day after it started is ended; a test,
-after an hour.
+after an hour. Both are settings (``Settings.studio_run_seconds``, ``studio_test_seconds``).
 
 **A run can be stopped by a person** while the assistant is working or while it waits for a decision. Not in the
 moment an approved action is being carried out or the result is being delivered: that moment is short, and cutting
@@ -52,11 +53,8 @@ from .scope import REAL, TEST
 if TYPE_CHECKING:
     from ..app import Engine
 
-RUN_SECONDS = 24 * 3600        # a real run that has not finished this long after it started is ended
-TEST_SECONDS = 3600            # and a test
 LATE = 300                     # a slot started this many seconds after its time, or more, is late
-MAX_ATTEMPTS = 3               # the first try and two more
-RETRY_AFTER = (300, 1800)      # seconds from a failure to the second try, and to the third
+MAX_ATTEMPTS = 3               # the first try and two more, each after its wait (Settings.studio_retry_after)
 PASSED_MAX = 1000              # how far the slots that passed while the Desk was away are counted
 
 SCHEDULED, SKIPPED = "scheduled", "skipped"
@@ -232,7 +230,7 @@ def retry_plan(engine: Engine, run: dict[str, Any], status: str, code: str | Non
     if agent is None or agent["state"] != "active" or carried_out(engine, run):
         return None
     return {"attempt": attempt + 1, "retry_of": run.get("retry_of") or run["id"],
-            "start_after": now() + RETRY_AFTER[attempt - 1]}
+            "start_after": now() + engine.settings.studio_retry_after[attempt - 1]}
 
 
 def retry_row(run: dict[str, Any], plan: dict[str, Any], ts: float) -> dict[str, Any]:
@@ -307,8 +305,9 @@ def admit(engine: Engine, values: dict[str, Any], *, waiting: str | None = None,
         raise Conflict("This time of the timetable has already been started.", code="slot_taken") from exc
 
 
-def run_seconds(mode: str) -> int:
-    return TEST_SECONDS if mode == TEST else RUN_SECONDS
+def run_seconds(engine: Engine, mode: str) -> int:
+    """How long after it started a run that has not finished is ended."""
+    return engine.settings.studio_test_seconds if mode == TEST else engine.settings.studio_run_seconds
 
 
 # -- a slot that is passed over ------------------------------------------------------------------------------

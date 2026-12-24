@@ -44,18 +44,19 @@ machine, not of the product.
 | Bound | Value | Where | A setting? |
 |---|---|---|---|
 | Runs of one agent at a time | 1 | `studio/service.py`, the unique slot of `workflow_runs` (migration 29) | No |
-| Tests under way on a Desk | 4 | `TESTS_AT_ONCE` in `studio/service.py` | No |
-| Tests kept for an agent | 20 | `TESTS_KEPT` | No |
-| Steps of a team under way at once | 3 | `studio/teams.py` | No |
-| A run's time | a day; a test's, an hour | `studio/schedule.py` | No |
-| Tries after a failure | 3, after 5 and 30 minutes | `studio/schedule.py` | No |
+| Tests under way on a Desk | 4 | `studio/service.py` | Yes: `DESK_STUDIO_TESTS_AT_ONCE` |
+| Tests kept for an agent | 20 | `studio/service.py` | Yes: `DESK_STUDIO_TESTS_KEPT` |
+| Steps of a team under way at once | 3 | `studio/teams.py` | Yes: `DESK_STUDIO_TEAM_STEPS_AT_ONCE` |
+| A run's time | a day; a test's, an hour | `studio/schedule.py` | Yes: `DESK_STUDIO_RUN_SECONDS`, `DESK_STUDIO_TEST_SECONDS` |
+| Tries after a failure | 3, after 5 and 30 minutes | `studio/schedule.py` | The waits: `DESK_STUDIO_RETRY_AFTER`. The number of tries, no |
 | Calls of a model in a turn | the harness's `MAX_STEPS` | `agent/harness.py` | No |
 | A page of runs, of history, of the feed | paged; history at most 100 a page | `studio/service.py`, `studio/activity.py` | No |
 | An integration's tests from outside | its runs a minute and a day | `embedded/studio.py`, the integration's limits | Yes, per integration |
 | Every agent of a server | stopped | `DESK_AGENTS_STOPPED` | Yes |
 
-The plan asks that limits be settings. Most of these are constants in the code, chosen and tested at their values;
-making them settings is open (`19-release-readiness.md`).
+The plan asks that limits be settings. The Studio's own bounds are: each has the value above unless the operator
+sets another, inside a range (`14-deployment.md`, "What an operator can set"). The others are constants in the
+code, chosen and tested at their values.
 
 ## An interrupted run
 

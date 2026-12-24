@@ -85,6 +85,48 @@ def _minutes_or_days(name: str, default: str) -> int:
     return value
 
 
+def _bounded(name: str, default: int, lo: int, hi: int) -> int:
+    """A whole number an operator may set within a range. One that is not a number stops the engine with a readable
+    reason; one outside the range is brought to the nearer end of it, with a warning."""
+    raw = _env(name)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, not {raw!r}.") from None
+    if value < lo or value > hi:
+        clamped = max(lo, min(hi, value))
+        logging.getLogger("desk").warning("%s=%s is outside %s-%s; using %s", name, value, lo, hi, clamped)
+        return clamped
+    return value
+
+
+def _retry_after(name: str, default: tuple[int, int], lo: int, hi: int) -> tuple[int, int]:
+    """The seconds from a failure to the second try and to the third: two whole numbers, e.g. ``300,1800``."""
+    raw = _env(name)
+    if not raw:
+        return default
+    parts = [p.strip() for p in raw.split(",")]
+    if len(parts) != len(default) or not all(p.isdigit() for p in parts):
+        raise ConfigError(f"{name} must be two whole numbers of seconds with a comma between them, such as "
+                          f"{default[0]},{default[1]}, not {raw!r}.")
+    waits = [int(p) for p in parts]
+    clamped = [max(lo, min(hi, w)) for w in waits]
+    if clamped != waits:
+        logging.getLogger("desk").warning("%s=%s is outside %s-%s; using %s,%s", name, raw, lo, hi, *clamped)
+    return clamped[0], clamped[1]
+
+
+# The range an operator may set each bound of the Agent Studio in (docs/agent-studio/14-deployment.md).
+STUDIO_TESTS_AT_ONCE = (1, 32)
+STUDIO_TESTS_KEPT = (1, 200)
+STUDIO_RUN_SECONDS = (300, 7 * 24 * 3600)     # five minutes to a week
+STUDIO_TEST_SECONDS = (60, 24 * 3600)         # a minute to a day
+STUDIO_RETRY_AFTER = (10, 24 * 3600)          # each wait: ten seconds to a day
+STUDIO_TEAM_STEPS_AT_ONCE = (1, 12)           # 12 is the most steps a plan holds (studio/config.MAX_TEAM_STEPS)
+
+
 @dataclass(frozen=True)
 class Settings:
     mode: str
@@ -114,6 +156,16 @@ class Settings:
     # no route lifts it (studio/governance.py).
     agents_stopped: bool = False
     egress_allow: tuple[str, ...] = ()       # DESK_EGRESS_ALLOW: hosts a sealed server may still reach
+    # The Agent Studio's bounds. The defaults are the values it was built and tested with, and the pages' own
+    # words ("a day", "an hour", "the newest twenty") describe them.
+    studio_tests_at_once: int = 4            # DESK_STUDIO_TESTS_AT_ONCE: tests under way on a Desk at the same moment
+    studio_tests_kept: int = 20              # DESK_STUDIO_TESTS_KEPT: the newest tests kept for an agent
+    studio_run_seconds: int = 24 * 3600      # DESK_STUDIO_RUN_SECONDS: a real run still open this long is ended
+    studio_test_seconds: int = 3600          # DESK_STUDIO_TEST_SECONDS: and a test
+    # DESK_STUDIO_RETRY_AFTER: seconds from a failure to the second try, and to the third. One fewer than the tries
+    # (studio/schedule.MAX_ATTEMPTS).
+    studio_retry_after: tuple[int, int] = (300, 1800)
+    studio_team_steps_at_once: int = 3       # DESK_STUDIO_TEAM_STEPS_AT_ONCE: steps of one team's run under way at once
     # DESK_TRUSTED_PROXIES: the proxies whose X-Forwarded-For names the client. Never "anyone": a header a client
     # writes itself would then decide the address every per-address limit counts and the audit log records.
     trusted_proxies: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7"
@@ -259,5 +311,13 @@ def load_settings(env_overrides: dict[str, str] | None = None) -> Settings:
         sealed=_bool("DESK_SEALED", False),
         agents_stopped=_bool("DESK_AGENTS_STOPPED", False),
         egress_allow=tuple(h.strip().lower() for h in _env("DESK_EGRESS_ALLOW", "").split(",") if h.strip()),
+        studio_tests_at_once=_bounded("DESK_STUDIO_TESTS_AT_ONCE", Settings.studio_tests_at_once,
+                                      *STUDIO_TESTS_AT_ONCE),
+        studio_tests_kept=_bounded("DESK_STUDIO_TESTS_KEPT", Settings.studio_tests_kept, *STUDIO_TESTS_KEPT),
+        studio_run_seconds=_bounded("DESK_STUDIO_RUN_SECONDS", Settings.studio_run_seconds, *STUDIO_RUN_SECONDS),
+        studio_test_seconds=_bounded("DESK_STUDIO_TEST_SECONDS", Settings.studio_test_seconds, *STUDIO_TEST_SECONDS),
+        studio_retry_after=_retry_after("DESK_STUDIO_RETRY_AFTER", Settings.studio_retry_after, *STUDIO_RETRY_AFTER),
+        studio_team_steps_at_once=_bounded("DESK_STUDIO_TEAM_STEPS_AT_ONCE", Settings.studio_team_steps_at_once,
+                                           *STUDIO_TEAM_STEPS_AT_ONCE),
         trusted_proxies=_env("DESK_TRUSTED_PROXIES", "") or Settings.trusted_proxies,
     )

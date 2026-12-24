@@ -4,10 +4,11 @@
 Agent Studio, as the code stands after step T2. It says what the code does. The general guide is
 `docs/DEPLOYMENT.md`; this file only adds what the Studio adds.
 
-## Nothing to install and nothing to set
+## Nothing to install and nothing that must be set
 
-The Studio is part of the engine. It adds no service, no queue, no worker process, no port and no setting. An
-agent runs through the workflow engine, in the engine's own process.
+The Studio is part of the engine. It adds no service, no queue, no worker process and no port, and no setting it
+needs. An agent runs through the workflow engine, in the engine's own process. The settings it has are bounds an
+operator may change ("What an operator can set") and the operator's stop.
 
 ## The database
 
@@ -120,11 +121,37 @@ whichever way it ends, and every file left in that directory is deleted when the
   statement lines; counted on this commit with `sandbox.of_sample`).
 - A test on a workspace's own data copies its datasets up to the last day asked for: at most 2,000,000 rows, and
   a workspace with more is refused. Leave room for that on the data volume.
-- Four tests at most are under way on a Desk at once, and one for an agent.
+- Four tests at most are under way on a Desk at once, unless the operator set another number
+  (`DESK_STUDIO_TESTS_AT_ONCE`), and one for an agent.
 
 The sample company and the synthetic books the templates are checked against are part of the engine's package
 (`engine/desk_engine/studio/sample_data/`, about 360 KB). They are invented, and they are never copied into a
 workspace.
+
+## What an operator can set
+
+Each of these is a variable in the engine's environment, read when the engine starts. With nothing set, the value
+is the one the Studio was built and tested with. A value that is not a whole number stops the engine with a message
+that names the variable. A value outside the range is brought to the nearer end of it, and the log says so.
+
+| What | Variable | Default | Range |
+|---|---|---|---|
+| A run is ended after | `DESK_STUDIO_RUN_SECONDS` | 86400 (24 hours) | 300 to 604800 (five minutes to a week) |
+| A test is ended after | `DESK_STUDIO_TEST_SECONDS` | 3600 (1 hour) | 60 to 86400 |
+| The waits before the second and the third try of one time, and of a team's step | `DESK_STUDIO_RETRY_AFTER` | `300,1800` (5 and then 30 minutes) | two numbers of seconds, each 10 to 86400 |
+| Steps of one team's run under way at once | `DESK_STUDIO_TEAM_STEPS_AT_ONCE` | 3 | 1 to 12 |
+| Tests kept for an agent | `DESK_STUDIO_TESTS_KEPT` | 20 | 1 to 200 |
+| Tests under way on a Desk | `DESK_STUDIO_TESTS_AT_ONCE` | 4 | 1 to 32 |
+
+They are for the whole Desk: a workspace has none of its own. A change holds from the next start. A run that is
+under way keeps the last moment it was given when it started, and a try that is waiting keeps its time. Tests
+beyond a smaller `DESK_STUDIO_TESTS_KEPT` go when the agent is next tested.
+
+Each test holds a copy of data on disk while it runs ("What a test puts on disk"), so a larger
+`DESK_STUDIO_TESTS_AT_ONCE` needs that much more room on the data volume.
+
+The pages and the messages of the Desk put the defaults into words: "a day", "an hour", "the newest twenty", "at
+most 3 steps". They are not rewritten when a value is changed.
 
 ## What is fixed
 
@@ -133,18 +160,13 @@ These are constants of the code. There is no setting for any of them.
 | What | Value | Where |
 |---|---|---|
 | How often timetables are read | every 15 seconds | `app.py` |
-| A run is ended after | 24 hours | `schedule.RUN_SECONDS` |
-| A test is ended after | 1 hour | `schedule.TEST_SECONDS` |
 | "Late" begins at | 5 minutes | `schedule.LATE` |
-| Tries of one time | 3, after 5 and then 30 minutes | `schedule.MAX_ATTEMPTS`, `RETRY_AFTER` |
+| Tries of one time | 3 | `schedule.MAX_ATTEMPTS` |
 | Steps in a team's plan; steps one step waits for; tries of a step | 12; 6; the first and 2 more | `config.MAX_TEAM_STEPS`, `MAX_NEEDS`, `MAX_RETRIES` |
 | Different agents in a plan; the longest chain of steps | 8; 6 | `teams.MAX_AGENTS`, `MAX_DEPTH` |
-| Steps of one team's run under way at once | 3 | `teams.SIDE_BY_SIDE` |
 | A person's sentence or covering words in a plan | 500 characters | `config.MESSAGE_CHARS` |
 | A working copy; working copies for one person in one workspace | 64,000 bytes; 40 | `working.MAX_BYTES`, `KEPT` |
 | A step the Desk does by itself is tried again after | 30 seconds, then 60 | `workflows.engine.StepBase.retry_delay` |
-| Tests kept for an agent | 20 | `service.TESTS_KEPT` |
-| Tests under way on a Desk | 4 | `service.TESTS_AT_ONCE` |
 | Rows a test may copy | 2,000,000 | `sandbox.ROWS_MAX` |
 | The note left with a workspace's stop | 200 characters | `governance.NOTE_CHARS` |
 

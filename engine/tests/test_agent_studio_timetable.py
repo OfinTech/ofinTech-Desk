@@ -31,10 +31,12 @@ from zoneinfo import ZoneInfo
 import httpx2 as httpx
 from starlette.testclient import TestClient
 
+from desk_engine.config import Settings
 from desk_engine.studio import schedule
+from desk_engine.studio.scope import REAL, TEST
 from desk_engine.workflows.cron import Cron
 
-from .helpers import FakeLLM, Harness
+from .helpers import FakeLLM, Harness, changed
 
 PW = "Correct-Horse-9"
 ORIGIN = {"origin": "https://desk.example.com"}
@@ -104,9 +106,9 @@ class TheSlot(unittest.TestCase):
     def test_the_numbers_the_rules_are_made_of(self) -> None:
         # what the documents say: a day for a run and an hour for a test, five minutes late is late, three tries,
         # five minutes and then thirty between them
-        self.assertEqual((schedule.RUN_SECONDS, schedule.TEST_SECONDS, schedule.LATE), (86400, 3600, 300))
-        self.assertEqual((schedule.MAX_ATTEMPTS, schedule.RETRY_AFTER), (3, (300, 1800)))
-        self.assertEqual(len(schedule.RETRY_AFTER), schedule.MAX_ATTEMPTS - 1)
+        self.assertEqual((Settings.studio_run_seconds, Settings.studio_test_seconds, schedule.LATE), (86400, 3600, 300))
+        self.assertEqual((schedule.MAX_ATTEMPTS, Settings.studio_retry_after), (3, (300, 1800)))
+        self.assertEqual(len(Settings.studio_retry_after), schedule.MAX_ATTEMPTS - 1)
         self.assertEqual(set(schedule.WORDS), set(schedule.REASONS))
         # only a failure that may pass is tried again: the model could not be reached, or the Desk restarted
         self.assertEqual(schedule.RETRIABLE, {"llm_rate_limited", "llm_unavailable", "llm_timeout", "llm_network",
@@ -618,6 +620,17 @@ class TryingAgain(Case):
         self.tick()
         self.assertEqual(self.rows(aid)[-1]["attempt"], 1)
 
+    def test_the_operator_sets_the_waits_between_tries(self) -> None:
+        with changed(self.h.engine.settings, studio_retry_after=(60, 120)):
+            aid, _first = self.failed_once()
+            failed, waiting = self.rows(aid)
+            self.assertAlmostEqual(waiting["start_after"], failed["finished_at"] + 60, delta=1)
+            self.a_try_comes_due(aid)
+            self.tick()
+            self.until(lambda: self.shape(aid)[1][0] == "failed")
+            second, third = self.rows(aid)[1], self.rows(aid)[2]
+            self.assertAlmostEqual(third["start_after"], second["finished_at"] + 120, delta=1)
+
     def test_what_will_not_pass_is_not_tried_again_and_neither_is_a_run_started_by_hand(self) -> None:
         aid = self.agent()
         self.a_model_that_fails(401)                            # the key is refused: trying again changes nothing
@@ -805,6 +818,14 @@ class TryingAgain(Case):
 
 
 class OutOfTimeAndStopped(Case):
+    def test_the_operator_sets_how_long_a_run_and_a_test_may_take(self) -> None:
+        aid = self.agent(schedule={"type": "manual"})
+        self.h.llm.script = ["Nothing is overdue."]
+        with changed(self.h.engine.settings, studio_run_seconds=7200, studio_test_seconds=600):
+            run = self.ends(self.by_hand(aid)["run_id"])
+            self.assertAlmostEqual(run["deadline_at"], run["started_at"] + 7200, delta=1)
+            self.assertEqual((self.h.engine.studio.run_seconds(REAL), self.h.engine.studio.run_seconds(TEST)), (7200, 600))
+
     def test_a_run_that_has_not_finished_a_day_after_it_started_is_ended(self) -> None:
         aid = self.agent(output={"recipients": "everyone"})
         self.h.llm.script = ["452,222.54 is overdue."]
