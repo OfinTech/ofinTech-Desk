@@ -7,7 +7,8 @@ import os
 import secrets
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,20 @@ def settings(tmp: Path, mode: str = "desktop", **kw: Any) -> Settings:
     )
     base.update(kw)
     return Settings(**base)
+
+
+@contextmanager
+def changed(settings: Settings, **values: Any) -> Iterator[None]:
+    """An engine's settings with some values changed for as long as the ``with`` lasts, as if the operator had
+    started it with them. Settings are frozen, so they are written past the dataclass and put back afterwards."""
+    before = {name: getattr(settings, name) for name in values}
+    for name, value in values.items():
+        object.__setattr__(settings, name, value)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            object.__setattr__(settings, name, value)
 
 
 class Router:

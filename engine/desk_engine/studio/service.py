@@ -71,9 +71,8 @@ CONVERSATION_ID = re.compile(r"\bt_[0-9a-f]{20}\b")      # as ``new_id("t_")`` w
 COPY_SUFFIX = " (copy)"
 
 # Tests. A test is its owner's scratch work and not a record: the newest few are kept, and an agent that is deleted
-# takes its tests with it. Each test holds a copy of data on disk while it runs, so only so many run at once.
-TESTS_KEPT = 20
-TESTS_AT_ONCE = 4
+# takes its tests with it. Each test holds a copy of data on disk while it runs, so only so many run at once. How
+# many of each is the operator's to set (Settings.studio_tests_kept, studio_tests_at_once).
 TEST_DAYS = (7, 30, 90)
 PERIOD = "The period to look at is {first} to {last}."
 RESTARTED = "The Desk restarted while this test was under way. Start it again."
@@ -921,9 +920,8 @@ class Studio:
               advance: tuple[str, float | None] | None = None) -> None:
         schedule.admit(self.engine, values, waiting=waiting, advance=advance)
 
-    @staticmethod
-    def run_seconds(mode: str) -> int:
-        return schedule.run_seconds(mode)
+    def run_seconds(self, mode: str) -> int:
+        return schedule.run_seconds(self.engine, mode)
 
     def retry_plan(self, run: dict[str, Any], status: str, code: str | None) -> dict[str, Any] | None:
         return schedule.retry_plan(self.engine, run, status, code)
@@ -1384,7 +1382,7 @@ class Studio:
                 f"SELECT 1 FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? "  # noqa: S608
                 f"AND status IN ({marks})", (agent_id, ws_id, TEST, *UNDER_WAY)):
             raise Conflict("A test of this agent is still under way.", code="test_running")
-        if len(self._sandboxes) + len(self._starting) >= TESTS_AT_ONCE:
+        if len(self._sandboxes) + len(self._starting) >= self.engine.settings.studio_tests_at_once:
             raise Conflict("Too many tests are under way on this Desk. Try again in a moment.", code="tests_busy")
         span = None
         if data != sandboxes.SAMPLE:
@@ -1472,7 +1470,8 @@ class Studio:
 
     def _prune_tests(self, ws_id: str, agent_id: str) -> None:
         old = self.engine.db.all("SELECT id FROM workflow_runs WHERE agent_id = ? AND workspace_id = ? AND mode = ? "
-                                 "ORDER BY started_at DESC LIMIT -1 OFFSET ?", (agent_id, ws_id, TEST, TESTS_KEPT))
+                                 "ORDER BY started_at DESC LIMIT -1 OFFSET ?",
+                                 (agent_id, ws_id, TEST, self.engine.settings.studio_tests_kept))
         if old:
             with self.engine.db.tx() as c:
                 for r in old:
@@ -1489,7 +1488,7 @@ class Studio:
         rows = self.engine.db.all(
             "SELECT id, status, agent_version, trigger, error, reason, started_at, finished_at FROM workflow_runs WHERE "
             "agent_id = ? AND workspace_id = ? AND mode = ? ORDER BY started_at DESC LIMIT ?",
-            (agent_id, ws_id, TEST, TESTS_KEPT))
+            (agent_id, ws_id, TEST, self.engine.settings.studio_tests_kept))
         for r in rows:
             test = (loads(r.pop("trigger"), {}) or {}).get("test") or {}
             r["data"] = {k: test.get(k) for k in ("kind", "company", "from", "to")}

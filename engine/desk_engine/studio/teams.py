@@ -25,8 +25,9 @@ and a condition is asked only of what the engine itself knows of a step: how it 
 or was refused, whether the check of its figures found one in nothing it read. No word a model wrote, and no text
 in the books, decides which step runs.
 
-**A plan has an end.** Twelve steps at most, eight agents, six deep, three at once; no step needs itself, directly
-or round about; a team is not a step of a team. One run may make so many calls of abilities, use so many tokens and
+**A plan has an end.** Twelve steps at most, eight agents, six deep, and three at once unless the operator set
+another number (``Settings.studio_team_steps_at_once``); no step needs itself, directly or round about; a team is
+not a step of a team. One run may make so many calls of abilities, use so many tokens and
 last so many minutes, as its plan says and within what the Studio allows; at the limit it is stopped, and stopping
 it reaches every step that is under way. A step that failed for a reason that may pass is made again as often as
 its plan says, twice at most, after a wait, and never when it had done something a second try would do again.
@@ -65,10 +66,8 @@ log = logging.getLogger("desk.studio.teams")
 
 MAX_DEPTH = 6             # the longest chain of steps that each need the one before
 MAX_AGENTS = 8            # different agents in one plan
-SIDE_BY_SIDE = 3          # steps of one run that are under way at the same moment
 HANDED_CHARS = 20_000     # of each result that is handed to a later step
 SECTION_CHARS = 40_000    # of each result in the report
-RETRY_AFTER = schedule.RETRY_AFTER      # seconds from a failure to the second try of a step, and to the third
 
 # how a step of a run stands
 PENDING, RUNNING, ASKING, DONE, FAILED, STOPPED, SKIPPED = "pending", "running", "asking", "done", "failed", "stopped", "skipped"
@@ -633,7 +632,8 @@ class Teams:
                     and self._failure_code(child) in schedule.RETRIABLE and not schedule.carried_out(engine, child):
                 # it failed for a reason that may pass and did nothing a second try would do again: made again,
                 # after the wait a try of a timetable has
-                wait = RETRY_AFTER[min(int(state["attempt"]), len(RETRY_AFTER)) - 1]
+                waits = engine.settings.studio_retry_after
+                wait = waits[min(int(state["attempt"]), len(waits)) - 1]
                 state |= {"status": PENDING, "not_before": now() + wait}
                 engine.workflows._log(run, WORK, f"“{title}” did not finish and will be made again.")          # noqa: SLF001
             else:
@@ -713,7 +713,7 @@ class Teams:
                 if not self._ask(run, team["index"], step):
                     return None                               # it could not stand from the start: the run has ended
                 continue
-            if under_way >= SIDE_BY_SIDE or float(state.get("not_before") or 0) > now():
+            if under_way >= engine.settings.studio_team_steps_at_once or float(state.get("not_before") or 0) > now():
                 continue
             agent = agents.get(step.agent_id or "") if step.kind == "agent" else itself
             if step.kind == "agent":

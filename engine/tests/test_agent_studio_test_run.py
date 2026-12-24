@@ -42,7 +42,7 @@ from desk_engine.errors import AppError, Invalid
 from desk_engine.studio import abilities, sample, sandbox, service, trial
 from desk_engine.studio.scope import REAL, TEST, TEST_SOURCE, AgentScope
 
-from .helpers import FakeLLM, Harness
+from .helpers import FakeLLM, Harness, changed
 
 DATA = Path(sample.__file__).resolve().parent / "sample_data"
 EXPECTED = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))["alpha"]
@@ -861,7 +861,7 @@ class ATestRun(Case):
 
     def test_tests_are_scratch_work(self) -> None:
         aid = self.agent()
-        with mock.patch.object(service, "TESTS_KEPT", 2):
+        with changed(self.engine.settings, studio_tests_kept=2):
             ids = [self.tried(aid, [f"Answer {n}."])["id"] for n in range(3)]
             self.assertEqual([t["id"] for t in self.h.api("GET", self.path(f"/agents/{aid}/tests"))["tests"]], [ids[2], ids[1]])
         # the oldest went with the conversation it worked in, its messages and its turn
@@ -878,11 +878,16 @@ class ATestRun(Case):
         self.engine.db.execute("UPDATE workflow_runs SET status = 'waiting' WHERE id = ?", (ids[2],))
         self.assertEqual(self.start(aid, expect=409)["error"], "test_running")
         self.engine.db.execute("UPDATE workflow_runs SET status = 'done' WHERE id = ?", (ids[2],))
-        with mock.patch.dict(self.engine.studio._sandboxes, {f"sbx_{n}": object() for n in range(service.TESTS_AT_ONCE)}):
+        at_once = self.engine.settings.studio_tests_at_once
+        with mock.patch.dict(self.engine.studio._sandboxes, {f"sbx_{n}": object() for n in range(at_once)}):
+            self.assertEqual(self.start(aid, expect=409)["error"], "tests_busy")
+        # the number is the operator's: with one allowed, a single test under way is already too many
+        with mock.patch.dict(self.engine.studio._sandboxes, {"sbx_0": object()}), \
+                changed(self.engine.settings, studio_tests_at_once=1):
             self.assertEqual(self.start(aid, expect=409)["error"], "tests_busy")
         # a copy that is still being made counts too, and its agent cannot be asked for a second one meanwhile
         other = self.agent(name="Another")
-        self.engine.studio._starting.update(f"ag_{n}" for n in range(service.TESTS_AT_ONCE))
+        self.engine.studio._starting.update(f"ag_{n}" for n in range(at_once))
         self.assertEqual(self.start(other, expect=409)["error"], "tests_busy")
         self.engine.studio._starting.clear()
         self.engine.studio._starting.add(other)

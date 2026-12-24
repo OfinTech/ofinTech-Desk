@@ -26,7 +26,7 @@ not been read by native speakers, and no load test was run.
 | Migrations 27 to 32, 35 and 36 | in this repository; **open**: to be carried to the private repository before it ships a build with them | `14-deployment.md` |
 | Arabic, Spanish and French | every string present (`npm run i18n:check`, 0 missing at E3); **open**: not read by native speakers | `17-ux-validation-report.md` |
 | Performance | measured on one machine with a scripted model; no load test | `16-performance-report.md` |
-| Limits as settings | **open**: most bounds are constants in the code | `16-performance-report.md` |
+| Limits as settings | the Studio's bounds are settings with their old values as defaults; the harness's steps and the page sizes stay constants | `14-deployment.md`, `16-performance-report.md` |
 | The type check with React's own types, the secret scan, the dependency audits, the desktop builds, the server image | run by CI only; not run locally for E3 to E6 | `18-regression-test-report.md` |
 | Documents 01 to 20 and the README's section | written; each says what the code does | this folder, `README.md` |
 
@@ -37,7 +37,7 @@ not been read by native speakers, and no load test was run.
 2. Carry the Studio's migrations 31, 32, 35 and 36, with 33 and 34 of the reranker and Arabic search, to the private
    repository, in this order.
 3. Have a native speaker read the Arabic, and decide whether Spanish and French ship before they are read.
-4. Decide whether the bounds in `16-performance-report.md` stay constants or become settings.
+4. Decide whether the bounds in `16-performance-report.md` that are still constants stay so.
 
 ## Known limits
 

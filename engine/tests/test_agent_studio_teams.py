@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from desk_engine.studio import figures, schedule, teams
 from desk_engine.studio.config import MAX_NEEDS, MAX_RETRIES, MAX_TEAM_STEPS, AgentConfig, TeamPlan, When
 
+from .helpers import changed
 from .test_agent_studio_approvals import MODEL, ORIGIN, SUM, TELL, cfg
 from .test_agent_studio_approvals import Team as People
 
@@ -773,7 +774,7 @@ class NoEndlessPlan(Plans):
         self.tick()
         self.assertEqual(self.stands(run_id), {"one": "running", "two": "running", "three": "running", "four": "pending",
                                                "five": "pending"})
-        self.assertEqual(len(self.children(run_id)), teams.SIDE_BY_SIDE)
+        self.assertEqual(len(self.children(run_id)), self.engine.settings.studio_team_steps_at_once)
         self.let(gates["two"])
         self.under_way(run_id, "four")
         self.assertEqual(self.stands(run_id), {"one": "running", "two": "done", "three": "running", "four": "running",
@@ -786,9 +787,27 @@ class NoEndlessPlan(Plans):
         self.assertEqual(self.report(run_id), whole(*((n.title(), f"{n.title()} is done.") for n in names)))
         self.assertEqual(len(self.children(run_id)), 5)
 
+    def test_the_operator_sets_how_many_steps_are_under_way_at_once(self) -> None:
+        names = ("one", "two", "three")
+        gates = {n: asyncio.Event() for n in names}
+        steps = []
+        for n in names:
+            steps.append(step(n, self.member(n)))
+            self.says(n, ("hold", gates[n], f"{n.title()} is done."))
+        with changed(self.engine.settings, studio_team_steps_at_once=2):
+            run_id = self.start(self.team(steps))
+            self.under_way(run_id, "one", "two")
+            self.tick()
+            self.assertEqual(self.stands(run_id), {"one": "running", "two": "running", "three": "pending"})
+            self.assertEqual(len(self.children(run_id)), 2)
+            self.let(gates["one"])
+            self.under_way(run_id, "three")
+            self.let(gates["two"], gates["three"])
+            self.ended(run_id, "done")
+
     def test_a_step_is_made_again_only_as_often_as_its_plan_says(self) -> None:
         flaky = self.member("flaky")
-        with mock.patch.object(teams, "RETRY_AFTER", (0, 0)):
+        with changed(self.engine.settings, studio_retry_after=(0, 0)):
             # twice more, and the third try works
             self.says("flaky", 503, 503, "Third time.")
             tid = self.team([step("a", flaky, retries=2)])
@@ -816,7 +835,7 @@ class NoEndlessPlan(Plans):
         self.until(lambda: self.kept(run_id)["a"].get("not_before"))
         kept = self.kept(run_id)["a"]
         self.assertEqual(kept["status"], "pending")
-        self.assertAlmostEqual(kept["not_before"] - time.time(), schedule.RETRY_AFTER[0], delta=5)
+        self.assertAlmostEqual(kept["not_before"] - time.time(), self.engine.settings.studio_retry_after[0], delta=5)
         self.tick()
         self.assertEqual(len(self.children(run_id)), 1)                           # its time has not come
         context = json.loads(self.row(run_id)["context"])
@@ -831,7 +850,7 @@ class NoEndlessPlan(Plans):
         it again."""
         teller = self.member("teller", abilities=["message_colleague"])
         self.says("teller", [TELL], 503, "Never asked.")
-        with mock.patch.object(teams, "RETRY_AFTER", (0, 0)):
+        with changed(self.engine.settings, studio_retry_after=(0, 0)):
             tid = self.team([step("a", teller, retries=2)])
             run_id = self.start(tid)
             self.until(lambda: self.children(run_id) and self.pending(self.child(run_id, "a")["id"]))
