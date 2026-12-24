@@ -70,6 +70,18 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
+      - name: The changelog is written one file per change
+        run: |
+          python scripts/changelog.py check
+          # A pull request adds a file to changelog.d/ and leaves CHANGELOG.md alone, so that no two of them edit
+          # the same lines. Only a release moves the entries into it (docs/RELEASING.md).
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${GITHUB_HEAD_REF#release/}" = "$GITHUB_HEAD_REF" ]; then
+            git fetch -q --deepen=1          # the commit checked out merges the branch into its base: HEAD^1 is the base
+            if ! git diff --quiet HEAD^1 HEAD -- CHANGELOG.md; then
+              echo "::error file=CHANGELOG.md::Move this entry into a new file in changelog.d/ (see changelog.d/README.md); CHANGELOG.md is only edited at a release."
+              exit 1
+            fi
+          fi
       - name: OCR and LibreOffice for the file tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara
           tesseract-ocr-spa tesseract-ocr-fra libreoffice-calc-nogui
