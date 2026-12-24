@@ -137,7 +137,7 @@ function Card({ card: short, onChanged, open = false }: { card: ApprovalCard; on
       {a.hidden ? <p className="small" style={{ margin: 0 }}>{tr("An agent asked for this. Its owner and the workspace's admins read and decide it.")}</p> : (
         <>
           {still && <div className="notice warn small">{still}{" "}{tr("It is closed and its run is ended the next time the Desk checks. Run the agent again for a new one.")}</div>}
-          {a.status === "expired" && <div className="notice warn small">{runReasonWords(a.void || a.run.reason, tr) || tr("It was closed when its run ended.")}</div>}
+          {a.status === "expired" && <div className="notice warn small">{runReasonWords(a.void || a.run.reason, tr, a.run.time_given) || tr("It was closed when its run ended.")}</div>}
           <div>
             <h3 className="small studio-part">{tr("What approving does")}</h3>
             <p className="small" style={{ margin: 0 }}>{consequenceWords(a.action.does, people.length, tr)}</p>

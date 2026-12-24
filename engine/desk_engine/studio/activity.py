@@ -263,8 +263,8 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
         return {"id": agent_id, "name": agents.get(agent_id or ""), "deleted": agent_id not in agents}
 
     # a step a team's plan has the Desk do by itself is told by the team's own run, not as a run of its own
-    runs = engine.db.all("SELECT id, agent_id, status, reason, trigger, slot, attempt, started_at, finished_at, started_by "
-                         "FROM workflow_runs WHERE workspace_id = ? AND agent_id IS NOT NULL AND mode = ? AND "
+    runs = engine.db.all("SELECT id, agent_id, status, reason, trigger, slot, attempt, started_at, finished_at, deadline_at, "
+                         "started_by FROM workflow_runs WHERE workspace_id = ? AND agent_id IS NOT NULL AND mode = ? AND "
                          f"started_at < ? AND {not_an_own_step()} ORDER BY started_at DESC LIMIT ?",      # noqa: S608
                          (ws_id, REAL, top, limit + 1))
     asked = engine.db.all("SELECT a.id, a.tool, a.status, a.created_at, a.decided_by, a.result, a.arguments, b.kind, b.void, "
@@ -279,7 +279,8 @@ def feed(engine: Engine, ws_id: str, lang: str | None, *, before: float | None =
         trigger = loads(r["trigger"], {}) or {}
         items.append({"at": r["started_at"], "kind": "run", "agent": agent(r["agent_id"]), "run_id": r["id"],
                       "status": r["status"], "reason": r["reason"], "how": _how(r), "attempt": int(r["attempt"] or 1),
-                      "late": trigger.get("late"), "finished_at": r["finished_at"], "by": names.get(r["started_by"] or "")})
+                      "late": trigger.get("late"), "finished_at": r["finished_at"], "time_given": schedule.time_given(r),
+                      "by": names.get(r["started_by"] or "")})
     for a in asked:
         result = loads(a["result"], None)
         changes = isinstance(result, dict) and bool(result.get("changes"))

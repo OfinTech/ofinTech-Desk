@@ -586,7 +586,7 @@ def card(engine: Engine, appr: dict[str, Any], user_id: str, role: str, lang: st
         "needs": {"who": "owner_or_admin", "fresh": appr["tool"] not in INTERNAL_TOOLS},
         "round": asked_rounds, "rounds": MAX_ROUNDS, "void": (bound or {}).get("void"),
         "sent_back": appr["status"] == "rejected" and changes_words(appr) is not None,     # rejected by asking for changes
-        "run": {"status": run["status"], "reason": run.get("reason")},
+        "run": {"status": run["status"], "reason": run.get("reason"), "time_given": schedule.time_given(run)},
         "can": {"read": reads, "decide": reads and pending and not expired,
                 # a team's report is the work of several agents: there is no one of them to send it back to
                 "changes": reads and pending and not expired and asked_rounds < MAX_ROUNDS and not team, "comment": reads},

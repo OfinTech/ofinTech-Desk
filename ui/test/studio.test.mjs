@@ -9,7 +9,7 @@ import {
   questionWords, refusalWords, reviewedFirst, rulesWords, sameConfig, scheduleWords, toSave, weekdayName, zoneOf,
   LEFT_OUT, TEST_DAYS, TEST_LIMITS, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords,
   RUN_PASSED_OVER, RUN_REASONS, RUN_WAITING, RUN_WORKING, missedWords, onSlotClock, runReasonWords, slotParts, slotWords,
-  testReasonWords,
+  lengthWords, testReasonWords,
   APPROVAL_NOTE_CHARS, APPROVAL_ROUNDS, CONSEQUENCE_CODES, LIFECYCLE, RUN_EVENTS, VOID_REASONS, approvalEventWords,
   approvalStandsWords, approvalTag, callSeenWords, consequenceWords, feedWords, partWords, roleWord, runEventWords, stillWords,
   HELD_REASONS, figuresWords, heldWords,
@@ -287,7 +287,7 @@ test("a run's time on the timetable is shown as its own clock had it, never move
   }
 });
 
-test("every reason a run was ended or passed over has words, and a test says an hour where a run says a day", () => {
+test("every reason a run was ended or passed over has words, and one that ran out of time says the time it had", () => {
   const said = RUN_REASONS.map((code) => runReasonWords(code, tr));
   assert.ok(said.every(Boolean));
   assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
@@ -296,8 +296,14 @@ test("every reason a run was ended or passed over has words, and a test says an 
     "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
     "team_limit_time", "team_path", "workspace_stopped", "server_stopped"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);
-  assert.ok(runReasonWords("deadline", tr).includes("a day"));
-  assert.ok(testReasonWords("deadline", tr).includes("an hour"));
+  assert.equal(runReasonWords("deadline", tr, 86400), "It had not finished 24 hours after it started, so it was ended.");
+  assert.equal(testReasonWords("deadline", tr, 600), "The test had not finished 10 minutes after it started, so it was ended.");
+  // where the time is not known, none is said
+  for (const said of [runReasonWords("deadline", tr), testReasonWords("deadline", tr, null)]) assert.ok(!/\d|day|hour/.test(said), said);
+  assert.equal(runReasonWords("cancelled", tr, 86400), runReasonWords("cancelled", tr));
+  // a length that was set is said exactly, in the largest unit that can say it
+  assert.deepEqual([604800, 86400, 90000, 5400, 3600, 300, 90, 60, 100001].map((n) => lengthWords(n, tr)),
+    ["7 days", "24 hours", "25 hours", "90 minutes", "60 minutes", "5 minutes", "90 seconds", "60 seconds", "100001 seconds"]);
   assert.equal(testReasonWords("cancelled", tr), runReasonWords("cancelled", tr));
   assert.equal(testReasonWords(null, tr), null);
   // the states a run can be stopped in, and the two only an agent's run has
@@ -554,7 +560,7 @@ test("a plan, a condition, a step of a run and why it did not finish are said in
   const known = new Map([[AG(1), "Bank agent"]]);
   assert.deepEqual([stepName(step("a", AG(1), { title: "Reconcile" }), 0, known, tr), stepName(step("a", AG(1)), 0, known, tr),
     stepName(step("a", AG(2)), 2, known, tr), stepName(step("r", null), 3, known, tr)], ["Reconcile", "Bank agent", "Step 3", "Reading 4"]);
-  assert.deepEqual(TEAM_LIMITS, { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8, at_once: 3 });
+  assert.deepEqual(TEAM_LIMITS, { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8 });
 });
 
 // ---- a flow: steps the Desk does by its own code, a person's approval, a communication, a notification ------------

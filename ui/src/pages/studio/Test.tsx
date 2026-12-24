@@ -72,7 +72,7 @@ export function TestStart({ agent, onStarted, onClose }: { agent: Agent; onStart
 export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: string | null; onOpen: (id: string | null) => void;
   stamp: number }): ReactNode {
   const { ws } = useApp();
-  const list = useLoad(() => get<{ tests: TestRow[] }>(wsPath(ws, `/agents/${agent.id}/tests`)), [ws.id, agent.id, stamp]);
+  const list = useLoad(() => get<{ tests: TestRow[]; kept: number }>(wsPath(ws, `/agents/${agent.id}/tests`)), [ws.id, agent.id, stamp]);
   const rows = list.data?.tests || [];
   const working = rows.some((t) => TEST_WORKING.includes(t.status));
   useEffect(() => {
@@ -85,7 +85,7 @@ export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: stri
     <div className="studio-tests">
       <section className="panel">
         <div className="panel-pad spread"><h2 className="h3" style={{ margin: 0 }}>{tr("Tests")}</h2>
-          <span className="xs muted">{tr("A test does nothing for real. The newest twenty are kept.")}</span></div>
+          <span className="xs muted">{tr("A test does nothing for real.")}{list.data && <>{" "}{tr("Kept: the newest {n}.", { n: list.data.kept })}</>}</span></div>
         <ErrorBox error={list.error} />
         {rows.length === 0 ? <p className="panel-pad small muted" style={{ paddingTop: 0 }}>{tr("No tests yet.")}</p> : (
           <ul className="list">
@@ -190,7 +190,7 @@ function TestPanel({ agentId, runId, mayStop, onClose, onSettled }: { agentId: s
   if (!r.data) return <div className="panel panel-pad"><Loading /></div>;
   const d = r.data;
   const working = TEST_WORKING.includes(d.status);
-  const ended = testReasonWords(d.reason, tr);
+  const ended = testReasonWords(d.reason, tr, d.time_given);
   const sets = d.data.datasets || [];
   const own = d.data.kind === "workspace";
   const seconds = d.finished_at ? Math.max(0, d.finished_at - d.started_at) : null;

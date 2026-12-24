@@ -187,6 +187,12 @@ class Case(unittest.TestCase):
     def status(self, run_id: str) -> str:
         return self.db.scalar("SELECT status FROM workflow_runs WHERE id = ?", (run_id,))
 
+    def its_time_is_over(self, run_id: str) -> None:
+        """The run was started so long ago that its last moment, which stays as far from its start, was a second ago."""
+        last = time.time() - 1
+        self.db.execute("UPDATE workflow_runs SET started_at = started_at - deadline_at + ?, deadline_at = ? WHERE id = ?",
+                        (last, last, run_id))
+
     def until(self, what: Any, timeout: float = 10) -> None:
         """Waits for something the engine does on its own loop, which is another thread than the test's. Once it
         holds, the loop is let come round once more before the test goes on: what made it hold was written in the
@@ -825,6 +831,30 @@ class OutOfTimeAndStopped(Case):
             run = self.ends(self.by_hand(aid)["run_id"])
             self.assertAlmostEqual(run["deadline_at"], run["started_at"] + 7200, delta=1)
             self.assertEqual((self.h.engine.studio.run_seconds(REAL), self.h.engine.studio.run_seconds(TEST)), (7200, 600))
+            self.h.llm.script = ["452,222.54 is overdue."]
+            other = self.agent(name="Second", output={"recipients": "everyone"})
+            run_id = self.by_hand(other)["run_id"]
+            self.until(lambda: self.status(run_id) == "waiting_approval")
+        # the run is ended when the time it was given is over, and that time is what is said, not the one set since
+        self.its_time_is_over(run_id)
+        self.tick()
+        said = "This run had not finished 2 hours after it started, so it was ended."
+        self.assertEqual((self.rows(other)[0]["reason"], self.rows(other)[0]["error"]), ("deadline", said))
+        self.assertIn(f"Agent 'Second' failed: {said}", self.notes())
+        # the pages are given the same number with the run, in the list, in the feed and with what it asked for
+        base = f"/api/w/{self.ws}"
+        (listed,) = self.h.api("GET", f"{base}/agents/{other}/runs")["runs"]
+        (told,) = [i for i in self.h.api("GET", f"{base}/agent-activity")["items"] if i.get("run_id") == run_id and i["kind"] == "run"]
+        (card,) = [a for a in self.h.api("GET", f"{base}/agent-approvals?status=all")["approvals"] if a["run_id"] == run_id]
+        self.assertEqual((listed["time_given"], self.h.api("GET", f"{base}/agents/{other}/runs/{run_id}")["time_given"],
+                          told["time_given"], card["run"]["time_given"]), (7200,) * 4)
+        self.assertNotIn("deadline_at", listed)
+
+    def test_a_length_that_was_set_is_said_exactly(self) -> None:
+        self.assertEqual([schedule._length(n) for n in (604800, 86400, 90000, 5400, 3600, 300, 90, 60)],   # noqa: SLF001
+                         ["7 days", "24 hours", "25 hours", "90 minutes", "60 minutes", "5 minutes", "90 seconds", "60 seconds"])
+        self.assertIsNone(schedule.time_given({"started_at": 100.0, "deadline_at": None}))         # a try that waits has none yet
+        self.assertEqual(schedule.ran_out({"started_at": 100.0, "mode": REAL}), schedule.WORDS["deadline"])
 
     def test_a_run_that_has_not_finished_a_day_after_it_started_is_ended(self) -> None:
         aid = self.agent(output={"recipients": "everyone"})
@@ -836,14 +866,15 @@ class OutOfTimeAndStopped(Case):
         self.assertAlmostEqual(row["deadline_at"], row["started_at"] + 24 * 3600, delta=1)
         self.tick()
         self.assertEqual(self.status(run_id), "waiting_approval")              # its last moment has not come
-        self.db.execute("UPDATE workflow_runs SET deadline_at = ? WHERE id = ?", (time.time() - 1, run_id))
+        self.its_time_is_over(run_id)
         self.tick()
+        said = "This run had not finished 24 hours after it started, so it was ended."
         self.assertEqual(self.shape(aid), [("failed", "deadline", 1)])
-        self.assertEqual(self.rows(aid)[0]["error"], schedule.WORDS["deadline"])
+        self.assertEqual(self.rows(aid)[0]["error"], said)
         # the decision can no longer be made, nothing was delivered, and its owner is told
         self.assertEqual(self.decide(asked["id"], expect=409)["error"], "approval_decided")
         self.assertFalse(any(n.startswith("Overdue invoices: ") for n in self.notes()))
-        self.assertIn(f"Agent 'Overdue invoices' failed: {schedule.WORDS['deadline']}", self.notes())
+        self.assertIn(f"Agent 'Overdue invoices' failed: {said}", self.notes())
         self.assertEqual(self.audited("agent.run.failed")[0]["reason"], "deadline")
         # a run that ran out of time is not tried again, and one that ended on its own is not ended again
         self.tick(2)
@@ -851,7 +882,7 @@ class OutOfTimeAndStopped(Case):
         self.h.llm.script = ["Nothing is overdue."]
         other = self.agent(name="Second")
         done = self.ends(self.by_hand(other)["run_id"], "done")
-        self.db.execute("UPDATE workflow_runs SET deadline_at = ? WHERE id = ?", (time.time() - 1, done["id"]))
+        self.its_time_is_over(done["id"])
         self.tick()
         self.assertEqual(self.shape(other), [("done", None, 1)])
 
@@ -860,12 +891,13 @@ class OutOfTimeAndStopped(Case):
         self.a_model_that_never_answers()
         run_id = self.by_hand(aid)["run_id"]
         self.until(lambda: self.status(run_id) == "waiting" and self.asked() == 1)
-        self.db.execute("UPDATE workflow_runs SET deadline_at = ? WHERE id = ?", (time.time() - 1, run_id))
+        self.its_time_is_over(run_id)
         self.tick()
         self.assertEqual(self.shape(aid), [("failed", "deadline", 1)])
         self.until(lambda: not [t for t in self.h.engine.agent.tasks.values() if not t.done()])
         self.assertEqual(self.turns(), ["error"])
-        self.assertEqual(self.db.scalar("SELECT error FROM agent_runs"), schedule.WORDS["deadline"])
+        self.assertEqual(self.db.scalar("SELECT error FROM agent_runs"),
+                         "This run had not finished 24 hours after it started, so it was ended.")
         # the agent is free again
         self.the_model_answers_again()
         self.h.llm.script = ["Nothing is overdue."]
@@ -987,11 +1019,13 @@ class OutOfTimeAndStopped(Case):
                 self.assertEqual(self.h.api("POST", f"{tests}/{test_id}/stop"), {"id": test_id, "status": "stopped"})
                 self.assertEqual(self.h.api("POST", f"{tests}/{test_id}/stop", expect=409)["error"], "run_ended")
             else:
-                self.db.execute("UPDATE workflow_runs SET deadline_at = ? WHERE id = ?", (time.time() - 1, test_id))
+                self.its_time_is_over(test_id)
                 self.tick()
             report = self.h.api("GET", f"{tests}/{test_id}")
             self.assertEqual((report["status"], report["error"]),
-                             ("stopped", schedule.WORDS["cancelled"] if how == "a person stops it" else schedule.TEST_DEADLINE), how)
+                             ("stopped", schedule.WORDS["cancelled"] if how == "a person stops it"
+                              else "This test had not finished 60 minutes after it started, so it was ended."), how)
+            self.assertEqual(report["time_given"], 3600)
             # the copy it was reading is thrown away, and the agent can be tested again
             self.until(lambda: list(folder.iterdir()) == [])
         self.assertEqual(heard(), ["agent.update"])                           # written down, and kept in

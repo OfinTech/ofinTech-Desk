@@ -77,7 +77,7 @@ function Line({ item: i }: { item: FeedItem }): ReactNode {
   const href = i.kind === "workspace" ? "#/agents/rules" : !i.agent || i.agent.deleted ? null
     : i.kind === "approval" ? `#/agents/approvals?approval=${i.approval_id}`
       : i.kind === "run" ? `#/agents/${i.agent.id}?run=${i.run_id}` : `#/agents/${i.agent.id}`;
-  const why = i.kind === "run" ? runReasonWords(i.reason, tr) : i.kind === "approval" && i.void ? runReasonWords(i.void, tr) : null;
+  const why = i.kind === "run" ? runReasonWords(i.reason, tr, i.time_given) : i.kind === "approval" && i.void ? runReasonWords(i.void, tr) : null;
   return (
     <span className="small">
       {href ? <a href={href}>{words}</a> : words}

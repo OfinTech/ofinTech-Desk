@@ -100,8 +100,9 @@ export const LIMITS = {
 } as const;
 
 /** What a team's plan may hold (config.py, teams.py), and what one run of it may use: the least, the most and what
- *  the engine takes when a plan says nothing (config.TeamLimits). engine/tests keeps all of them the same. */
-export const TEAM_LIMITS = { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8, at_once: 3 } as const;
+ *  the engine takes when a plan says nothing (config.TeamLimits). engine/tests keeps all of them the same. How many
+ *  steps run at once is set by the operator, so it comes with the session (`team_steps_at_once`). */
+export const TEAM_LIMITS = { steps: 12, needs: 6, title: 80, retries: 2, depth: 6, agents: 8 } as const;
 export const TEAM_RUN_LIMITS = { calls: [1, 400, 120], tokens: [10000, 5000000, 1500000], minutes: [5, 1440, 240] } as const;
 export const OUTCOMES: Outcome[] = ["done", "failed", "exceptions", "no_exceptions", "figures_not_traced"];
 /** The kinds of step, and which of them produce a result, wait for a person or tell people (config.py). */
@@ -403,9 +404,19 @@ export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", 
   "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
   "team_limit_time", "team_path", "workspace_stopped", "server_stopped"] as const;
 
+/** A length of time that was set, said exactly: in the largest unit it holds two or more whole ones of. */
+export function lengthWords(seconds: number, tr: Tr): string {
+  const whole = (unit: number) => seconds >= 2 * unit && seconds % unit === 0;
+  if (whole(86400)) return tr("{n} days", { n: seconds / 86400 });
+  if (whole(3600)) return tr("{n} hours", { n: seconds / 3600 });
+  if (whole(60)) return tr("{n} minutes", { n: seconds / 60 });
+  return tr("{n} seconds", { n: seconds });
+}
+
 /** Why the Studio passed a time over or ended a run, said to a person; null for a reason this page has no words
- *  for, where the engine's own sentence is shown. */
-export function runReasonWords(reason: string | null | undefined, tr: Tr): string | null {
+ *  for, where the engine's own sentence is shown. `given` is how many seconds the run had: an operator sets it, so
+ *  the engine says it with the run, and where it is not known no length is said. */
+export function runReasonWords(reason: string | null | undefined, tr: Tr, given?: number | null): string | null {
   switch (reason) {
     case "busy": return tr("Its last run was still under way when this one was due, so it did not start.");
     case "owner_cannot_act": return tr("Its owner can no longer act in this workspace, so it did not go on.");
@@ -413,7 +424,8 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr): strin
     case "superseded": return tr("A newer run started before this try's time came, so it was not made.");
     case "not_active": return tr("The agent was paused, put in the archive or switched off, so it did not go on.");
     case "deleted": return tr("The agent was deleted, so it did not go on.");
-    case "deadline": return tr("It had not finished a day after it started, so it was ended.");
+    case "deadline": return given ? tr("It had not finished {time} after it started, so it was ended.", { time: lengthWords(given, tr) })
+      : tr("It had not finished in the time it was given, so it was ended.");
     case "cancelled": return tr("A person stopped it.");
     case "undecided": return tr("Nobody decided on it in time, so it was ended.");
     case "cannot_start": return tr("It could not start. Its owner and the workspace's admins can read why.");
@@ -435,9 +447,11 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr): strin
   }
 }
 
-/** The same for a test, which has an hour and not a day. */
-export function testReasonWords(reason: string | null | undefined, tr: Tr): string | null {
-  return reason === "deadline" ? tr("The test had not finished an hour after it started, so it was ended.") : runReasonWords(reason, tr);
+/** The same for a test, which has a time of its own. */
+export function testReasonWords(reason: string | null | undefined, tr: Tr, given?: number | null): string | null {
+  if (reason !== "deadline") return runReasonWords(reason, tr);
+  return given ? tr("The test had not finished {time} after it started, so it was ended.", { time: lengthWords(given, tr) })
+    : tr("The test had not finished in the time it was given, so it was ended.");
 }
 
 /** The time of the timetable a run was for, as its own clock showed it. The engine keeps it as that clock's
@@ -1359,7 +1373,7 @@ export type BankFigures = { statement_lines: number; matched: number; statement_
 export type Firmness = { what: string; month: string; read_as: "DMY" | "MDY"; other: "DMY" | "MDY"; dates_either_way: number;
   measured: boolean; as_read: BankFigures | null; other_reading: BankFigures | null };
 export type Named = { name: string; title: string };
-export type TestReport = TestRow & { result: string | null; calls: TestCall[]; held: TestCall[]; at_once: TestCall[];
+export type TestReport = TestRow & { time_given: number | null; result: string | null; calls: TestCall[]; held: TestCall[]; at_once: TestCall[];
   not_read: TestCall[]; refused: TestCall[]; errors: TestCall[]; unused: Named[]; left_out: (Named & { reason: string })[];
   not_today: Named[]; figures: { in_result: number; not_traced: string[] } | null; firmness: Firmness[] | null;
   cost: { model: string | null; model_calls: number; money: { amount: number; currency: string } | null;
@@ -1449,7 +1463,7 @@ export type ApprovalCard = {
   agent: { id: string; name: string | null; version: number | null; owner: { id: string; name: string } | null; deleted: boolean };
   run_id: string; action: { name: string | null; title: string | null; does: string };
   needs: { who: string; fresh: boolean }; round: number; rounds: number; void: string | null; sent_back: boolean;
-  run: { status: string; reason: string | null };
+  run: { status: string; reason: string | null; time_given: number | null };
   can: { read: boolean; decide: boolean; changes: boolean; comment: boolean }; hidden: boolean;
   content?: { key: string; text: string }[]; content_cut?: boolean; recipients?: Reached[];
   context?: { today: string | null; asked_at: number; datasets: { name: string; rows: number; refreshed_at: number }[] };
@@ -1564,7 +1578,7 @@ export type RunActivity = { hidden: boolean; events: RunEvent[]; calls?: CallSee
 export type FeedItem = { at: number; kind: "run" | "approval" | "agent" | "workspace";
   agent: { id: string | null; name: string | null; deleted: boolean } | null;      // null for what was done to all of them at once
   run_id?: string; approval_id?: string; status?: string; reason?: string | null; how?: string; attempt?: number;
-  late?: number | null; finished_at?: number | null; by?: string | null; what?: string; title?: string | null;
+  late?: number | null; finished_at?: number | null; time_given?: number | null; by?: string | null; what?: string; title?: string | null;
   void?: string | null; did?: string };
 
 /** What an approval was asked for, as a run's account and the feed tell it (activity.ASKED): a result read before

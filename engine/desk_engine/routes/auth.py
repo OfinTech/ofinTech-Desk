@@ -79,6 +79,7 @@ async def session(ctx: Ctx) -> dict[str, Any]:
             "reauth_minutes": 0 if engine.settings.is_desktop else engine.settings.reauth_minutes,
             "lock_minutes": engine.settings.session_idle_minutes if engine.settings.is_desktop else 0,
             "warn_seconds": 120,
+            "team_steps_at_once": engine.settings.studio_team_steps_at_once,
             "features": {"stdio_mcp": engine.settings.allow_stdio_mcp, "sealed": engine.settings.sealed,
                          "whatsapp": engine.settings.public_url.startswith("https://"),
                          "team": not engine.settings.is_desktop,

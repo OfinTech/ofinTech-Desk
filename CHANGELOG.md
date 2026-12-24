@@ -31,7 +31,8 @@ migrations are applied automatically on start-up and are never rewritten once re
   (`DESK_STUDIO_RETRY_AFTER`), how many steps of a team run at once (`DESK_STUDIO_TEAM_STEPS_AT_ONCE`), and how many
   tests are kept for an agent and under way on a Desk (`DESK_STUDIO_TESTS_KEPT`, `DESK_STUDIO_TESTS_AT_ONCE`). With
   nothing set, each keeps the value it had. A value outside its range is brought into it and logged. The ranges are
-  in `docs/agent-studio/14-deployment.md`.
+  in `docs/agent-studio/14-deployment.md`. The pages and the messages say the values that are set, and a run or a
+  test that was ended for its time says how long it had.
 
 ### Fixed
 

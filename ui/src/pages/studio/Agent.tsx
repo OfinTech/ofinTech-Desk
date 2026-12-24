@@ -625,7 +625,7 @@ function RunPanel({ agentId, runId, mine, mayStop, abilities, onClose, onChanged
   const thread = (d.timeline || []).find((s: any) => s.thread_id)?.thread_id;
   const open = RUN_WORKING.includes(d.status) || d.status === RUN_WAITING;
   const started = d.status !== RUN_PASSED_OVER && d.status !== RUN_WAITING;      // the other two never ran
-  const why = runReasonWords(d.reason, tr);
+  const why = runReasonWords(d.reason, tr, d.time_given);
   const slot = slotWords(d.slot, formatLocale());
   const a = did.data;
   // the approval it waits for now: the last one asked for that nobody has decided

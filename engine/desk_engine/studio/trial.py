@@ -31,7 +31,7 @@ from .. import pricing
 from ..agent.tools import Tool, ToolContext, ToolOutput
 from ..db import dumps, loads
 from ..web import role_at_least
-from . import abilities
+from . import abilities, schedule
 from .abilities import CREATE, READ, READ_OUTSIDE, WRITE, ability_tools
 from .sandbox import SAMPLE, Sandbox
 from .scope import TEST_SOURCE, AgentScope
@@ -277,7 +277,8 @@ def report(engine: Engine, run: dict[str, Any], lang: str | None) -> dict[str, A
     return {
         "id": run["id"], "status": run["status"], "agent_version": run.get("agent_version"),
         "started_at": run["started_at"], "finished_at": run.get("finished_at"), "error": run.get("error"),
-        "reason": run.get("reason"),          # why the Studio ended it, when it did: a person stopped it, its hour was over
+        "reason": run.get("reason"),          # why the Studio ended it, when it did: a person stopped it, its time was over
+        "time_given": schedule.time_given(run),
         "data": data, "result": result, "calls": calls,
         "held": [c for c in ok if c["ran"] == STAND_IN and c["kind"] == WRITE],
         "at_once": [c for c in ok if c["kind"] == CREATE],
