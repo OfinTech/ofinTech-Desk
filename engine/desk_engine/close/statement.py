@@ -18,6 +18,7 @@ from datetime import date
 from typing import Any
 
 from ..costcentres.rules import norm
+from ..data.importer import parse_number
 from ..errors import Invalid
 from .camt053 import is_camt, read_camt053
 from .compute import r2
@@ -142,10 +143,19 @@ def _description(names: list[str], words: dict[str, list[str]], taken: Collectio
     return None
 
 
-def _figure(cell: Any) -> float | None:
-    from ..data.importer import parse_number
+# A figure that can only be read with the other decimal mark than its statement has: "45,50" where the point is the
+# decimal mark, "45.50" where the comma is. "1,23,456.00" (lakh) and "1.234" are neither.
+_OTHER_MARK = {False: re.compile(r",\d{1,2}(?![\d,])|\.\d+,\d"),
+               True: re.compile(r"\d\.(\d{1,2}(?!\d)|\d{4})|,\d+\.\d")}
 
-    value = parse_number(cell)
+
+def _figure(cell: Any, comma: bool) -> float | None:
+    """The figure in a cell, with the comma as the decimal mark or the point. None when it cannot be read, or only with
+    the other mark: read with this one it would be a hundred times too large."""
+    # Only a figure whose last mark is the other one can be such a figure, which spares the rest the search.
+    if isinstance(cell, str) and (cell.rfind(",") > cell.rfind(".")) != comma and _OTHER_MARK[comma].search(cell):
+        return None
+    value = parse_number(cell, comma)
     return value if value is not None and math.isfinite(value) else None
 
 
@@ -155,11 +165,12 @@ def _written(cell: Any) -> str:
     return "" if text.strip("-–—") == "" else text
 
 
-def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[Any]) -> str | None:
+def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[Any],
+            comma: bool) -> str | None:
     """Why a row that is not read as a line has to be shown: "date" or "amount" for a cell that cannot be read,
     "no_date" for money on a row without one. None when nothing on it was lost: a blank row, a heading, an opening
     balance with no amount beside it, a line of zero."""
-    garbled = [_written(c) for c in money if _written(c) and _figure(c) is None]
+    garbled = [_written(c) for c in money if _written(c) and _figure(c, comma) is None]
     if day is not None:
         return "amount" if amount is None and garbled else None
     if amount is not None and abs(amount) >= 0.005:
@@ -169,7 +180,7 @@ def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[
     return "date" if both else None
 
 
-def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]]) -> bool:
+def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]], comma: bool) -> bool:
     """Whether a row without a date is the statement's own total: it says so, and it is what the lines above it come
     to. Either one alone could be a payment ("Total Energies", or a second receipt equal to the first)."""
     words = [norm(w) for w in TOTAL_WORDS]
@@ -177,7 +188,7 @@ def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, A
         return False
     came = sum(x["amount"] for x in lines if x["amount"] > 0)
     gone = -sum(x["amount"] for x in lines if x["amount"] < 0)
-    said = [_figure(c) or 0.0 for c in money]
+    said = [_figure(c, comma) or 0.0 for c in money]
     if len(said) == 1:
         return abs(said[0] - (came - gone)) < 0.005
     return abs(abs(said[0]) - gone) < 0.005 and abs(said[1] - came) < 0.005
@@ -196,9 +207,13 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     A row of the table that has money on it and cannot be read is not a line, and is never dropped in silence:
     ``unread`` counts these rows and keeps the first of them, each with its place in the file and the reason.
 
+    ``12,500`` and ``1.000`` are read with one decimal mark for the whole statement, settled by the figures in its money
+    columns (``money_decimal_comma``). A figure that can only be read with the other mark is an amount that cannot be
+    read. When nothing settles the mark, ``assumed_figure`` has the first such figure as it is written and as it was read.
+
     An amount without a sign beside a column of debit and credit marks gets its direction from the mark
     (``data/marks.py``). When nothing settles it the row is one that cannot be read: "direction"."""
-    from ..data.importer import date_readings, parse_date, read_workbook
+    from ..data.importer import date_readings, money_decimal_comma, parse_date, read_workbook
     from ..data.marks import find_marks, holds_marks
 
     if is_ofx(data, filename):
@@ -235,7 +250,9 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             if c_amt is None and (c_out is None or c_in is None):
                 continue
             c_bal = _col(names, words["balance"], marked)
-            marks = find_marks(names, dated, [_figure(r[c_amt]) for r in dated], c_amt, c_bal,
+            columns = [c for c in ((c_out, c_in) if c_amt is None else (c_amt,)) + (c_bal,) if c is not None]
+            comma, unsettled = money_decimal_comma([r[c] for r in dated[:500] for c in columns])
+            marks = find_marks(names, dated, [_figure(r[c_amt], comma) for r in dated], c_amt, c_bal,
                                marked) if c_amt is not None else None
             taken = {c for c in (c_date, c_bal, marks.column if marks else None,
                                  *((c_out, c_in) if c_amt is None else (c_amt,))) if c is not None}
@@ -260,29 +277,29 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                     d = None
                 if c_amt is not None:
                     money = [raw[c_amt]]
-                    figure = amount = _figure(raw[c_amt])
+                    figure = amount = _figure(raw[c_amt], comma)
                     if marks and figure:
                         amount = marks.amount(figure, raw[marks.column])
                 else:
                     money = [raw[c_out], raw[c_in]]
-                    out_v, in_v = _figure(raw[c_out]) or 0.0, _figure(raw[c_in]) or 0.0
+                    out_v, in_v = _figure(raw[c_out], comma) or 0.0, _figure(raw[c_in], comma) or 0.0
                     figure = amount = in_v - abs(out_v) if (out_v or in_v) else None
                 text = str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else ""
                 if d is None or amount is None or abs(amount) < 0.005:
-                    why = _unread(d, figure, raw[c_date], money)
+                    why = _unread(d, figure, raw[c_date], money, comma)
                     if d is not None and amount is None and figure is not None and abs(figure) >= 0.005:
                         why, directionless = "direction", True
-                    if why and not (d is None and _adds_up_the_lines(raw, money, lines)):
+                    if why and not (d is None and _adds_up_the_lines(raw, money, lines, comma)):
                         unread += 1
                         if len(unread_rows) < UNREAD_SHOWN:
                             cell = money[0] if why == "direction" else raw[c_date] if why != "amount" else next(
-                                c for c in money if _written(c) and _figure(c) is None)
+                                c for c in money if _written(c) and _figure(c, comma) is None)
                             unread_rows.append({"row": n, "reason": why, "cell": _written(cell)[:40],
                                                 "date": d.isoformat() if d else None,
                                                 "amount": r2(amount) if amount is not None else None,
                                                 "description": text})
                     continue
-                bal = _figure(raw[c_bal]) if c_bal is not None else None
+                bal = _figure(raw[c_bal], comma) if c_bal is not None else None
                 lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": r2(amount),
                               "description": text,
                               "balance": r2(bal) if bal is not None else None})
@@ -296,7 +313,8 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                 continue
             return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
                     "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
-                    "date_order": order, "unread": {"count": unread, "rows": unread_rows}}
+                    "date_order": order, "unread": {"count": unread, "rows": unread_rows},
+                    "assumed_figure": {"written": unsettled[:40], "read": _figure(unsettled, comma)} if unsettled else None}
     if directionless:
         raise Invalid("No line of this statement says whether it is money in or money out: the debit and credit marks "
                       "are missing, or say the opposite of the signs of the amounts.", code="not_a_statement")

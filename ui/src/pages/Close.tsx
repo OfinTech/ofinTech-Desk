@@ -409,6 +409,9 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
           ? tr("No date in this statement shows whether the day or the month comes first. It was read month first, as statements in the United States are written. Check the dates above.")
           : tr("No date in this statement shows whether the day or the month comes first. It was read day first. Check the dates above.")}</div>
       )}
+      {v.statement?.assumed_figure && (
+        <div className="notice warn">{tr("No figure in this statement shows whether the comma or the point is the decimal mark. {0} was read as {1}. Check the amounts.", { 0: v.statement.assumed_figure.written, 1: fmtMoney(v.statement.assumed_figure.read, cur) })}</div>
+      )}
       {v.statement?.left_out > 0 && <p className="xs muted">{tr("Entries in the file left out because they are not in the booked balance: {0}.", { 0: v.statement.left_out })}</p>}
       {v.statement?.unread?.count > 0 && (
         <div className="notice warn">

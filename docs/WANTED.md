@@ -20,11 +20,12 @@ rather not open a pull request, the issue form
 [*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=statement-not-read.yml)
 asks for the top of the file with invented figures and what the file says.
 
-Seventeen shapes are in the corpus: three examples, `sa`, `np`, an `ae` file with `DR` or `CR` in a column of its own, a
+Nineteen shapes are in the corpus: three examples, `sa`, `np`, an `ae` file with `DR` or `CR` in a column of its own, a
 `us` checking account with Debit or Credit under "Transaction Type", a `gb` workbook whose statement is the second tab, a `gb`
 file with "Debit Amount" and "Credit Amount" columns, a `us` checking account with a "Details" column before the
-description, three OFX and QFX files (`us` and `gb`), and two camt.053 and two MT940 files (`nl` and `de`). The `us`,
-`gb` and `ae` rows below are still open because their other banks write other columns; nothing else in the table has been read:
+description, three OFX and QFX files (`us` and `gb`), two camt.053 and two MT940 files (`nl` and `de`), and an `es` and an
+`fr` file with a decimal comma. The `us`, `gb`, `ae`, `es` and `fr` rows below are still open because their other banks write
+other columns; nothing else in the table has been read:
 
 | Wanted | Why it is awkward |
 |---|---|
@@ -33,7 +34,7 @@ description, three OFX and QFX files (`us` and `gb`), and two camt.053 and two M
 | **`ae`**, **`kw`**, **`qa`**, **`bh`**, **`om`** | Arabic and English headers in one file, `CR`/`DR` in a column of its own (one `ae` file with both is in the corpus) |
 | **`eg`**, **`jo`**, **`lb`** | Arabic headers, Arabic-Indic digits, three decimal places in some currencies |
 | **`in`**, **`pk`** | lakh/crore grouping (`1,23,456.00`) |
-| **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines |
+| **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines (one `es` and one `fr` file with the comma are in the corpus; German and Italian headings are not read yet) |
 | **`tr`**, **`id`**, **`br`** | the same reversed separators, with the year first in some exports |
 | Any country — **a workbook of several sheets** | one arrangement is in the corpus (`gb`: an account summary on the first tab, the statement on the second); a pivot beside the statement, or a tab for each account, is not |
 | Any country — **a transaction over two lines** | the description wrapping onto a second row with no date and no figure |

@@ -103,12 +103,19 @@ run of a Studio agent that reads such a close shows the reconciliation under bot
 (`agent-studio/06-financial-integrity.md`). A statement added before this was kept has to be added again for that.
 Dates such as `2026-07-04` and `4 Jul 2026` need no order.
 
+**Decimal comma or decimal point.** `12,500` and `12.500` can each be read two ways. An Excel or CSV statement is read
+with one decimal mark throughout, settled by the amounts and balances in its first 500 lines. `45,50` or `1.234,56`
+among them makes the comma the decimal mark, and then `1.000` is one thousand; `45.50` or `1,234.56` makes it the point.
+When no figure settles it, `12,500` is twelve thousand five hundred and `12.500` is twelve and a half (a bank in Kuwait
+or Bahrain writes three decimals), also in a file with semicolons between the fields. The screen then says under the
+statement how the first such figure was read, so that the amounts can be checked.
+
 **Rows that cannot be read.** In Excel and CSV, a row with money on it that cannot be read is not matched and is not in
 the figures, and the screen says so: how many there are, and for the first twenty the row in the file and the reason.
 
 - The date cannot be read: `31/04/2026`, `Pending`, or a Hijri year.
 - There is no date.
-- The amount cannot be read: `25.00*`, `#REF!`.
+- The amount cannot be read: `25.00*`, `#REF!`, or `45.50` in a statement with a decimal comma.
 - Nothing settles whether the amount is money in or money out: its debit or credit mark is missing or unknown, or says
   the opposite of its sign.
 

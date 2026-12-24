@@ -463,6 +463,7 @@ class Close:
                           "file_closing": stmt["parsed"].get("closing"), "lines": len(stmt["parsed"]["lines"]),
                           "first_date": stmt["parsed"]["first_date"], "last_date": stmt["parsed"]["last_date"],
                           "date_order": stmt["parsed"].get("date_order"),
+                          "assumed_figure": stmt["parsed"].get("assumed_figure"),
                           "left_out": sum((stmt["parsed"].get("left_out") or {}).values()),
                           "unread": stmt["parsed"].get("unread") or {"count": 0, "rows": []}}
             if stmt else None,
