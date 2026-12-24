@@ -28,6 +28,9 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Confirmation e-mails to one address are limited.** Repeated Google sign-in attempts against an unconfirmed
+  account sent one e-mail each. An address now gets at most one confirmation link in five minutes and five a day.
+
 - **A bank statement with "Debit Amount" and "Credit Amount" columns is read as money out and money in.** The first of
   the two was taken for one signed amount, so payments were read as money in and receipts were left out. The
   description is now taken from "Description" before "Details" or "Reference", and never from a date, amount or
