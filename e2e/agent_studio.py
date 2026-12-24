@@ -1225,6 +1225,8 @@ def a_team(pg: Page, base: str, out: Path, ws: str) -> None:
     pg.wait_for_selector("h1:text-is('Closing note')")
     part = pg.locator("section[aria-label='Run']")
     part.locator("text=This run is a step of a run of the team Month-end close.").wait_for()
+    # the account of the run is drawn a moment after the notice above it: wait for its first sentence, then read
+    part.get_by_text("Started as a step of a team's plan.").wait_for()
     said = part.inner_text()
     for words in ("What it produced went into the team's report; it was not delivered by itself.", "Started as a step of a team's plan.",
                   "Closing note: the bank is reconciled"):
