@@ -11,6 +11,7 @@ Whatever does not agree is shown as the unexplained difference.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Collection
 from datetime import date
@@ -42,6 +43,7 @@ OUT_WORDS = ["debit", "debits", "withdrawal", "withdrawals", "money out", "paid 
              "مسحوبات", "cargo", "cargos", "retiros", "debit euros"]
 IN_WORDS = ["credit", "credits", "deposit", "deposits", "money in", "paid in", "receipts", "دائن", "ايداع", "ايداعات",
             "abono", "abonos", "ingresos", "credit euros"]
+TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجمالي", "totales", "totaux"]
 BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde"]
 
 FEE_WORDS = [norm(w) for w in ("fee", "fees", "charge", "charges", "commission", "service charge", "bank charge",
@@ -53,6 +55,8 @@ BANK_CHARGE_ACCOUNT = [norm(w) for w in ("bank charge", "bank charges", "bank fe
 INTEREST_INCOME_ACCOUNT = [norm(w) for w in ("interest income", "interest received", "ايرادات فوائد", "ايراد فوائد",
                                              "ingresos por intereses", "produits financiers", "interets recus")]
 MATCH_DAYS = 5
+#: How many of the rows that could not be read are kept to be shown. All of them are counted.
+UNREAD_SHOWN = 20
 #: Where a statement is written month first. Used only when no date in the file shows the order.
 MONTH_FIRST_COUNTRIES = {"US"}
 
@@ -138,6 +142,47 @@ def _description(names: list[str], words: dict[str, list[str]], taken: Collectio
     return None
 
 
+def _figure(cell: Any) -> float | None:
+    from ..data.importer import parse_number
+
+    value = parse_number(cell)
+    return value if value is not None and math.isfinite(value) else None
+
+
+def _written(cell: Any) -> str:
+    """What a cell says; "" when it is blank or holds only the dash some banks print in an empty column."""
+    text = str(cell if cell is not None else "").strip()
+    return "" if text.strip("-–—") == "" else text
+
+
+def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[Any]) -> str | None:
+    """Why a row that is not read as a line has to be shown: "date" or "amount" for a cell that cannot be read,
+    "no_date" for money on a row without one. None when nothing on it was lost: a blank row, a heading, an opening
+    balance with no amount beside it, a line of zero."""
+    garbled = [_written(c) for c in money if _written(c) and _figure(c) is None]
+    if day is not None:
+        return "amount" if amount is None and garbled else None
+    if amount is not None and abs(amount) >= 0.005:
+        return "date" if _written(date_cell) else "no_date"
+    # Neither can be read. With a digit in both it was a line; without, it is the heading repeated on a new page.
+    both = re.search(r"\d", _written(date_cell)) and any(re.search(r"\d", c) for c in garbled)
+    return "date" if both else None
+
+
+def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]]) -> bool:
+    """Whether a row without a date is the statement's own total: it says so, and it is what the lines above it come
+    to. Either one alone could be a payment ("Total Energies", or a second receipt equal to the first)."""
+    words = [norm(w) for w in TOTAL_WORDS]
+    if not any(isinstance(c, str) and _says(norm(c), words) for c in raw):
+        return False
+    came = sum(x["amount"] for x in lines if x["amount"] > 0)
+    gone = -sum(x["amount"] for x in lines if x["amount"] < 0)
+    said = [_figure(c) or 0.0 for c in money]
+    if len(said) == 1:
+        return abs(said[0] - (came - gone)) < 0.005
+    return abs(abs(said[0]) - gone) < 0.005 and abs(said[1] - came) < 0.005
+
+
 def read_statement(data: bytes, filename: str, country: str | None = None) -> dict[str, Any]:
     """Statement lines (date, description, amount with money in positive) and the closing balance if the file has a
     balance column. Raises Invalid naming what is missing.
@@ -146,8 +191,11 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     ``read_camt053`` and ``read_mt940``; everything else is a table.
 
     Dates written as numbers (04/07/2026) are read in one order for the whole statement, settled by ``date_order``
-    from the date column; ``country`` is the workspace's, and decides only when the file shows nothing."""
-    from ..data.importer import date_readings, parse_date, parse_number, read_workbook
+    from the date column; ``country`` is the workspace's, and decides only when the file shows nothing.
+
+    A row of the table that has money on it and cannot be read is not a line, and is never dropped in silence:
+    ``unread`` counts these rows and keeps the first of them, each with its place in the file and the reason."""
+    from ..data.importer import date_readings, parse_date, read_workbook
 
     if is_ofx(data, filename):
         return read_ofx(data)
@@ -179,6 +227,7 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             taken = {c for c in (c_date, c_bal, *((c_out, c_in) if c_amt is None else (c_amt,))) if c is not None}
             c_desc = _description(names, words, taken)
             lines: list[dict[str, Any]] = []
+            unread, unread_rows = 0, []
             # One order for the statement, not one per row. Read row by row, 04/07/2026 was the 4th of July and
             # the 04/19/2026 under it the 19th of April: two calendars in one file, and every line dated on or
             # before the 12th of a month-first statement landed in the wrong month.
@@ -192,21 +241,32 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                     d = (parse_date(raw[c_date], order["order"]) if order else None) or parse_date(raw[c_date])
                 if isinstance(d, date) and d.year < 1800:
                     # 1447-05-03 is a Hijri date, which the general reader is happy to read as the year 1447. A
-                    # month is reconciled and closed in this calendar, so the line is left out rather than dated
-                    # eight hundred years ago.
+                    # month is reconciled and closed in this calendar, so the line is left out, and counted, rather
+                    # than dated eight hundred years ago.
                     d = None
-                if not isinstance(d, date):
-                    continue
                 if c_amt is not None:
-                    amount = parse_number(raw[c_amt])
+                    money = [raw[c_amt]]
+                    amount = _figure(raw[c_amt])
                 else:
-                    out_v, in_v = parse_number(raw[c_out]) or 0.0, parse_number(raw[c_in]) or 0.0
-                    amount = (in_v or 0.0) - abs(out_v or 0.0) if (out_v or in_v) else None
-                if amount is None or abs(amount) < 0.005:
+                    money = [raw[c_out], raw[c_in]]
+                    out_v, in_v = _figure(raw[c_out]) or 0.0, _figure(raw[c_in]) or 0.0
+                    amount = in_v - abs(out_v) if (out_v or in_v) else None
+                text = str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else ""
+                if d is None or amount is None or abs(amount) < 0.005:
+                    why = _unread(d, amount, raw[c_date], money)
+                    if why and not (d is None and _adds_up_the_lines(raw, money, lines)):
+                        unread += 1
+                        if len(unread_rows) < UNREAD_SHOWN:
+                            cell = raw[c_date] if why != "amount" else next(
+                                c for c in money if _written(c) and _figure(c) is None)
+                            unread_rows.append({"row": n, "reason": why, "cell": _written(cell)[:40],
+                                                "date": d.isoformat() if d else None,
+                                                "amount": r2(amount) if amount is not None else None,
+                                                "description": text})
                     continue
-                bal = parse_number(raw[c_bal]) if c_bal is not None else None
+                bal = _figure(raw[c_bal]) if c_bal is not None else None
                 lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": r2(amount),
-                              "description": str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else "",
+                              "description": text,
                               "balance": r2(bal) if bal is not None else None})
                 if order and order["by"] == "assumed":
                     # Nothing settled the order, so the reading that was not taken is kept beside the one that
@@ -218,7 +278,7 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                 continue
             return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
                     "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
-                    "date_order": order}
+                    "date_order": order, "unread": {"count": unread, "rows": unread_rows}}
     raise Invalid("No bank statement table was found: the file needs a date column and either an amount column or "
                   "money-in and money-out columns, under a header row.", code="not_a_statement")
 
@@ -316,6 +376,7 @@ def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, 
         closing = statement["closing"]["amount"]
     out: dict[str, Any] = {
         "account": account, "statement_lines": len(stmt), "ledger_lines": len(book), "matched": len(matched),
+        "unread": (statement.get("unread") or {}).get("count", 0),      # rows of the file, whatever their month
         "matched_pairs": matched[:500], "statement_only": stmt_only, "ledger_only": ledger_only,
         "statement_in": r2(sum(s["amount"] for s in stmt if s["amount"] > 0)),
         "statement_out": r2(-sum(s["amount"] for s in stmt if s["amount"] < 0)),

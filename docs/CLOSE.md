@@ -96,6 +96,19 @@ run of a Studio agent that reads such a close shows the reconciliation under bot
 (`agent-studio/06-financial-integrity.md`). A statement added before this was kept has to be added again for that.
 Dates such as `2026-07-04` and `4 Jul 2026` need no order.
 
+**Rows that cannot be read.** In Excel and CSV, a row with money on it that cannot be read is not matched and is not in
+the figures, and the screen says so: how many there are, and for the first twenty the row in the file and the reason.
+
+- The date cannot be read: `31/04/2026`, `Pending`, or a Hijri year.
+- There is no date.
+- The amount cannot be read: `25.00*`, `#REF!`.
+
+While there is such a row, the bank check stays a warning even when the lines that were read reconcile. The closing
+balance is taken from the last line that was read, so without the last row of the file the two sides can agree on a
+balance that is too early. A row with a date and no amount (an opening balance) and a line of zero are not counted. Nor
+is the statement's own total: a row without a date that says total and is what the lines above it come to. A statement
+added before this was kept has to be added again for it.
+
 **OFX and QFX.** These files name each fact, so nothing is worked out from headings. Versions 1.x (SGML) and 2.x (XML)
 are read. The file of a credit card is read too, but the close matches a statement only to the ledger's cash and bank
 accounts, so a card kept as a liability cannot be reconciled here yet.

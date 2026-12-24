@@ -33,6 +33,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   description is now taken from "Description" before "Details" or "Reference", and never from a date, amount or
   balance column, so a bank fee in such a file is recognised as one. Two shapes join the corpus, one `gb` and one `us`.
 
+- **A row of an Excel or CSV bank statement that cannot be read is counted and shown with its reason.** A row with money
+  on it and a date such as `31/04/2026`, no date, or an amount such as `25.00*` was left out with nothing said, and the
+  close could show "Reconciled" without it. The month-end close now lists these rows, and the bank check stays a
+  warning while there are any.
+
 ## 1.6.0 — 2026-12-20
 
 ### Added
