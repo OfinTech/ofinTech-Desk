@@ -112,6 +112,63 @@ class Incoming(unittest.TestCase):
         self.assertEqual(reasons, [None, stale, stale, stale, "missing or wrong secret",
                                    "already received: same timestamp and signature", None])
 
+    def test_a_replay_is_still_refused_after_a_restart(self) -> None:
+        h, ws = self.h, self.ws
+        hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP"})
+        url, body, stamp = f"/api/hooks/in/{hook['id']}", b'{"invoice": "INV-77"}', str(int(time.time()))
+        signed = {"x-ofintech-timestamp": stamp,
+                  "x-ofintech-signature-256": "sha256=" + hmac_sha256_hex(hook["secret"], stamp.encode() + b"." + body)}
+        self.assertEqual(self.anon.post(url, content=body, headers=signed).status_code, 202)
+        h.restart()
+        r = h.client.__class__(h.app, base_url="http://localhost").post(url, content=body, headers=signed)
+        self.assertEqual((r.status_code, r.json()["error"]), (409, "duplicate"))
+
+    def test_a_webhook_can_require_a_signed_timestamp(self) -> None:
+        h, ws = self.h, self.ws
+        hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP", "require_timestamp": True})
+        self.assertTrue(hook["require_timestamp"])
+        url, secret, body = f"/api/hooks/in/{hook['id']}", hook["secret"], b'{"invoice": "INV-77"}'
+        bearer = {"authorization": f"Bearer {secret}"}
+        body_only = {"x-hub-signature-256": "sha256=" + hmac_sha256_hex(secret, body)}
+        now = int(time.time())
+
+        def signed(ago: int) -> dict[str, str]:
+            stamp = str(now - ago)
+            return {"x-ofintech-timestamp": stamp,
+                    "x-ofintech-signature-256": "sha256=" + hmac_sha256_hex(secret, stamp.encode() + b"." + body)}
+
+        def send(headers: dict[str, str]) -> int:
+            return self.anon.post(url, content=body, headers=headers).status_code
+
+        # the right secret is not enough: neither form says when the delivery was made
+        self.assertEqual([send(bearer), send(body_only)], [401, 401])
+        # a time beside the bearer secret is not signed, so anyone could write a new one
+        self.assertEqual(send(bearer | {"x-ofintech-timestamp": str(now)}), 401)
+        self.assertEqual(send({"authorization": "Bearer whs_wrong"}), 401)
+        self.assertEqual(send(signed(0)), 202)
+        # a sender that sends the bearer secret as well has still signed the time
+        self.assertEqual(send(bearer | signed(1)), 202)
+        self.assertEqual(send(bearer | signed(1)), 409)
+        self.assertEqual(send(bearer | signed(600)), 401)
+        needed, wrong = "no signed timestamp, and this webhook requires one", "missing or wrong secret"
+        reasons = [d["response"] for d in h.api("GET", f"/api/w/{ws}/webhooks/{hook['id']}/deliveries")]
+        self.assertEqual(reasons[::-1], [needed, needed, needed, wrong, None, None,
+                                         "already received: same timestamp and signature",
+                                         "timestamp too old or in the future"])
+        # an admin turns it off, and on again, on the webhook that is there
+        off = h.api("PATCH", f"/api/w/{ws}/webhooks/{hook['id']}", json={"require_timestamp": False})
+        self.assertEqual((off["require_timestamp"], send(bearer), send(body_only)), (False, 202, 202))
+        h.api("PATCH", f"/api/w/{ws}/webhooks/{hook['id']}", json={"require_timestamp": True})
+        self.assertEqual(send(bearer), 401)
+
+    def test_a_webhook_does_not_require_a_timestamp_until_it_is_asked_to(self) -> None:
+        h, ws = self.h, self.ws
+        hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP"})
+        self.assertFalse(hook["require_timestamp"])
+        # an unsigned time beside the bearer secret says nothing, so two deliveries that carry one are two deliveries
+        url, headers = f"/api/hooks/in/{hook['id']}", {"authorization": f"Bearer {hook['secret']}", "x-ofintech-timestamp": "1"}
+        self.assertEqual([self.anon.post(url, json={"n": n}, headers=headers).status_code for n in (1, 2)], [202, 202])
+
     def test_rate_limit_and_other_workspace(self) -> None:
         h, ws = self.h, self.ws
         hook = h.api("POST", f"/api/w/{ws}/webhooks", json={"direction": "in", "name": "ERP"})

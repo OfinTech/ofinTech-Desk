@@ -109,7 +109,7 @@ class Channels:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self.offsets: dict[str, int] = {}
-        self.seen = Recent(SEEN_FOR)
+        self.seen = Recent(engine.db, SEEN_FOR)
 
     # -- setup -------------------------------------------------------------------------------------
     def _check_open(self, ws_id: str) -> None:

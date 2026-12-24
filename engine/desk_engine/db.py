@@ -1159,6 +1159,16 @@ MIGRATIONS: list[str] = [
         used_at REAL
     );
     """,
+    # 38 — a webhook can require a signed timestamp; and what was delivered already (webhooks, Telegram, WhatsApp:
+    #      security.Recent) is kept until it expires, so that a restart does not let it in a second time
+    """
+    ALTER TABLE webhooks ADD COLUMN require_timestamp INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE seen_deliveries (
+        key TEXT PRIMARY KEY,
+        expires_at REAL NOT NULL
+    );
+    CREATE INDEX ix_seen_deliveries_expiry ON seen_deliveries(expires_at);
+    """,
 ]
 
 

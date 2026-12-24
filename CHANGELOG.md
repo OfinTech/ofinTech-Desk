@@ -7,6 +7,10 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **An incoming webhook can require a signed timestamp.** Under Connections → Webhooks, *Require a signed timestamp*
+  refuses every delivery that does not sign the time it was sent, so the bearer secret and a signature of the body
+  alone no longer pass there. It is off until an administrator turns it on. `docs/WEBHOOKS.md`.
+
 - **Filters on the audit log, and an export an admin can hand to an auditor.** Settings → Audit log and
   `GET /api/w/{ws}/audit` take a person, an action (or the start of one, such as `agent.`) and a period in whole days
   of the workspace's time zone, both days included. `GET /api/w/{ws}/audit/export?format=csv|jsonl` writes everything
@@ -34,6 +38,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   in `docs/agent-studio/14-deployment.md`.
 
 ### Fixed
+
+- **A restart no longer lets a delivery in twice.** The signatures of webhook deliveries, the Telegram updates and the
+  WhatsApp messages that were already seen were kept in memory. They are now in the database until they expire. Also,
+  two different deliveries with the bearer secret and an unsigned `X-OfinTech-Timestamp` were taken for a repeat of
+  one another and the second was refused; an unsigned time is now ignored.
 
 - **A bank statement with debit or credit in a column of its own is read with the right signs.** With `400.00` in one
   column and `DR` in another, every payment was read as money in, in the month-end close and in the assistant's bank

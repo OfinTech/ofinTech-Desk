@@ -144,6 +144,11 @@ class WhatsAppChannel(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         time.sleep(0.3)
         self.assertEqual(len(self.sent), 1)
+        h.restart()                         # nor after a restart
+        r = h.client.post(f"/hooks/whatsapp/{cid}", content=body, headers={"x-hub-signature-256": sig})
+        self.assertEqual(r.status_code, 200)
+        time.sleep(0.3)
+        self.assertEqual(len(self.sent), 1)
 
     def test_telegram_webhook_acts_on_each_update_once(self) -> None:
         h, sent = self.h, []
@@ -178,6 +183,10 @@ class WhatsAppChannel(unittest.TestCase):
             if len(sent) == 2:
                 break
             time.sleep(0.05)
+        self.assertEqual(len(sent), 2)
+        h.restart()
+        self.assertEqual((post(7), post(8)), (200, 200))        # both were acted on before the restart
+        time.sleep(0.3)
         self.assertEqual(len(sent), 2)
 
     def test_whatsapp_needs_https(self) -> None:

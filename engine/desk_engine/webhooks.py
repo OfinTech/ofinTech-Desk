@@ -6,7 +6,7 @@
   ``Authorization: Bearer <secret>`` or as an HMAC-SHA256 of the body in ``X-OfinTech-Signature-256``
   (``X-Hub-Signature-256`` is accepted too, so senders built for GitHub-style signatures work unchanged). A sender
   that adds ``X-OfinTech-Timestamp`` and signs ``<timestamp>.<body>`` gets replay protection: a stale or repeated
-  delivery is refused.
+  delivery is refused. A hook can require it, and then takes no delivery without one.
 * **Outgoing**: when something happens in the workspace (a workflow run, an approval, a file, a forecast approved,
   a cost-centre change…) OfinTech Desk posts a signed JSON event to a URL the administrator set. Events come from
   the audit log, so every outgoing event is also a line a person can read under Settings → Audit log. Deliveries are
@@ -41,6 +41,7 @@ IN_RATE_PER_MINUTE = 60
 SIGNED_WINDOW = 300                    # seconds a timestamped signature is good for, either side of now
 RETRY_AFTER = [60, 600, 3600]          # seconds between attempts: three retries
 KEEP_DELIVERIES = 500                  # per hook
+NO_TIMESTAMP = "no signed timestamp, and this webhook requires one"
 
 # event groups an outgoing hook can subscribe to, with the audit actions they cover (prefix match)
 EVENT_GROUPS: dict[str, str] = {
@@ -87,6 +88,10 @@ def of_a_test(detail: Any) -> bool:
     return isinstance(detail, dict) and (detail.get("mode") == TEST or detail.get("source") == TEST_SOURCE)
 
 
+def _signature(headers: dict[str, str]) -> str:
+    return headers.get("x-ofintech-signature-256") or headers.get("x-hub-signature-256") or ""
+
+
 def matches(events: list[str], action: str) -> bool:
     return any(e == "*" or action == e or action.startswith(e + ".") for e in events)
 
@@ -95,7 +100,7 @@ class Webhooks:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self._hits: dict[str, deque[float]] = defaultdict(deque)
-        self._signed = Recent(2 * SIGNED_WINDOW)     # a timestamp can be up to the window ahead as well as behind
+        self._signed = Recent(engine.db, 2 * SIGNED_WINDOW)     # a timestamp can be up to the window ahead as well as behind
 
     # -- storage --------------------------------------------------------------------------------------------------
     def _row(self, ws_id: str, hook_id: str) -> dict[str, Any]:
@@ -108,6 +113,7 @@ class Webhooks:
         out = {k: row[k] for k in ("id", "direction", "name", "enabled", "url", "workflow_id", "created_at", "updated_at",
                                    "last_delivery_at", "last_status", "secret_prefix")}
         out["enabled"] = bool(row["enabled"])
+        out["require_timestamp"] = bool(row["require_timestamp"])
         out["events"] = loads(row["events"], [])
         if row["direction"] == "in":
             out["endpoint"] = f"{self.engine.settings.public_url.rstrip('/')}/api/hooks/in/{row['id']}"
@@ -135,7 +141,8 @@ class Webhooks:
         return url
 
     def create(self, ws_id: str, user_id: str, *, direction: str, name: str, url: str | None = None,
-               events: list[str] | None = None, workflow_id: str | None = None) -> dict[str, Any]:
+               events: list[str] | None = None, workflow_id: str | None = None,
+               require_timestamp: bool = False) -> dict[str, Any]:
         if direction not in ("in", "out"):
             raise Invalid("direction is 'in' or 'out'.")
         if direction == "out":
@@ -145,7 +152,7 @@ class Webhooks:
                                 "other systems.", code="egress_blocked")
             if not url:
                 raise Invalid("An outgoing webhook needs the address to post to.")
-            url = self._check_url(url)
+            url, require_timestamp = self._check_url(url), False      # about what comes in
             events = [e for e in (events or []) if e == "*" or e in EVENT_GROUPS]
             if not events:
                 raise Invalid("Choose at least one event group.", code="no_events")
@@ -158,7 +165,8 @@ class Webhooks:
         self.engine.db.insert("webhooks", {
             "id": hid, "workspace_id": ws_id, "direction": direction, "name": name.strip()[:120], "enabled": 1,
             "secret_id": secret_id, "secret_hash": token_hash(secret), "secret_prefix": secret[:8], "url": url,
-            "events": dumps(events), "workflow_id": workflow_id, "created_by": user_id, "created_at": ts, "updated_at": ts})
+            "events": dumps(events), "workflow_id": workflow_id, "require_timestamp": int(require_timestamp),
+            "created_by": user_id, "created_at": ts, "updated_at": ts})
         self.engine.audit(ws_id, user_id, "webhook.create", hid, {"direction": direction, "name": name})
         return self.public(self._row(ws_id, hid)) | {"secret": secret}
 
@@ -177,9 +185,12 @@ class Webhooks:
                 if not events:
                     raise Invalid("Choose at least one event group.", code="no_events")
                 sets["events"] = dumps(events)
-        elif "workflow_id" in values:
-            self._check_workflow(ws_id, values["workflow_id"])
-            sets["workflow_id"] = values["workflow_id"]
+        else:
+            if "workflow_id" in values:
+                self._check_workflow(ws_id, values["workflow_id"])
+                sets["workflow_id"] = values["workflow_id"]
+            if values.get("require_timestamp") is not None:
+                sets["require_timestamp"] = int(bool(values["require_timestamp"]))
         if sets:
             sets["updated_at"] = now()
             self.engine.db.update("webhooks", hook_id, sets, workspace_id=ws_id)
@@ -223,27 +234,33 @@ class Webhooks:
         """None when the delivery proves itself, otherwise why not. Bearer secret (hash compare) or an HMAC-SHA256
         signature, both in constant time. With ``X-OfinTech-Timestamp`` the signature covers ``<timestamp>.<body>``
         and the timestamp must be within five minutes, so a captured delivery stops working; without it the
-        signature covers the body alone, as senders built for GitHub-style signatures expect."""
+        signature covers the body alone, as senders built for GitHub-style signatures expect. A hook that requires the
+        timestamp refuses both forms that carry no signed one, the bearer secret and the signature of the body alone."""
+        signature, stamp = _signature(headers), headers.get("x-ofintech-timestamp")
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
-            ok = hmac.compare_digest(token_hash(auth[7:].strip()), row["secret_hash"] or "")
-            return None if ok else "missing or wrong secret"
-        signature = headers.get("x-ofintech-signature-256") or headers.get("x-hub-signature-256") or ""
+            if not hmac.compare_digest(token_hash(auth[7:].strip()), row["secret_hash"] or ""):
+                return "missing or wrong secret"
+            if not row["require_timestamp"]:
+                return None
+            if stamp is None or not signature:
+                return NO_TIMESTAMP
         if not signature.startswith("sha256="):
             return "missing or wrong secret"
-        stamp = headers.get("x-ofintech-timestamp")
         signed = body if stamp is None else stamp.encode() + b"." + body
         if not hmac.compare_digest(signature, "sha256=" + hmac_sha256_hex(self._secret(row), signed)):
             return "missing or wrong secret"
+        if stamp is None and row["require_timestamp"]:
+            return NO_TIMESTAMP
         if stamp is not None and not (stamp.isdecimal() and abs(time.time() - int(stamp)) <= SIGNED_WINDOW):
             return "timestamp too old or in the future"
         return None
 
     def first_delivery(self, row: dict[str, Any], headers: dict[str, str]) -> bool:
         """False when this exact timestamped signature was accepted already: a replay inside the five minutes."""
-        if "x-ofintech-timestamp" not in headers:
+        signature = _signature(headers)
+        if "x-ofintech-timestamp" not in headers or not signature:      # a time nobody signed identifies nothing
             return True
-        signature = headers.get("x-ofintech-signature-256") or headers.get("x-hub-signature-256") or ""
         return self._signed.first(f"{row['id']}:{signature}")
 
     def rate_limited(self, hook_id: str) -> bool:

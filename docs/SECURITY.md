@@ -186,10 +186,12 @@
   judged by the address inside and refused.
 
 **Webhooks.**
-- Telegram: a secret token header. WhatsApp: an HMAC-SHA256 signature with the app secret.
+- Telegram: a secret token header. WhatsApp: an HMAC-SHA256 signature with the app secret. Each update and message id
+  is acted on once in 24 hours, also across a restart.
 - OAuth `state` is single-use and expires after 15 minutes. PKCE is used where the provider supports it.
 - Connections → Webhooks (WEBHOOKS.md): secrets of 30 random bytes shown once, stored encrypted and compared in
   constant time (bearer or HMAC-SHA256 of the body for incoming; every outgoing delivery signed with HMAC-SHA256);
+  an incoming webhook can require a signed timestamp, and then takes no delivery that could be replayed;
   256 KB and 60 deliveries a minute per incoming webhook, 64 KB per outgoing payload with credential-like keys
   removed; outgoing addresses follow the outbound-request rules and redirects are not followed; the last 500
   deliveries are kept; every change is audited and events about webhooks are never sent through them.
