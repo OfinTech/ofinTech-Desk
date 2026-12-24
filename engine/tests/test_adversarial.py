@@ -49,6 +49,45 @@ class NetworkPolicyEvasion(unittest.TestCase):
                 self._get(guard, url)
         self.assertEqual(seen, [])
 
+    # (an address that carries an internal IPv4 address, one that carries a public one), for each kind of relay
+    RELAYED = [
+        ("2002:7f00:1::", "2002:808:808::1"),                                                       # 6to4
+        ("64:ff9b::a00:1", "64:ff9b::808:808"),                                                     # NAT64
+        ("64:ff9b::a9fe:a9fe", "64:ff9b::101:101"),
+        ("64:ff9b:1::a00:1", "64:ff9b:1::808:808"),                                                 # own NAT64 prefix: /96
+        ("64:ff9b:1:fffe::c0a8:101", "64:ff9b:1:a00::808:808"),
+        ("64:ff9b:1:a00:0:100::", "64:ff9b:1:808:8:800::"),                                         # /48
+        ("64:ff9b:1:ab0a::1:0:0", "64:ff9b:1:ab08:8:808::"),                                        # /56
+        ("64:ff9b:1:abcd:a:0:100:0", "64:ff9b:1:abcd:8:808:800:0"),                                 # /64
+        ("2001:0:4136:e378:8000:63bf:f5ff:fffe", "2001:0:4136:e378:8000:63bf:f7f7:f7f7"),           # Teredo: the client
+        ("2001:0:a00:1:8000:63bf:f7f7:f7f7", "2001:0:808:808:8000:63bf:f7f7:f7f7"),                 # Teredo: the server
+    ]
+
+    def test_the_ipv4_address_inside_a_relay_address_decides(self) -> None:
+        from desk_engine.egress import EgressBlocked, host_internal
+        from desk_engine.errors import Invalid
+        from desk_engine.security import check_outbound_url
+
+        guard, seen = self._guard()
+        for internal, public in self.RELAYED:
+            with self.assertRaises(EgressBlocked, msg=internal):
+                self._get(guard, f"http://[{internal}]/")
+            self.assertEqual(self._get(guard, f"http://[{public}]/"), 200, public)
+            for address, refused in ((internal, True), (public, False)):
+                answer = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, 0, 0, 0))]
+                with mock.patch("desk_engine.egress.socket.getaddrinfo", return_value=answer):
+                    if refused:
+                        with self.assertRaises(EgressBlocked, msg=address):
+                            self._get(guard, "http://relayed.example.test/")
+                        with self.assertRaises(Invalid, msg=address):
+                            check_outbound_url("https://relayed.example.test/", allow_private=False)
+                    else:
+                        self.assertEqual(self._get(guard, "http://relayed.example.test/"), 200, address)
+                        check_outbound_url("https://relayed.example.test/", allow_private=False)
+                # a sealed server may only reach its own network, and a relay is not on it
+                self.assertFalse(host_internal(address), address)
+        self.assertEqual(len(seen), 2 * len(self.RELAYED))
+
     def test_a_name_that_resolves_to_a_private_address_is_blocked(self) -> None:
         """nip.io-style names and DNS rebinding: whatever the name, the resolved address decides."""
         from desk_engine.egress import EgressBlocked
