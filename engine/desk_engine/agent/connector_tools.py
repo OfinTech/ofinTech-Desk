@@ -204,6 +204,10 @@ async def _import_bytes(ctx: ToolContext, content: bytes, filename: str, name: s
             + ", ".join(f"{c['name']} [{c['type']}]" for c in ds["columns"]))
     if others:
         text += f". Other sheets not imported: {', '.join(others)}"
+    if shaped.assumed:                 # the Data page shows a preview before it imports; here nobody has seen one
+        written, read = shaped.assumed
+        text += (f". Nothing in the file shows which mark is the decimal one: “{written}” was read as {read:g}. Tell the "
+                 "user; if that is wrong, import the file on the Data page with the decimal separator set")
     return ToolOutput(text, [{"type": "link", "kind": "dataset", "id": ds["id"], "label": ds["name"]}],
                       {"dataset_id": ds["id"]})
 

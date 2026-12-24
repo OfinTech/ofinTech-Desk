@@ -20,6 +20,11 @@ MAX_COLS = 200
 _NUM_CLEAN = re.compile(r"[\s '’]")
 _CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
+_US_NUMBER = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$")
+# One mark before exactly three digits: "12,500" is twelve thousand five hundred or twelve and a half.
+_LONE_MARK = re.compile(r"^-?[1-9]\d{0,2}[.,]\d{3}$")
+# Three decimals after a point, and no other way to read it: a nought groups nothing, and a comma did the grouping.
+_THREE_AFTER_POINT = re.compile(r"^-?0\.\d{3}$|^-?\d{1,3}(,\d{3})+\.\d{3}$")
 _MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
 _MONTH_HEADER = re.compile(r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s\-/']*(\d{2,4})?$", re.I)
@@ -176,6 +181,9 @@ class Table:
     header_row: int = 0
     columns: list[Column] = field(default_factory=list)
     rows: list[list[Any]] = field(default_factory=list)
+    delimiter: str = ""   # what separates the fields of a text file; "" for a workbook
+    # The first number whose comma or point nothing in the file settled: as it is written, and as it was read.
+    assumed: tuple[str, float] | None = None
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -184,7 +192,8 @@ class Table:
 def read_workbook(data: bytes, filename: str) -> list[Table]:
     lower = filename.lower()
     if lower.endswith((".csv", ".txt", ".tsv")):
-        return [Table(name=filename.rsplit(".", 1)[0], raw=_read_csv(data))]
+        raw, delimiter = _read_csv(data)
+        return [Table(name=filename.rsplit(".", 1)[0], raw=raw, delimiter=delimiter)]
     if lower.endswith((".xlsx", ".xlsm")):
         return _read_xlsx(data)
     if lower.endswith(".xls"):
@@ -193,7 +202,7 @@ def read_workbook(data: bytes, filename: str) -> list[Table]:
     raise Invalid("Upload an .xlsx, .xlsm or .csv file.", code="unsupported_file")
 
 
-def _read_csv(data: bytes) -> list[list[Any]]:
+def _read_csv(data: bytes) -> tuple[list[list[Any]], str]:
     for encoding in ("utf-8-sig", "cp1252", "latin-1"):
         try:
             text = data.decode(encoding)
@@ -215,7 +224,7 @@ def _read_csv(data: bytes) -> list[list[Any]]:
         if i > MAX_ROWS:
             break
         rows.append(row[:MAX_COLS])
-    return rows
+    return rows, dialect.delimiter
 
 
 def _read_xlsx(data: bytes) -> list[Table]:
@@ -289,17 +298,62 @@ def infer_type(values: list[Any], decimal_comma: bool, date_order: str) -> str:
     return "text"
 
 
-def guess_decimal_comma(raw: list[list[Any]]) -> bool:
-    eu = us = 0
+def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool, bool]:
+    """Whether the comma is the decimal mark of a file, and whether anything in the file shows which mark is.
+
+    One answer for the whole file, because "12,500" alone reads both ways. The larger number of figures written one way
+    or the other decides: "1,234.50" and "12.5" against "1.234,50" and "12,5". The two that read both ways:
+
+    * "12,500" counts as a decimal comma only when something else says so: another figure with one, points between the
+      thousands, or semicolons between the fields, which is what a spreadsheet writes where the comma is the decimal
+      mark. Without that the comma separates thousands.
+    * "1.000" counts as thousands, unless "0.750" or "1,250.500" shows that the file writes three decimals after a
+      point and nothing in it has a decimal comma.
+
+    A figure with a currency, a side, spaces or a percent sign is asked only when no plain one counts: it may be quoted
+    from elsewhere ("USD 10.50" beside "9,20").
+    """
+    plain, dressed = [0, 0], [0, 0]           # figures that show [a decimal point, a decimal comma]
+    lone_commas = lone_points = noughts = three_after_point = 0
     for row in raw[:500]:
         for v in row:
-            if isinstance(v, str):
-                s = v.strip()
-                if _EU_NUMBER.match(s):
-                    eu += 1
-                elif re.match(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$", s):
-                    us += 1
-    return eu > us
+            if not isinstance(v, str) or not ("," in v or "." in v or not v.isascii()):
+                continue
+            s = v.strip()
+            figure = _figure_in(s)
+            tally = plain if figure == s else dressed
+            if _LONE_MARK.match(figure):
+                if tally is plain:            # "$3.459" and "12,500 EUR" say no more than they do without the currency
+                    lone_commas += "," in figure
+                    lone_points += "." in figure
+            elif _THREE_AFTER_POINT.match(figure):
+                three_after_point += tally is plain
+                if tally is plain and "," not in figure:
+                    noughts += 1
+                else:
+                    tally[0] += 1
+            elif _EU_NUMBER.match(figure):
+                tally[1] += 1
+            elif _US_NUMBER.match(figure):
+                tally[0] += 1
+    shown = bool(any(plain) or noughts or (lone_commas and delimiter == ";") or (any(dressed) and not lone_points))
+    if three_after_point and not plain[1]:
+        plain[0] += noughts
+        lone_points = 0
+    else:
+        lone_points += noughts
+    if plain[1] or dressed[1] or lone_points or delimiter == ";":
+        plain[1] += lone_points + lone_commas
+    point, comma = plain if any(plain) else dressed
+    return comma > point, shown
+
+
+def _figure_in(s: str) -> str:
+    """The digits and marks of a cell that is a number, without its currency, sign, side or spaces; the cell as it is
+    when it is not one."""
+    if _EU_NUMBER.match(s) or _US_NUMBER.match(s) or (parse_number(s) is None and parse_number(s, True) is None):
+        return s
+    return re.sub(r"[^\d.,]", "", _arabic_digits(s))
 
 
 def guess_date_order(raw: list[list[Any]]) -> str:
@@ -321,7 +375,7 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
     hr = detect_header_row(raw) if header_row is None else header_row
     if hr >= len(raw):
         raise Invalid("Header row is beyond the end of the sheet.")
-    dc = guess_decimal_comma(raw) if decimal_comma is None else decimal_comma
+    dc, shown = guess_decimal_comma(raw, table.delimiter) if decimal_comma is None else (decimal_comma, True)
     order = guess_date_order(raw) if date_order in (None, "auto") else date_order
     header = raw[hr]
     width = max((len(r) for r in raw[hr:hr + 1000]), default=0)
@@ -338,7 +392,10 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
     rows = []
     for r in body:
         rows.append([convert(r[src_i], col.type, dc, order) for src_i, col in zip(keep, columns, strict=True)])
-    return Table(table.name, raw, hr, columns, rows)
+    assumed = None if shown else next(
+        ((r[i].strip(), row[k]) for r, row in zip(body[:500], rows, strict=False) for k, i in enumerate(keep)
+         if columns[k].type == "number" and isinstance(r[i], str) and _LONE_MARK.match(r[i].strip())), None)
+    return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed)
 
 
 def _header_text(v: Any) -> str:
@@ -404,7 +461,7 @@ def unpivot(table: Table, id_columns: list[str], value_name: str = "Amount",
                     continue
             period = period_dates[c.name].isoformat() if all_dates else c.name
             rows.append([*ids, period, float(v)])
-    return Table(table.name, table.raw, table.header_row, cols, rows)
+    return Table(table.name, table.raw, table.header_row, cols, rows, table.delimiter, table.assumed)
 
 
 def preview(table: Table, limit: int = 20) -> dict[str, Any]:

@@ -59,6 +59,13 @@ migrations are applied automatically on start-up and are never rewritten once re
   close could show "Reconciled" without it. The month-end close now lists these rows, and the bank check stays a
   warning while there are any.
 
+- **An imported file with whole amounts such as `12,500` is read in thousands.** Under Data and in the assistant's
+  import they became 12.5, and with an amount over a million in the file the column became text. The comma is now the
+  decimal mark only when the file shows it: another number with a decimal comma, points between the thousands, or
+  semicolons between the fields. `0.125` is no longer read as 125, nor `1.200,00 €` as 1.2. A file with nothing but
+  three decimals after a comma (`12,500` for twelve and a half) now needs **Decimal separator** set. The assistant says
+  when nothing in the file settled it. Bank statements are read as before.
+
 ## 1.6.0 — 2026-12-20
 
 ### Added
