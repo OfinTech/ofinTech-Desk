@@ -117,6 +117,7 @@ function unreadText(r: any): string {
   switch (r.reason) {
     case "amount": return tr("Row {0}: “{1}” could not be read as an amount", { 0: r.row, 1: r.cell });
     case "no_date": return tr("Row {0}: there is no date", { 0: r.row });
+    case "direction": return tr("Row {0}: nothing settles whether “{1}” is money in or money out", { 0: r.row, 1: r.cell });
     default: return tr("Row {0}: “{1}” could not be read as a date", { 0: r.row, 1: r.cell });
   }
 }

@@ -1407,6 +1407,7 @@ const d: Record<string, string> = {
   "Rows with money on them that could not be read, and are not in the figures below: {0}. Correct them in the file and add it again.": "Filas con importes que no se pudieron leer y no están en las cifras de abajo: {0}. Corríjalas en el archivo y añádalo de nuevo.",
   "Row {0}: “{1}” could not be read as an amount": "Fila {0}: «{1}» no se pudo leer como importe",
   "Row {0}: there is no date": "Fila {0}: no hay fecha",
+  "Row {0}: nothing settles whether “{1}” is money in or money out": "Fila {0}: nada indica si «{1}» es una entrada o una salida de dinero",
   "Row {0}: “{1}” could not be read as a date": "Fila {0}: «{1}» no se pudo leer como fecha",
   "Bank account": "Cuenta bancaria",
   "The busiest bank account": "La cuenta bancaria con más movimientos",

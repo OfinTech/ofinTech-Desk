@@ -20,6 +20,8 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ..costcentres.rules import norm
+from ..data.marks import Marks, find_marks
 from ..errors import Invalid
 
 WINDOW_DAYS = 3
@@ -120,8 +122,23 @@ def _num(v: Any) -> float | None:
     return -n if neg else n
 
 
-def statement_lines(rows: list[list[Any]], cols: dict[str, int]) -> tuple[list[dict[str, Any]], int]:
-    """The statement's rows as movements and balances, and how many rows had no readable date."""
+def _signed_column(cols: dict[str, int]) -> bool:
+    return "amount" in cols and not ({"money_in", "money_out"} & set(cols))
+
+
+def mark_of(columns: list[dict[str, Any]], rows: list[list[Any]], cols: dict[str, int]) -> Marks | None:
+    """The debit and credit marks beside an amount without a sign, found by what the rows say (data/marks.py)."""
+    if not _signed_column(cols):
+        return None
+    dated = [r for r in rows if _day(r[cols["date"]]) is not None]
+    return find_marks([norm(c.get("name")) for c in columns], dated, [_num(r[cols["amount"]]) for r in dated],
+                      cols["amount"], cols.get("balance"))
+
+
+def statement_lines(rows: list[list[Any]], cols: dict[str, int],
+                    marks: Marks | None = None) -> tuple[list[dict[str, Any]], int]:
+    """The statement's rows as movements and balances, and how many were left out: no date that can be read, or an
+    amount with nothing to say whether it is money in or money out."""
     out: list[dict[str, Any]] = []
     unread = 0
     for n, row in enumerate(rows, start=1):
@@ -130,8 +147,14 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int]) -> tuple[list[d
             unread += 1
             continue
         money_in = money_out = 0.0
-        if "amount" in cols and not ({"money_in", "money_out"} & set(cols)):
+        if _signed_column(cols):
             amount = _num(row[cols["amount"]]) or 0.0
+            if marks and abs(amount) >= 0.005:
+                known = marks.amount(amount, row[marks.column])
+                if known is None:
+                    unread += 1
+                    continue
+                amount = known
             money_in, money_out = (amount, 0.0) if amount >= 0 else (0.0, -amount)
         else:
             money_in = abs(_num(row[cols["money_in"]]) or 0.0) if "money_in" in cols else 0.0

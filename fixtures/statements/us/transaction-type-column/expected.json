@@ -1,0 +1,14 @@
+{
+  "about": "\"Transaction Amount\" without a sign, and Debit or Credit under \"Transaction Type\" before it. Dates month first with a two-digit year, the newest line first. The columns Capital One writes for a checking account.",
+  "country": "us",
+  "bank": "Copper Basin Bank (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 7,
+    "first_date": "2026-11-03",
+    "last_date": "2026-11-30",
+    "total": -1968.90,
+    "closing": { "date": "2026-11-30", "amount": 7031.10 }
+  }
+}

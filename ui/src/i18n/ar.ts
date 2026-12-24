@@ -1407,6 +1407,7 @@ const d: Record<string, string> = {
   "Rows with money on them that could not be read, and are not in the figures below: {0}. Correct them in the file and add it again.": "صفوف تحمل مبالغ تعذّرت قراءتها ولم تُحتسب في الأرقام أدناه: {0}. صحّحها في الملف ثم أضفه من جديد.",
   "Row {0}: “{1}” could not be read as an amount": "الصف {0}: تعذّرت قراءة «{1}» كمبلغ",
   "Row {0}: there is no date": "الصف {0}: لا يوجد تاريخ",
+  "Row {0}: nothing settles whether “{1}” is money in or money out": "الصف {0}: لا يتضح هل «{1}» مبلغ داخل أم خارج",
   "Row {0}: “{1}” could not be read as a date": "الصف {0}: تعذّرت قراءة «{1}» كتاريخ",
   "Bank account": "الحساب البنكي",
   "The busiest bank account": "الحساب البنكي الأكثر حركة",

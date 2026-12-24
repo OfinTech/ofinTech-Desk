@@ -84,6 +84,13 @@ sides of the money, "Debit" and "Credit" or "Debit Amount" and "Credit Amount", 
 neither is taken for a signed amount. A column headed "Description" is read before "Details", "Reference" and the
 other names for it, and a date, amount or balance column is never shown as the description.
 
+**Debit or credit in a column of its own.** When the amount has no sign, a column that holds only debit and credit marks
+gives it one: a debit is money out, a credit money in. The column is known by its cells (`DR`/`CR`, `Debit`/`Credit`,
+`DBIT`/`CRDT`, `مدين`/`دائن`, `Debe`/`Haber`, `Cargo`/`Abono`) and not by its heading, so "Type" will do; a single `D` or
+`C` counts only under a heading that names both sides, such as "Dr/Cr". Of two such columns the one nearest the amount is
+read, because some banks mark the balance too. When any amount in the column is negative the amounts have signs of
+their own, and no sign is ever turned.
+
 **Dates written as numbers.** `04/07/2026` is the 4th of July or the 7th of April, and only a date with a number
 above 12 in it says which. The statement is read in one order throughout, settled by the dates in its own date
 column: a single `04/19/2026` makes every date in the file month first. A date shows the order only when it is a
@@ -102,6 +109,8 @@ the figures, and the screen says so: how many there are, and for the first twent
 - The date cannot be read: `31/04/2026`, `Pending`, or a Hijri year.
 - There is no date.
 - The amount cannot be read: `25.00*`, `#REF!`.
+- Nothing settles whether the amount is money in or money out: its debit or credit mark is missing or unknown, or says
+  the opposite of its sign.
 
 While there is such a row, the bank check stays a warning even when the lines that were read reconcile. The closing
 balance is taken from the last line that was read, so without the last row of the file the two sides can agree on a

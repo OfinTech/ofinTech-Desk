@@ -106,9 +106,9 @@ def _loose(names: list[str], words: list[str], skip: Collection[int] = ()) -> in
                  and any(n.startswith(w) or f" {w}" in f" {n}" for w in words)), None)
 
 
-def _col(names: list[str], words: list[str]) -> int | None:
-    i = _exact(names, words)               # exact header first
-    return i if i is not None else _loose(names, words)
+def _col(names: list[str], words: list[str], skip: Collection[int] = ()) -> int | None:
+    i = _exact(names, words, skip)         # exact header first
+    return i if i is not None else _loose(names, words, skip)
 
 
 def _says(name: str, words: list[str]) -> bool:
@@ -194,8 +194,12 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     from the date column; ``country`` is the workspace's, and decides only when the file shows nothing.
 
     A row of the table that has money on it and cannot be read is not a line, and is never dropped in silence:
-    ``unread`` counts these rows and keeps the first of them, each with its place in the file and the reason."""
+    ``unread`` counts these rows and keeps the first of them, each with its place in the file and the reason.
+
+    An amount without a sign beside a column of debit and credit marks gets its direction from the mark
+    (``data/marks.py``). When nothing settles it the row is one that cannot be read: "direction"."""
     from ..data.importer import date_readings, parse_date, read_workbook
+    from ..data.marks import find_marks, holds_marks
 
     if is_ofx(data, filename):
         return read_ofx(data)
@@ -207,13 +211,20 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
              "desc_first": [norm(w) for w in DESC_FIRST],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],
              "in": [norm(w) for w in IN_WORDS], "balance": [norm(w) for w in BALANCE_WORDS]}
+    directionless = False
     for table in read_workbook(data, filename):
         for hi, row in enumerate(table.raw[:30]):
             names = [norm(str(v or "").strip()) for v in row]
             c_date = _col(names, words["date"])
             if c_date is None:
                 continue
-            c_amt, c_out, c_in = _col(names, words["amount"]), _col(names, words["out"]), _col(names, words["in"])
+            # Only a row with a date is a line: a heading repeated on a new page or a note under the table says
+            # nothing about what a column holds.
+            dated = [list(r) + [None] * len(names) for r in table.raw[hi + 1:]
+                     if len(r) > c_date and parse_date(r[c_date]) is not None]
+            # A column of DR and CR is never the amount, though "Debit/Credit" is one of the names for it.
+            marked = {i for i, n in enumerate(names) if i != c_date and holds_marks(n, [r[i] for r in dated])}
+            c_amt, c_out, c_in = (_col(names, words[w], marked) for w in ("amount", "out", "in"))
             if c_amt is not None and names[c_amt] not in words["amount"]:
                 # Found by a word inside its heading only. "Debit Amount" says amount and is one side of the money:
                 # taken for the signed amount, it read every payment as money in and dropped every receipt. Two
@@ -223,8 +234,11 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                     c_amt, (c_out, c_in) = None, pair
             if c_amt is None and (c_out is None or c_in is None):
                 continue
-            c_bal = _col(names, words["balance"])
-            taken = {c for c in (c_date, c_bal, *((c_out, c_in) if c_amt is None else (c_amt,))) if c is not None}
+            c_bal = _col(names, words["balance"], marked)
+            marks = find_marks(names, dated, [_figure(r[c_amt]) for r in dated], c_amt, c_bal,
+                               marked) if c_amt is not None else None
+            taken = {c for c in (c_date, c_bal, marks.column if marks else None,
+                                 *((c_out, c_in) if c_amt is None else (c_amt,))) if c is not None}
             c_desc = _description(names, words, taken)
             lines: list[dict[str, Any]] = []
             unread, unread_rows = 0, []
@@ -246,18 +260,22 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                     d = None
                 if c_amt is not None:
                     money = [raw[c_amt]]
-                    amount = _figure(raw[c_amt])
+                    figure = amount = _figure(raw[c_amt])
+                    if marks and figure:
+                        amount = marks.amount(figure, raw[marks.column])
                 else:
                     money = [raw[c_out], raw[c_in]]
                     out_v, in_v = _figure(raw[c_out]) or 0.0, _figure(raw[c_in]) or 0.0
-                    amount = in_v - abs(out_v) if (out_v or in_v) else None
+                    figure = amount = in_v - abs(out_v) if (out_v or in_v) else None
                 text = str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else ""
                 if d is None or amount is None or abs(amount) < 0.005:
-                    why = _unread(d, amount, raw[c_date], money)
+                    why = _unread(d, figure, raw[c_date], money)
+                    if d is not None and amount is None and figure is not None and abs(figure) >= 0.005:
+                        why, directionless = "direction", True
                     if why and not (d is None and _adds_up_the_lines(raw, money, lines)):
                         unread += 1
                         if len(unread_rows) < UNREAD_SHOWN:
-                            cell = raw[c_date] if why != "amount" else next(
+                            cell = money[0] if why == "direction" else raw[c_date] if why != "amount" else next(
                                 c for c in money if _written(c) and _figure(c) is None)
                             unread_rows.append({"row": n, "reason": why, "cell": _written(cell)[:40],
                                                 "date": d.isoformat() if d else None,
@@ -279,6 +297,9 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
                     "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
                     "date_order": order, "unread": {"count": unread, "rows": unread_rows}}
+    if directionless:
+        raise Invalid("No line of this statement says whether it is money in or money out: the debit and credit marks "
+                      "are missing, or say the opposite of the signs of the amounts.", code="not_a_statement")
     raise Invalid("No bank statement table was found: the file needs a date column and either an amount column or "
                   "money-in and money-out columns, under a header row.", code="not_a_statement")
 

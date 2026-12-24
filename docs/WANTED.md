@@ -20,16 +20,17 @@ rather not open a pull request, the issue form
 [*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=statement-not-read.yml)
 asks for the top of the file with invented figures and what the file says.
 
-Fifteen shapes are in the corpus: three examples, `sa`, `np`, a `gb` workbook whose statement is the second tab, a `gb`
+Seventeen shapes are in the corpus: three examples, `sa`, `np`, an `ae` file with `DR` or `CR` in a column of its own, a
+`us` checking account with Debit or Credit under "Transaction Type", a `gb` workbook whose statement is the second tab, a `gb`
 file with "Debit Amount" and "Credit Amount" columns, a `us` checking account with a "Details" column before the
-description, three OFX and QFX files (`us` and `gb`), and two camt.053 and two MT940 files (`nl` and `de`). The `us` and
-`gb` rows below are still open because their other banks write other columns; nothing else in the table has been read:
+description, three OFX and QFX files (`us` and `gb`), and two camt.053 and two MT940 files (`nl` and `de`). The `us`,
+`gb` and `ae` rows below are still open because their other banks write other columns; nothing else in the table has been read:
 
 | Wanted | Why it is awkward |
 |---|---|
 | **`us`** — checking and business accounts | one signed column, or deposits/withdrawals split; `MM/DD/YYYY` |
 | **`gb`** — current and business accounts | `DD/MM/YYYY`, which is the same ten characters meaning another day |
-| **`ae`**, **`kw`**, **`qa`**, **`bh`**, **`om`** | Arabic and English headers in one file, `CR`/`DR` in a column of its own |
+| **`ae`**, **`kw`**, **`qa`**, **`bh`**, **`om`** | Arabic and English headers in one file, `CR`/`DR` in a column of its own (one `ae` file with both is in the corpus) |
 | **`eg`**, **`jo`**, **`lb`** | Arabic headers, Arabic-Indic digits, three decimal places in some currencies |
 | **`in`**, **`pk`** | lakh/crore grouping (`1,23,456.00`) |
 | **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines |

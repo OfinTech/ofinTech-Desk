@@ -488,7 +488,9 @@ async def _bank_reconciliation(ctx: ToolContext, a: dict[str, Any]) -> ToolOutpu
         lines.append("The ledger has several bank and cash accounts and all are included; name one with account to "
                      "reconcile it alone.")
     if r["statement"]["unread_rows"]:
-        lines.append(f"{r['statement']['unread_rows']} statement rows had no date that could be read and were left out.")
+        lines.append(f"{r['statement']['unread_rows']} statement rows were left out: no date that could be read"
+                     + (", or a debit or credit mark that is missing, unknown or against the sign of the amount."
+                        if "mark" in r["statement"]["columns"] else "."))
     lines.append("Nothing was posted or changed." + _provenance_note(r))
     cols = [{"key": "where", "label": "Where", "format": "text"}, {"key": "date", "label": "Date", "format": "date"},
             {"key": "ref", "label": "Entry or row", "format": "text"},
