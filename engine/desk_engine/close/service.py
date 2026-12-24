@@ -300,6 +300,10 @@ class Close:
         elif n_open(bank_entries) or n_open(unknown):
             add("bank", "todo", f"Reconciles; {n_open(bank_entries) + n_open(unknown)} statement items still to "
                                 "decide or review.", state="open", **bd)
+        elif b.get("unread"):
+            # The rows read can agree with a balance that was read too early: the last row is where it comes from.
+            add("bank", "warn", "The lines that were read reconcile, but rows of the statement with money on them could "
+                                f"not be read: {b['unread']}.", state="unread", **bd, unread=b["unread"])
         else:
             add("bank", "ok", f"Reconciled: {b['matched']} lines matched, {len(b['ledger_only'])} in the ledger "
                               f"not yet on the statement, no unexplained difference.", state="ok", **bd)
@@ -459,7 +463,8 @@ class Close:
                           "file_closing": stmt["parsed"].get("closing"), "lines": len(stmt["parsed"]["lines"]),
                           "first_date": stmt["parsed"]["first_date"], "last_date": stmt["parsed"]["last_date"],
                           "date_order": stmt["parsed"].get("date_order"),
-                          "left_out": sum((stmt["parsed"].get("left_out") or {}).values())}
+                          "left_out": sum((stmt["parsed"].get("left_out") or {}).values()),
+                          "unread": stmt["parsed"].get("unread") or {"count": 0, "rows": []}}
             if stmt else None,
             "items": [{k: i[k] for k in ("id", "kind", "status", "note", "data", "decided_at")}
                       | {"decided_by_name": i["decided_by_name"]} for i in items],

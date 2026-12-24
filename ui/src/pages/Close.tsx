@@ -113,6 +113,14 @@ function RunList(): ReactNode {
 }
 
 // ---- one month -----------------------------------------------------------------------------------------------------
+function unreadText(r: any): string {
+  switch (r.reason) {
+    case "amount": return tr("Row {0}: “{1}” could not be read as an amount", { 0: r.row, 1: r.cell });
+    case "no_date": return tr("Row {0}: there is no date", { 0: r.row });
+    default: return tr("Row {0}: “{1}” could not be read as a date", { 0: r.row, 1: r.cell });
+  }
+}
+
 function checkText(c: any): string {
   const d = c.data || {};
   switch (c.key) {
@@ -126,6 +134,7 @@ function checkText(c: any): string {
         case "none": return tr("Add the month's bank statement to match it to the ledger.");
         case "no_balance": return tr("{0} of {1} statement lines matched. Add the closing balance to finish the reconciliation.", { 0: d.matched, 1: d.lines });
         case "difference": return tr("Unexplained difference of {0} after the reconciling items.", { 0: fmtNumber(d.difference) });
+        case "unread": return tr("The lines that were read reconcile, but rows of the statement with money on them could not be read: {0}.", { 0: d.unread });
         case "open": return tr("Reconciles; {0} statement items still to decide or review.", { 0: d.open });
         default: return tr("Reconciled: {0} lines matched, {1} in the ledger not yet on the statement.", { 0: d.matched, 1: d.outstanding });
       }
@@ -400,6 +409,15 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
           : tr("No date in this statement shows whether the day or the month comes first. It was read day first. Check the dates above.")}</div>
       )}
       {v.statement?.left_out > 0 && <p className="xs muted">{tr("Entries in the file left out because they are not in the booked balance: {0}.", { 0: v.statement.left_out })}</p>}
+      {v.statement?.unread?.count > 0 && (
+        <div className="notice warn">
+          {tr("Rows with money on them that could not be read, and are not in the figures below: {0}. Correct them in the file and add it again.", { 0: v.statement.unread.count })}
+          <ul className="plain small">
+            {v.statement.unread.rows.map((r: any) => <li key={r.row}>{unreadText(r)}{r.description && ` · ${r.description}`}{r.amount != null && ` · ${fmtMoney(r.amount, cur)}`}</li>)}
+            {v.statement.unread.count > v.statement.unread.rows.length && <li className="muted xs">{tr("and {0} more", { 0: v.statement.unread.count - v.statement.unread.rows.length })}</li>}
+          </ul>
+        </div>
+      )}
       {b && (
         <div className="cc-cols">
           <table className="ledger">
