@@ -28,6 +28,9 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Confirmation e-mails to one address are limited.** Repeated Google sign-in attempts against an unconfirmed
+  account sent one e-mail each. An address now gets at most one confirmation link in five minutes and five a day.
+
 - **A bank statement with "Debit Amount" and "Credit Amount" columns is read as money out and money in.** The first of
   the two was taken for one signed amount, so payments were read as money in and receipts were left out. The
   description is now taken from "Description" before "Details" or "Reference", and never from a date, amount or
@@ -37,6 +40,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   so `2002:7f00:1::` (127.0.0.1) and `64:ff9b::a00:1` (10.0.0.1) passed the outbound-request rules. The address inside
   now decides, when a URL is saved and on every request. Saving a URL whose host has a public NAT64 address works; it
   was refused as a reserved address. A sealed server still refuses all of these addresses.
+
+- **A row of an Excel or CSV bank statement that cannot be read is counted and shown with its reason.** A row with money
+  on it and a date such as `31/04/2026`, no date, or an amount such as `25.00*` was left out with nothing said, and the
+  close could show "Reconciled" without it. The month-end close now lists these rows, and the bank check stays a
+  warning while there are any.
 
 ## 1.6.0 — 2026-12-20
 

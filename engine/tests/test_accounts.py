@@ -467,6 +467,29 @@ class GoogleDoesNotJoinUnconfirmedAccounts(unittest.TestCase):
         self.assertEqual(r.status_code, 303)
         self.assertEqual(self.h.engine.db.scalar("SELECT google_sub FROM users WHERE email = 'v@x.test'"), "g-victim")
 
+    def test_confirmation_email_to_one_address_is_limited(self) -> None:
+        self.client().post("/api/auth/signup", json={"email": "v@x.test", "name": "Vee", "password": PW})
+        sent = self.h.engine.mailer.sent
+
+        def to_victim() -> int:
+            return sum(m["To"] == "v@x.test" for m in sent)
+
+        def age(seconds: int) -> None:
+            with self.h.engine.db.tx() as c:
+                c.execute("UPDATE email_verifications SET created_at = created_at - ?", (seconds,))
+
+        for _ in range(3):
+            r = self.google()
+            self.assertIn("confirmation link sent to this address", r.text)
+        self.assertEqual(to_victim(), 1)  # the one sent at sign-up
+        for _ in range(8):
+            age(10 * 60)
+            self.google()
+        self.assertEqual(to_victim(), 5)  # no more than five a day
+        age(86400)
+        self.google()
+        self.assertEqual(to_victim(), 6)
+
     def test_without_email_the_account_still_signs_in_but_is_never_joined(self) -> None:
         self.h.engine.mailer = Mailer()
         before = self.h.engine.db.scalar("SELECT COUNT(*) FROM email_verifications")

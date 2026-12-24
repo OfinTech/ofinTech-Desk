@@ -160,12 +160,21 @@ def signup_user(engine: Any, *, email: str, name: str, password: str, invite_tok
     return uid
 
 
+VERIFY_WINDOW = 5 * 60  # seconds between two confirmation links to one address
+VERIFY_PER_DAY = 5
+
+
 async def send_verification(engine: Any, user_id: str, email: str) -> None:
     """Mails a one-time link that confirms the account's address. Without e-mail on the server the account stays
-    unconfirmed: it signs in with its password as before, but Google sign-in never joins it."""
+    unconfirmed: it signs in with its password as before, but Google sign-in never joins it. An address gets at most
+    one link per VERIFY_WINDOW and VERIFY_PER_DAY a day; a call over that sends nothing."""
     from ..mail import verify_text
 
     if not engine.mailer.configured:
+        return
+    last, today = engine.db.one("SELECT MAX(created_at) AS last, COUNT(*) AS today FROM email_verifications "
+                                "WHERE user_id = ? AND created_at > ?", (user_id, now() - 86400)).values()
+    if today >= VERIFY_PER_DAY or (last and last > now() - VERIFY_WINDOW):
         return
     token = new_token(32)
     engine.db.insert("email_verifications", {"token_hash": token_hash(token), "user_id": user_id, "created_at": now(),
