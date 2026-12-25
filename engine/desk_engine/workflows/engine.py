@@ -1126,6 +1126,7 @@ class Workflows:
         # and last an agent's tries whose time has come: a time of its timetable that came just now is the newer run
         await self.engine.studio.tries(ts)
         await self.engine.studio.teams.round()  # plans that wait for an agent that was busy, or have reached a limit
+        await self.engine.studio.old_runs(ts)   # and what is older than the workspace keeps an agent's runs
 
     async def poll_email(self) -> None:
         from ..connectors.google import GoogleClient

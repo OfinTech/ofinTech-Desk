@@ -17,7 +17,7 @@ from typing import get_args
 
 from desk_engine.config import Settings
 from desk_engine.routes import studio as routes
-from desk_engine.studio import (abilities, activity, catalog, config, figures, governance, memory, performance, policy, portable, propose, review,
+from desk_engine.studio import (abilities, activity, catalog, config, figures, governance, memory, performance, policy, portable, propose, retention, review,
                                 saved, schedule, service, sources, teams, templates, trial, working)
 from desk_engine.studio.config import Output
 from desk_engine.workflows.engine import StepBase
@@ -194,6 +194,8 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(tuple(history), governance.HISTORY_ACTIONS)
         self.assertEqual(set(re.findall(r'case "([a-z.]+)":', self.block("export function historyWords(", "\n}\n"))), set(history))
         self.assertEqual(int(re.search(r"export const STOP_NOTE_CHARS = (\d+);", self.ts).group(1)), governance.NOTE_CHARS)
+        self.assertEqual([int(re.search(rf"export const RUN_DAYS_{end} = (\d+);", self.ts).group(1)) for end in ("MIN", "MAX")],
+                         [retention.DAYS_MIN, retention.DAYS_MAX])
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const DECIDES = [", "]"))),
                          ("owner_or_admin", "another_admin"))
         self.assertIn('"owner_or_admin"', inspect.getsource(service.Studio.permissions))

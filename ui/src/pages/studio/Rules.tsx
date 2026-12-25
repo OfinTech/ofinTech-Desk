@@ -1,13 +1,14 @@
 // Agent Studio: what a workspace decides for all of its agents (desk_engine/studio/governance.py). Every member
-// reads it; an admin stops every agent, lifts the stop, and decides whether a second person is asked for. The
+// reads it; an admin stops every agent, lifts the stop, and decides whether a second person is asked for and how long
+// the runs are kept, after reading how many are older than that. The
 // operator's stop is a setting of the server, shown here and lifted nowhere on these pages.
 import { useState, type ReactNode } from "react";
 import { del, get, post, put } from "../../lib/api";
 import { useApp, wsPath } from "../../lib/app";
 import { fmtRelative } from "../../lib/format";
-import { tr } from "../../lib/i18n";
-import { ErrorBox, Field, Loading, PageHead, useAction, useLoad } from "../../components/ui";
-import { SECOND_PERSON_NEEDS, STOP_NOTE_CHARS, type Governance } from "../../lib/studio";
+import { N, tr } from "../../lib/i18n";
+import { Confirm, ErrorBox, Field, Loading, PageHead, useAction, useLoad } from "../../components/ui";
+import { RUN_DAYS_MAX, RUN_DAYS_MIN, SECOND_PERSON_NEEDS, STOP_NOTE_CHARS, type Governance } from "../../lib/studio";
 import { SectionTabs, filled, translated } from "./parts";
 
 export function RulesPage(): ReactNode {
@@ -16,6 +17,8 @@ export function RulesPage(): ReactNode {
   const { busy, run } = useAction();
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
+  const [days, setDays] = useState("");
+  const [older, setOlder] = useState<{ days: number; runs: number } | null>(null);      // what is said before it is saved
   const d = g.data;
   const path = (p: string) => wsPath(ws, p);
 
@@ -31,10 +34,19 @@ export function RulesPage(): ReactNode {
     if (await run(() => translated(put<Governance>(path("/agent-governance"), { second_person: on })))) g.reload();
   }
 
+  const wanted = /^[0-9]{1,5}$/.test(days) && Number(days) >= RUN_DAYS_MIN && Number(days) <= RUN_DAYS_MAX ? Number(days) : null;
+  async function look(): Promise<void> {
+    const found = await run(() => translated(get<{ days: number; runs: number }>(path(`/agent-retention?days=${wanted}`))));
+    if (found) setOlder(found);
+  }
+  async function keepFor(n: number | null): Promise<void> {
+    if (await run(() => translated(put<Governance>(path("/agent-retention"), { days: n })), tr("Saved"))) { setDays(""); g.reload(); }
+  }
+
   return (
     <div className="page studio">
       <PageHead title={tr("Rules for every agent")}
-        sub={tr("What this workspace decides for all of its agents at once: whether they may run, and whether a second person reads what they do.")} />
+        sub={tr("What this workspace decides for all of its agents at once: whether they may run, whether a second person reads what they do, and how long their runs are kept.")} />
       <SectionTabs at="agents" />
       <ErrorBox error={g.error} />
       {g.loading || !d ? <Loading /> : (
@@ -77,6 +89,26 @@ export function RulesPage(): ReactNode {
               ? <button className="btn" disabled={busy} onClick={() => second(false)}>{tr("Stop asking for a second person")}</button>
               : <button className="btn" disabled={busy || d.deciders < SECOND_PERSON_NEEDS} onClick={() => second(true)}>{tr("Ask for a second person")}</button>)}
             {d.can.decide && !d.second_person && d.deciders < SECOND_PERSON_NEEDS && <p className="small muted">{tr("This needs two admins in the workspace, so that somebody other than an agent's owner can be the second person.")}</p>}
+          </section>
+          <section className="panel panel-pad section" aria-labelledby="studio-kept">
+            <h2 className="h3" id="studio-kept">{tr("How long runs are kept")}</h2>
+            <p>{d.run_days === null
+              ? tr("The runs of this workspace's agents are kept for as long as the workspace exists.")
+              : tr("Runs are deleted once this many days have passed since they ended: {n}. Their results, conversations, approvals and comments go with them.", { n: d.run_days })}</p>
+            <p className="small muted">{tr("A run that has not ended is not deleted, nor one that somebody marked on its page to keep. Files a run made, what was already delivered and the audit log stay. Tests are not part of this: the newest few of each agent are kept.")}</p>
+            {d.can.decide && (
+              <div className="studio-rows">
+                <Field label={tr("Days to keep a run")} hint={tr("A whole number from {min} to {max}.", { min: RUN_DAYS_MIN, max: RUN_DAYS_MAX })}>
+                  <input className="input" style={{ maxWidth: 160 }} inputMode="numeric" value={days} maxLength={5} onChange={(e) => setDays(e.target.value.trim())} /></Field>
+                <p className="notice warn" role="note">{tr("A file that a run made stays, but its figures can then no longer be followed to their source: the conversation they were read in is deleted with the run.")}</p>
+                <div className="row">
+                  <button className="btn" disabled={busy || wanted === null || wanted === d.run_days} onClick={look}>{tr("Save")}</button>
+                  {d.run_days !== null && <button className="btn" disabled={busy} onClick={() => keepFor(null)}>{tr("Keep runs for ever")}</button>}
+                </div>
+              </div>
+            )}
+            {older && <Confirm yes={N("Save and delete")} onClose={() => setOlder(null)} onYes={() => { void keepFor(older.days); }}
+              text={tr("Days to keep a run: {n}. Runs that are older now and will be deleted: {runs}. Later runs follow when they reach that age. A deleted run cannot be brought back.", { n: older.days, runs: older.runs })} />}
           </section>
         </>
       )}

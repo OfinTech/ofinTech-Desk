@@ -660,6 +660,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_file_team": return tr("A team has no file: its plan names agents of its own workspace. Take out each of its agents instead.");
     case "agent_file_invalid": return tr("Some of this file cannot be kept as an agent, so none of it was read: a word too long, a placeholder, something that looks like a secret, or a name that is not one.");
     case "agents_stopped": return tr("Agents are stopped, so this was not done. Nothing runs until the stop is lifted.");
+    case "agent_run_days": return tr("Runs are kept for ever, or for a whole number of days from {min} to {max}.", { min: RUN_DAYS_MIN, max: RUN_DAYS_MAX });
     case "agent_governance_needs_two": return tr("A second person needs two admins in this workspace. Make another member an admin first.");
     case "agent_version_not_reviewed": return tr("This version has not been reviewed. An admin who is not the agent's owner reads it first.");
     case "agent_review_own": return tr("A version is reviewed by an admin who is not the agent's owner.");
@@ -1882,7 +1883,11 @@ export type StopReason = (typeof STOP_REASONS)[number];
 /** The stops and the rule as every member reads them (`GET agent-governance`); `can` is whether this member may
  *  change them. The operator's stop is a setting of the server: no page lifts it. */
 export type Governance = { stopped: boolean; stopped_by: string | null; stopped_at: number | null; note: string;
-  server_stopped: boolean; second_person: boolean; deciders: number; can: { stop: boolean; decide: boolean } };
+  server_stopped: boolean; second_person: boolean; run_days: number | null; deciders: number; can: { stop: boolean; decide: boolean } };
+/** For how many days a workspace can keep its agents' runs, where it does not keep them for ever (retention.DAYS_MIN,
+ *  retention.DAYS_MAX). */
+export const RUN_DAYS_MIN = 30;
+export const RUN_DAYS_MAX = 36500;
 /** As long as the note left with a stop may be (governance.NOTE_CHARS). */
 export const STOP_NOTE_CHARS = 200;
 /** How many people who could be the second one a workspace needs before it can ask for one. */
@@ -1934,7 +1939,8 @@ export type HistoryItem = { at: number; action: string; by: { id: string; name: 
   detail: Record<string, unknown> | null };
 /** What of the audit log an agent's history shows (governance.HISTORY_ACTIONS). */
 export const HISTORY_ACTIONS = ["agent.create", "agent.update", "agent.restore", "agent.activate", "agent.pause", "agent.resume",
-  "agent.archive", "agent.unarchive", "agent.run.stop", "agent.test.stop", "agent.export", "agent.version.review"] as const;
+  "agent.archive", "agent.unarchive", "agent.run.stop", "agent.test.stop", "agent.export", "agent.version.review",
+  "agent.run.keep", "agent.run.unkeep"] as const;
 
 /** One entry in words. `{name}` is the person; the version is the entry's own. Null for an action this page has no
  *  words for, which is then shown by its name. */
@@ -1954,6 +1960,8 @@ export function historyWords(item: HistoryItem, tr: Tr): string | null {
     case "agent.test.stop": return tr("{name} stopped a test of it.");
     case "agent.export": return tr("{name} took version {n} out as a file.", { n });
     case "agent.version.review": return tr("{name} reviewed version {n}.", { n });
+    case "agent.run.keep": return tr("{name} marked a run of it to keep.");
+    case "agent.run.unkeep": return tr("{name} took the mark to keep off a run of it.");
     default: return null;
   }
 }

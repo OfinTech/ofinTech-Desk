@@ -636,6 +636,10 @@ function RunPanel({ agentId, runId, mine, mayStop, abilities, onClose, onChanged
     r.reload();
     onChanged();
   }
+  async function keep(on: boolean) {
+    await run(() => translated(on ? post(`${path}/keep`) : del(`${path}/keep`)), on ? tr("This run is kept") : tr("This run is no longer marked"));
+    r.reload();
+  }
   return (
     <section className="panel panel-pad stack" aria-label={tr("Run")}>
       <div className="spread"><h3>{tr("Run")}{" "}{fmtDateTime(d.started_at)}</h3><span className="row"><RunTag status={d.status} />
@@ -668,6 +672,9 @@ function RunPanel({ agentId, runId, mine, mayStop, abilities, onClose, onChanged
       )}
       {open && mayStop && <div><button className="btn small" disabled={busy} onClick={stop}><Icon name="stop" />
         {d.status === RUN_WAITING ? tr("Do not try again") : tr("Stop this run")}</button></div>}
+      {mayStop && <div className="row"><button className="btn small" disabled={busy} onClick={() => keep(!d.kept_at)}>
+        {d.kept_at ? tr("Do not keep this run any longer") : tr("Keep this run")}</button>
+        <span className="xs muted">{d.kept_at ? tr("It is not deleted, however old it gets.") : tr("Then it is not deleted when the workspace deletes old runs.")}</span></div>}
       {(d.timeline || []).length > 0 && <ol className="timeline">
         {(d.timeline || []).map((s: any) => (
           <li key={s.id} className={`tl tl-${String(s.status).replace(" ", "-")}`}>

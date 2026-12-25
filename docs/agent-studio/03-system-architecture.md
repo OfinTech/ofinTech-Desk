@@ -41,6 +41,7 @@ flowchart LR
 | Drafts | `studio/propose.py`, `templates.py`, `catalog.py`, `saved.py`, `policy.py`, `portable.py` | Every way to start: a sentence, a template, a catalog entry, something saved, a policy, a file. Each gives a draft and saves nothing |
 | Memory | `studio/memory.py`, `studio/learning.py` | What a run is told from the workspace's approved memory, as its version says; nothing is learned from runs |
 | How it has done | `studio/performance.py` | Counts from the runs the Desk keeps, never asked of a model |
+| How long runs are kept | `studio/retention.py`, `agent_governance.run_days` and `workflow_runs.kept_at` (migration 39) | Which runs are older than the workspace keeps them, and deleting them with everything they kept |
 | Governance | `studio/governance.py`, `agent_governance` (migration 35) | The workspace's stop, the operator's stop (`DESK_AGENTS_STOPPED`), the second person, what an agent may do now, its history |
 | Activity | `studio/activity.py` | The workspace's feed, with no word of a run or an approval |
 | From outside | `embedded/studio.py`, `embedded_integrations.studio_agents` (migration 36) | A partner's server reads the agents an admin named and tests them on the sample company, with its integration key, as a viewer |

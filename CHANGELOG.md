@@ -7,6 +7,14 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Agents' runs can be deleted after an age an admin sets.** Agent Studio → Rules → "How long runs are kept". Nothing
+  changes until an admin sets a number of days, at least 30, and the page says how many runs are older than that and asks
+  for confirmation before it is saved.
+  A run is then deleted that many days after it ended, with its result, conversations, approvals, notes and comments. A
+  run that has not ended is not deleted, nor one marked **Keep this run**. Files a run made, what was delivered and the
+  audit log stay; what was deleted is counted there as `agent.runs.deleted`, with none of its words. Tests and the runs
+  of workflows are not part of it.
+
 - **An incoming webhook can require a signed timestamp.** Under Connections → Webhooks, *Require a signed timestamp*
   refuses every delivery that does not sign the time it was sent, so the bearer secret and a signature of the body
   alone no longer pass there. It is off until an administrator turns it on. `docs/WEBHOOKS.md`.

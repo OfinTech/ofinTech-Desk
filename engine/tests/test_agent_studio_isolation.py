@@ -125,6 +125,7 @@ class EveryRoute(Policies):
             ("POST", "/agent-approvals/{approval}/comments"): {"text": "Looks fine."},
             ("POST", "/agent-stop"): {"note": f"Stopped by {who}"},
             ("PUT", "/agent-governance"): {"second_person": False},
+            ("PUT", "/agent-retention"): {"days": None},
         }
         fill = at | {"name": at["template"] if "agent-templates" in path or "agent-catalog" in path else "calc_arithmetic"} \
             | ({"rid": at["test"]} if "/tests/" in path else {})

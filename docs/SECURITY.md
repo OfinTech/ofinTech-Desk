@@ -262,7 +262,8 @@
 
 - SSO/SAML and TOTP two-factor sign-in on the Team Server.
 - Per-workspace encryption keys and key rotation tooling.
-- Admin-configurable data retention.
+- Admin-configurable data retention for anything but the runs of agents, which an admin can limit
+  ([How long an agent's runs are kept](agent-studio/05-permissions-and-governance.md#how-long-an-agents-runs-are-kept)).
 - Code signing and notarisation are configured in CI, but need the company's certificates.
 - An external penetration test.
 
