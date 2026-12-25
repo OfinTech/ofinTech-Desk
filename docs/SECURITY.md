@@ -173,7 +173,8 @@
   credentials are refused.
 - The same judgement is repeated when each request is made (`egress.PrivateNetworkGuard` wraps the engine's HTTP
   transport in server mode), so a name that later resolves to an internal address, or a redirect to one, is refused at
-  the connection. The configured S3 endpoint and hosts listed in `DESK_EGRESS_ALLOW` are exempt, because they are the
+  the connection. The connection is opened to the address that was judged, not to the name, so a name that answers
+  differently a moment later is not reached either. The configured S3 endpoint and hosts listed in `DESK_EGRESS_ALLOW` are exempt, because they are the
   operator's own services. On a sealed server the guard is replaced by the sealed transport, which allows only the
   private network.
 - IPv6 addresses that carry IPv4 traffic through a relay are judged by the IPv4 address inside: 6to4 (`2002::/16`),
