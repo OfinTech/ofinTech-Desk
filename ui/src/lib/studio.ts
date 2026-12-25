@@ -824,12 +824,13 @@ export function catalogSourceWords(source: string, tr: Tr): string {
     : tr("A file of the catalog folder, shipped with this Desk. Who it says published it is the file's own word.");
 }
 
-/** What the Desk can say of who wrote an entry: nothing is signed, so nothing is said to be verified. */
+/** What the Desk can say of who wrote an entry. "Signed by" is said only of a signature that checked against a key this
+ *  Desk trusts for that publisher; a key the file brings itself proves nothing of who wrote it. */
 export function signatureWords(signature: string, tr: Tr, publisher = ""): string {
   return signature === "none" ? tr("Not signed")
     : signature === "verified" ? tr("Signed by {publisher}", { publisher })
-    : signature === "invalid" ? tr("Signature check failed")
-    : tr("Not signed");
+    : signature === "untrusted" ? tr("Signed, with a key this Desk does not trust")
+    : tr("Signature check failed");
 }
 
 /** The languages an entry's words are written in, by their own names. */

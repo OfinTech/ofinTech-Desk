@@ -41,7 +41,6 @@ this workspace, and never by the file:
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Mapping
 import hashlib
 import json
@@ -49,11 +48,10 @@ import re
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..errors import Invalid
+from ..publisher_keys import base64url, public_key
 from ..skills.loader import builtin_skills, enabled_index
 from .abilities import LANGUAGES, ability_tools, kind
 from .config import SCHEMA_VERSION, AgentConfig, MemoryUse, Output, Timetable, unseen, words
@@ -151,77 +149,67 @@ def file_name(name: str) -> str:
 
 
 def canonical_bytes(document: Any) -> bytes:
-    """Canonical UTF-8 JSON bytes of a file's signed payload (everything except ``signature``)."""
+    """The bytes a signature is made over: the file without its ``signature``, as JSON with its keys sorted, nothing
+    between them, and every letter written as itself in UTF-8. What a file says, whatever order or spacing it was
+    written with, so that signing it twice gives one answer."""
     payload = {key: value for key, value in document.items() if key != "signature"} if isinstance(document, dict) else document
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def digest(document: Any) -> str:
-    """A file's fingerprint, as the audit record keeps it: of what it says, whatever order its fields are written in."""
-    return hashlib.sha256(canonical_bytes(document)).hexdigest()
-
-
-def _load_ed25519_public_key(raw: str) -> Ed25519PublicKey:
-    text = raw.strip()
-    if text.startswith("-----BEGIN "):
-        loaded = serialization.load_pem_public_key(text.encode("utf-8"))
-        if not isinstance(loaded, Ed25519PublicKey):
-            raise ValueError("not an Ed25519 public key")
-        return loaded
-    padded = text + "=" * (-len(text) % 4)
-    key_bytes = base64.urlsafe_b64decode(padded)
-    return Ed25519PublicKey.from_public_bytes(key_bytes)
+    """A file's fingerprint, as the audit record keeps it: of what it says, whatever order its fields are written in.
+    It is of the whole file as it always was, a signature included, and is not the bytes a signature is made over
+    (``canonical_bytes``): a fingerprint already recorded for a file stays the fingerprint of that file."""
+    return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
 
 
 def verify_signature(document: Any, trusted_publishers: Mapping[str, str] | None = None) -> str:
-    """Check a file's ``signature`` against the Desk's trusted publishers."""
+    """What a file's ``signature`` comes to on this Desk.
+
+    - ``none``: the file has no signature.
+    - ``verified``: the Desk trusts a key for the publisher the file names, and the signature is that key's over what
+      the file says.
+    - ``untrusted``: the Desk trusts no key for that publisher. Nothing is known of who signed it, whether or not the
+      file brings a key of its own that the signature checks against: anybody can write both.
+    - ``invalid``: the signature is not one (its shape, its algorithm, its length), or it is not the trusted key's,
+      or it is not the file's own key's. The file was changed after it was signed, or was never signed by them.
+
+    A signature gives a file nothing: what it may read and do is decided where it is brought in, as for any file."""
     if not isinstance(document, dict) or "signature" not in document or document["signature"] is None:
         return UNSIGNED
     sig_obj = document.get("signature")
-    if not isinstance(sig_obj, dict):
-        return SIGNED_INVALID
-    if set(sig_obj.keys()) - {"algorithm", "value", "public_key"}:
+    if not isinstance(sig_obj, dict) or set(sig_obj) - {"algorithm", "value", "public_key"}:
         return SIGNED_INVALID
     if sig_obj.get("algorithm") != "ed25519":
         return SIGNED_INVALID
     raw_value = sig_obj.get("value")
-    if not isinstance(raw_value, str) or not raw_value.strip():
+    if not isinstance(raw_value, str):
         return SIGNED_INVALID
     try:
-        padded = raw_value.strip() + "=" * (-len(raw_value.strip()) % 4)
-        sig_bytes = base64.urlsafe_b64decode(padded)
-        if len(sig_bytes) != 64:
-            return SIGNED_INVALID
-    except (ValueError, TypeError):
+        sig_bytes = base64url(raw_value)
+    except ValueError:
         return SIGNED_INVALID
-
+    if len(sig_bytes) != 64:
+        return SIGNED_INVALID
     try:
         about = described(document)
     except Invalid:
         return SIGNED_INVALID
     if about is None:
-        return SIGNED_INVALID
-    publisher = about["publisher"]
-    trusted = trusted_publishers or {}
+        return SIGNED_INVALID                 # a signature says who signed, and this file names nobody
     payload = canonical_bytes(document)
-
-    if publisher in trusted:
-        try:
-            pub_key = _load_ed25519_public_key(trusted[publisher])
-            pub_key.verify(sig_bytes, payload)
-            return SIGNED_VERIFIED
-        except (InvalidSignature, ValueError, TypeError):
-            return SIGNED_INVALID
-
+    trusted = (trusted_publishers or {}).get(about["publisher"])
     embedded = sig_obj.get("public_key")
-    if isinstance(embedded, str) and embedded.strip():
+    if embedded is not None and not isinstance(embedded, str):
+        return SIGNED_INVALID
+    for held, answer in ((trusted, SIGNED_VERIFIED), (embedded, SIGNED_UNTRUSTED)):
+        if held is None:
+            continue
         try:
-            pub_key = _load_ed25519_public_key(embedded)
-            pub_key.verify(sig_bytes, payload)
-            return SIGNED_UNTRUSTED
+            public_key(held).verify(sig_bytes, payload)
         except (InvalidSignature, ValueError, TypeError):
             return SIGNED_INVALID
-
+        return answer
     return SIGNED_UNTRUSTED
 
 

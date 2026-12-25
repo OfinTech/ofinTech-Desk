@@ -1127,7 +1127,9 @@ test("the catalog: ten categories each with a name, a search over what an entry 
   assert.equal(signatureWords("none", tr), "Not signed");
   assert.equal(signatureWords("verified", tr, "Acme Treasury"), "Signed by Acme Treasury");
   assert.equal(signatureWords("invalid", tr, "Acme Treasury"), "Signature check failed");
-  assert.equal(signatureWords("untrusted", tr, "Stranger Labs"), "Not signed");
+  // a signature nobody here can vouch for is not called unsigned, and is never said to be the publisher's
+  assert.equal(signatureWords("untrusted", tr, "Stranger Labs"), "Signed, with a key this Desk does not trust");
+  assert.equal(signatureWords("something new", tr, "Stranger Labs"), "Signature check failed");
   // an entry asked for in the address is an id as the catalog writes one, and nothing else
   assert.equal(catalogFromAddress("bank-reconciliation-watch"), "bank-reconciliation-watch");
   assert.equal(catalogFromAddress("cash_flow"), "cash_flow");

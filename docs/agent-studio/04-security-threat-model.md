@@ -362,7 +362,10 @@ or to make a draft, and nothing is worked out from when or how often anybody did
   `test_any_file_may_say_of_itself_and_hold_its_words_in_other_languages`.
 - **Row 37, who a file says it is from.** A file's publisher is its own word and is shown as that. A file cannot
   take the id of a template the Desk was built with, nor two files one id, and a file cannot say that it is
-  signed or trusted: the answer's `signature` is the Desk's, and is `none`.
+  trusted: the answer's `signature` is the Desk's. It is `verified` only when the file's signature is that of a key
+  the operator set for that publisher (`DESK_STUDIO_TRUSTED_PUBLISHERS`), a key the file brings itself is never
+  trusted, and a signature gives a file no ability and no permission (`07-agent-configuration-schema.md`,
+  "Signing an agent file").
 - **Row 23, an address the server is made to call.** None: the catalog has no address.
 
 **Added to the rows above by how an agent has done (T6).** The tests are in

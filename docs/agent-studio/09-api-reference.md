@@ -405,8 +405,11 @@ are in the caller's language where the entry has it (`language` says which it is
 `abilities` are the abilities it names that this Desk has, each with its title and what kind of thing it does
 (`calculate`, `read`, `read_outside`, `create` or `write`); `asks_first` are the ones a built-in template offers
 as a question; `unknown` are names it holds that this Desk has no ability for. `publisher` and `version` are the
-entry's own word; for a built-in template they are the Desk's. `signature` is `"none"` for every entry: nothing
-is signed, and no entry says that it is. The catalog is read from the Desk's own files: no route fetches one from
+entry's own word; for a built-in template they are the Desk's. `signature` is the Desk's answer and never the
+file's: `"none"` for a file with no signature and for every built-in template, `"verified"` when the signature is
+that of a key the operator trusts for the file's publisher, `"untrusted"` when the Desk holds no key for that
+publisher, and `"invalid"` when the signature is not that key's or the file was changed after it was signed
+(`07-agent-configuration-schema.md`, "Signing an agent file"). A draft from a file carries the same answer. The catalog is read from the Desk's own files: no route fetches one from
 anywhere, and a file of the folder that the Desk cannot read is not listed.
 
 `GET agent-catalog/{id}?lang=…` answers with the entry as a draft in the shape of a proposed draft, and

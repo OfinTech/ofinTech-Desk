@@ -80,5 +80,62 @@ class TheStudiosBounds(unittest.TestCase):
                 self.load(DESK_STUDIO_RETRY_AFTER=wrong)
 
 
+class ThePublishersADeskTrusts(unittest.TestCase):
+    """``DESK_STUDIO_TRUSTED_PUBLISHERS``: read once, and a key that is not one stops the engine there."""
+
+    NAME = "DESK_STUDIO_TRUSTED_PUBLISHERS"
+
+    def load(self, value: str | None) -> Settings:
+        with mock.patch.dict(os.environ), tempfile.TemporaryDirectory() as tmp:
+            os.environ.pop(self.NAME, None)
+            if value is not None:
+                os.environ[self.NAME] = value
+            os.environ.update(DESK_MODE="desktop", DESK_DATA_DIR=tmp, DESK_MASTER_KEY=MASTER_KEY, DESK_LOCAL_TOKEN="t" * 40)
+            return load_settings()
+
+    @staticmethod
+    def keys() -> tuple[str, str]:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        public = Ed25519PrivateKey.generate().public_key()
+        return (base64.urlsafe_b64encode(public.public_bytes_raw()).decode("ascii"),
+                public.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode())
+
+    def test_nobody_is_trusted_until_the_operator_names_them(self) -> None:
+        self.assertEqual(self.load(None).studio_trusted_publishers, {})
+        self.assertEqual(self.load("").studio_trusted_publishers, {})
+
+    def test_publishers_are_read_as_json_or_as_pairs(self) -> None:
+        import json
+
+        raw, pem = self.keys()
+        self.assertEqual(self.load(json.dumps({"Acme Treasury": raw, "Other Co": pem})).studio_trusted_publishers,
+                         {"Acme Treasury": raw, "Other Co": pem.strip()})
+        self.assertEqual(self.load(f" Acme Treasury = {raw} , Other Co={raw.rstrip('=')},").studio_trusted_publishers,
+                         {"Acme Treasury": raw, "Other Co": raw.rstrip("=")})
+
+    def test_what_is_not_a_key_stops_the_engine_by_the_publishers_name(self) -> None:
+        import json
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        raw, _ = self.keys()
+        another = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        for value in (f"Acme Treasury={raw[:-6]}", "Acme Treasury=not a key", json.dumps({"Acme Treasury": another}),
+                      json.dumps({"Acme Treasury": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----"})):
+            with self.subTest(value=value[:30]), self.assertRaises(ConfigError) as refused:
+                self.load(value)
+            self.assertIn(self.NAME, str(refused.exception))
+            self.assertIn("Acme Treasury", str(refused.exception))
+        for value in ("Acme Treasury", f"={raw}", "Acme Treasury=", "{not json", json.dumps([raw]), json.dumps({"Acme Treasury": 7}),
+                      json.dumps({"": raw}), f"Acme Treasury={raw},Acme Treasury={raw}"):
+            with self.subTest(value=value[:30]), self.assertRaises(ConfigError) as refused:
+                self.load(value)
+            self.assertIn(self.NAME, str(refused.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

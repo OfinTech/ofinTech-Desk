@@ -532,7 +532,7 @@ alone (a team's run has them); a team that names another person's agent with tha
 off for every agent; a way for an admin to say that no agent of the workspace is told its memory, or to choose
 which memories agents are told; a memory that belongs to one agent; a memory deleted because of its age; a
 catalog fetched from outside the Desk, or entries a workspace adds to its own catalog; a file
-for a team; a signature on a file, or anything that says who wrote one; a setting by which an admin stops
+for a team; a setting by which an admin stops
 editors taking agents out or bringing files in; a page of
 how every agent of a workspace has done, for its admins; a budget that stops an agent when its runs have cost a set
 amount. An agent that runs alone is under the limits of any turn of the

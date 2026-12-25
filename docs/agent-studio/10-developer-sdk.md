@@ -85,6 +85,6 @@ changed together, and the tests named above passing on both sides.
 
 ## Not built
 
-A way to install code from outside the build; signatures on files; a catalog fetched from elsewhere; a workspace's
+A way to install code from outside the build; a catalog fetched from elsewhere; a workspace's
 own catalog; a formatter or a validation rule that a template supplies. Issues #134 and #135 ask for the second and
 the fourth.

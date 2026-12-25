@@ -126,7 +126,11 @@ month-end closing, so each of the catalog's ten categories has one entry.
 - **Where an entry is from.** *Written with the Desk* means one of the five templates, each tried on the Desk's
   sample books. *A file of the catalog folder* means a file that was added to the Desk's own files; who it says
   published it is the file's own word.
-- **Not signed.** Every entry says so. The Desk has no way to check who wrote an entry and does not pretend to.
+- **Signed, or not.** Most entries say *Not signed*: nobody vouches for who wrote them. *Signed by* a publisher is
+  said only when the file's signature was checked against a key that whoever runs your Desk set for that publisher.
+  *Signed, with a key this Desk does not trust* means the file is signed and nobody here can say by whom.
+  *Signature check failed* means the file was changed after it was signed, or was not signed by who it names: do
+  not use it. A signature never gives an agent more to read or do.
 - **Nothing is fetched.** The catalog is part of the Desk you installed. It works with no network, it is the same
   for every workspace of this Desk, and it changes when the Desk is updated. There is no catalog on the internet
   that the Desk reads, and no setting that adds one.

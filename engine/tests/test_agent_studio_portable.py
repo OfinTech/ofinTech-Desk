@@ -393,10 +393,6 @@ class FromOneDeskToAnother(TwoDesks):
                          (1, POLICY["policy"], ["ar-collections", OWN_SKILL]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SignedAgentFiles(TwoDesks):
     """Issue #134: publisher signatures on portable agent files."""
 
@@ -451,3 +447,77 @@ class SignedAgentFiles(TwoDesks):
         # 4b. Claiming a trusted publisher name with a different key fails loudly as invalid
         spoofed_doc = self._sign(base_doc, untrusted_priv)
         self.assertEqual(portable.verify_signature(spoofed_doc, {"Acme Treasury": trusted_pub}), "invalid")
+
+    def test_what_is_not_a_signature_is_said_to_fail_and_never_passed_over(self) -> None:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from desk_engine.studio import portable
+
+        ours = Ed25519PrivateKey.generate()
+        key = base64.urlsafe_b64encode(ours.public_key().public_bytes_raw()).decode("ascii")
+        trusted = {"Acme Treasury": key}
+        doc = a_file(name="Treasury watcher", abilities=["read_ledger"]) | {
+            "about": {"id": "treasury-watcher", "version": "1.0.0", "category": "treasury",
+                      "publisher": "Acme Treasury", "language": "en"}}
+        signed = self._sign(doc, ours)
+        value = signed["signature"]["value"]
+        self.assertEqual(portable.verify_signature(signed, trusted), "verified")
+        # the key as PEM, and a value written without its padding, are the same key and the same signature
+        pem = ours.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        self.assertEqual(portable.verify_signature(signed, {"Acme Treasury": pem}), "verified")
+        bare = doc | {"signature": {"algorithm": "ed25519", "value": value.rstrip("=")}}
+        self.assertEqual(portable.verify_signature(bare, trusted), "verified")
+        for wrong in ("ed25519", ["ed25519", value], 7, {},
+                      {"algorithm": "ed25519"}, {"value": value},
+                      {"algorithm": "rsa", "value": value}, {"algorithm": "ED25519", "value": value},
+                      {"algorithm": "ed25519", "value": 7}, {"algorithm": "ed25519", "value": ""},
+                      {"algorithm": "ed25519", "value": value[:-4]},             # too short to be one
+                      {"algorithm": "ed25519", "value": value + "AAAA"},         # too long
+                      {"algorithm": "ed25519", "value": "!" + value},            # a letter base64url has none of
+                      {"algorithm": "ed25519", "value": value, "public_key": 7},
+                      {"algorithm": "ed25519", "value": value, "note": "trust me"}):
+            with self.subTest(signature=wrong):
+                self.assertEqual(portable.verify_signature(doc | {"signature": wrong}, trusted), "invalid")
+                self.assertEqual(portable.verify_signature(doc | {"signature": wrong}, {}), "invalid")
+        # a signature on a file that names no publisher is nobody's
+        nobody = self._sign({k: v for k, v in doc.items() if k != "about"}, ours)
+        self.assertEqual(portable.verify_signature(nobody, trusted), "invalid")
+        # the Desk's own key for the publisher decides: a key the file brings does not stand in for it
+        other = Ed25519PrivateKey.generate()
+        theirs = self._sign(doc, other)
+        theirs["signature"]["public_key"] = base64.urlsafe_b64encode(other.public_key().public_bytes_raw()).decode("ascii")
+        self.assertEqual(portable.verify_signature(theirs, trusted), "invalid")
+        # with no key held for the publisher, the file's own key shows only that it was not changed since
+        self.assertEqual(portable.verify_signature(theirs, {}), "untrusted")
+        changed = json.loads(json.dumps(theirs))
+        changed["config"]["name"] += "."
+        self.assertEqual(portable.verify_signature(changed, {}), "invalid")
+        for not_a_key in ("AAAA", "not a key", ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()):
+            with self.subTest(public_key=not_a_key[:12]):
+                brought = json.loads(json.dumps(theirs))
+                brought["signature"]["public_key"] = not_a_key
+                self.assertEqual(portable.verify_signature(brought, {}), "invalid")
+
+    def test_what_is_signed_is_what_the_file_says_and_its_fingerprint_is_as_it_was(self) -> None:
+        import hashlib
+        from desk_engine.studio import portable
+
+        doc = a_file(name="مراقب الخزينة", abilities=["read_ledger"])
+        # the order and the spacing a file was written with change nothing of what is signed, and a signature is not
+        # part of what it signs
+        again = json.loads(json.dumps(dict(reversed(list(doc.items()))), indent=4))
+        self.assertEqual(portable.canonical_bytes(doc), portable.canonical_bytes(again))
+        self.assertEqual(portable.canonical_bytes(doc), portable.canonical_bytes(doc | {"signature": {"algorithm": "ed25519", "value": "x"}}))
+        self.assertIn("مراقب الخزينة".encode("utf-8"), portable.canonical_bytes(doc))
+        self.assertNotEqual(portable.canonical_bytes(doc), portable.canonical_bytes(doc | {"config": doc["config"] | {"name": "x"}}))
+        # the fingerprint the audit record keeps of a file is the one it always kept
+        was = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+        self.assertEqual(portable.digest(doc), was)
+        self.assertEqual(portable.digest(again), was)
+
+
+if __name__ == "__main__":
+    unittest.main()

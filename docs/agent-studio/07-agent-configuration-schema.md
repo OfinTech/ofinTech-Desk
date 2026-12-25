@@ -630,34 +630,53 @@ A file is at most 200,000 characters as it is written.
 
 ### Signing an agent file
 
-A file may carry an optional top-level `signature` object (`{"algorithm": "ed25519", "value": "<base64url>"}`).
-The signature is computed over the file's canonical UTF-8 JSON bytes with `signature` excluded: keys sorted
-recursively (`sort_keys=True`), compact separators (`(",", ":")`), and `ensure_ascii=False`. Signing the same file
-twice therefore always produces the identical digest.
+A file may carry a top-level `signature`: `{"algorithm": "ed25519", "value": "<base64url>"}`, and optionally
+`"public_key"` (the signer's Ed25519 public key, as its 32 bytes in base64url or as PEM). Nothing else is read in
+it, and no other algorithm.
 
-A Desk administrator configures trusted publisher Ed25519 public keys via `DESK_STUDIO_TRUSTED_PUBLISHERS`
-(JSON mapping `{"Publisher": "<base64url-or-pem-public-key>"}` or comma-separated `Publisher=key` pairs). The
-catalog and the "Start from a file" panel show `Signed by {publisher}` only when the signature verifies against a
-trusted key for `about.publisher`; a signature that fails verification is shown as failing, and a signed file still
-grants no extra abilities or permissions.
+**What is signed.** The file without its `signature`, as JSON with every object's keys sorted, no space between
+anything (`,` and `:` alone), every letter written as itself (not as `\uXXXX`), in UTF-8. In Python:
+`json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`, which is
+`portable.canonical_bytes`. The order and spacing a file was written with change nothing of it, so signing a file
+twice gives one signature. `value` is the 64 bytes of the Ed25519 signature over those bytes, in base64url.
 
-Example using Python and `cryptography` with an invented Ed25519 key:
+**What a Desk answers** (`signature`, in the catalog and in a draft from a file):
+
+| Answer | When | What a person reads |
+|---|---|---|
+| `none` | The file has no signature | Not signed |
+| `verified` | The operator set a key for the file's `about.publisher`, and the signature is that key's | Signed by {publisher} |
+| `untrusted` | The Desk holds no key for that publisher. A `public_key` the file brings shows at most that the file was not changed since: anybody can write both | Signed, with a key this Desk does not trust |
+| `invalid` | The signature is not the trusted key's, or not the file's own key's, or is not a signature at all (its shape, algorithm or length), or the file names no publisher. The file was changed after it was signed, or was not signed by who it names | Signature check failed |
+
+The operator names the publishers a Desk trusts in `DESK_STUDIO_TRUSTED_PUBLISHERS` (`14-deployment.md`). A
+signature gives a file nothing: what it may read and do is decided where it is brought in, as for any file, and a
+file whose check failed is said to have failed and is not hidden.
+
+To sign a file with a key of your own (Python with `cryptography`; keep the private key, give operators the
+public one):
 
 ```bash
 python -c '
-import base64, json
+import base64, json, sys
 from pathlib import Path
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
-pub = base64.urlsafe_b64encode(key.public_key().public_bytes_raw()).decode()
-doc = json.loads(Path("my-agent.agent.json").read_text(encoding="utf-8"))
+path, key_path = Path(sys.argv[1]), Path(sys.argv[2])
+if not key_path.exists():
+    pem = Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    key_path.write_bytes(pem)
+    key_path.chmod(0o600)
+key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+doc = json.loads(path.read_text(encoding="utf-8"))
 doc.pop("signature", None)
-canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-doc["signature"] = {"algorithm": "ed25519", "value": base64.urlsafe_b64encode(key.sign(canonical)).decode()}
-Path("my-agent.agent.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-print("Trusted public key:", pub)
-'
+signed = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+doc["signature"] = {"algorithm": "ed25519", "value": base64.urlsafe_b64encode(key.sign(signed)).decode()}
+path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+print("Public key:", base64.urlsafe_b64encode(key.public_key().public_bytes_raw()).decode())
+' my-agent.agent.json publisher-key.pem
 ```
 
 ## Versions
