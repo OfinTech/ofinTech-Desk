@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import ssl
+import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 import httpx2 as httpx
@@ -147,6 +152,140 @@ class NetworkPolicyEvasion(unittest.TestCase):
                         return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.16.5.5", 0))]):
             with self.assertRaises(Invalid):
                 check_outbound_url("https://corp-name.example/", allow_private=False)
+
+
+class ConnectionsGoToTheJudgedAddress(unittest.TestCase):
+    """The guard with its own transport and real sockets: no answer it has not judged is ever connected to."""
+
+    PUBLIC = "93.184.216.34"
+
+    def setUp(self) -> None:
+        self.requests: list[tuple[str, str | None]] = []   # the Host header and the TLS server name of each request
+
+    def _serve(self, tls: ssl.SSLContext | None = None) -> int:
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                test.requests.append((self.headers["Host"], getattr(self.connection, "asked_for", None)))
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        if tls:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def _get(self, url: str, times: int = 1) -> None:
+        from desk_engine.egress import PrivateNetworkGuard
+
+        async def go() -> None:
+            async with httpx.AsyncClient(transport=PrivateNetworkGuard(None), timeout=5) as c:
+                for _ in range(times):
+                    self.assertEqual((await c.get(url)).status_code, 200)
+
+        asyncio.run(go())
+
+    def _resolver(self, *answers: list[str]):
+        """Answers in turn, then the last one for ever."""
+        left = list(answers)
+
+        def getaddrinfo(host: str, port: object, *args: object, **kw: object) -> list[tuple[object, ...]]:
+            ips = left.pop(0) if len(left) > 1 else left[0]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0)) for ip in ips]
+
+        return mock.patch("desk_engine.egress.socket.getaddrinfo", side_effect=getaddrinfo)
+
+    def _reach_the_server_at(self, *addresses: str):
+        """Connections to these addresses arrive at the local server; to any other address they are refused."""
+        import httpcore2 as httpcore
+
+        self.dialled: list[str] = []
+        connect = httpcore.AnyIOBackend.connect_tcp
+
+        async def connect_tcp(backend: object, host: str, port: int, **kw: object) -> object:
+            self.dialled.append(host)
+            if host not in addresses:
+                raise httpcore.ConnectError("refused")
+            return await connect(backend, "127.0.0.1", port, **kw)
+
+        return mock.patch.object(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+
+    def test_a_second_answer_that_is_internal_is_never_connected_to(self) -> None:
+        from desk_engine.egress import EgressBlocked
+
+        port = self._serve()
+        with self._resolver([self.PUBLIC], ["127.0.0.1"]), self.assertRaises(EgressBlocked):
+            self._get(f"http://rebind.test:{port}/")
+        self.assertEqual(self.requests, [])
+
+    def test_the_connection_goes_to_the_address_and_not_to_the_name(self) -> None:
+        port = self._serve()
+        with self._resolver([self.PUBLIC]), self._reach_the_server_at(self.PUBLIC):
+            self._get(f"http://api.test:{port}/", times=2)
+        self.assertEqual(self.dialled, [self.PUBLIC])   # the second request reuses the connection
+        self.assertEqual(self.requests, [(f"api.test:{port}", None)] * 2)
+
+    def test_the_next_address_is_tried_when_one_does_not_answer(self) -> None:
+        port = self._serve()
+        with self._resolver(["198.51.100.7", self.PUBLIC]), self._reach_the_server_at(self.PUBLIC):
+            with mock.patch("desk_engine.egress._reaches_internal", return_value=False):   # 198.51.100.0/24 is reserved
+                self._get(f"http://api.test:{port}/")
+        self.assertEqual(self.dialled, ["198.51.100.7", self.PUBLIC])
+
+    def test_a_name_that_does_not_resolve_is_an_ordinary_connection_error(self) -> None:
+        from desk_engine.egress import EgressBlocked
+
+        with mock.patch("desk_engine.egress.socket.getaddrinfo", side_effect=OSError):
+            with self.assertRaises(httpx.ConnectError) as caught:
+                self._get("http://nowhere.test/")
+        self.assertNotIsInstance(caught.exception, EgressBlocked)
+
+    def test_tls_names_and_checks_the_host_and_not_the_address(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            pem = self._certificate(Path(folder), "api.test")
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(pem)
+            tls.sni_callback = lambda sock, name, ctx: setattr(sock, "asked_for", name)
+            port = self._serve(tls)
+            with mock.patch.dict("os.environ", {"SSL_CERT_FILE": str(pem)}), self._resolver([self.PUBLIC]), \
+                    self._reach_the_server_at(self.PUBLIC):
+                self._get(f"https://api.test:{port}/")
+                with self.assertRaises(httpx.ConnectError) as caught:   # the certificate is not for this name
+                    self._get(f"https://other.test:{port}/")
+        self.assertIn("certificate", str(caught.exception).lower())
+        self.assertEqual(self.requests, [(f"api.test:{port}", "api.test")])
+
+    def _certificate(self, folder: Path, name: str) -> Path:
+        import datetime
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+        now = datetime.datetime.now(datetime.UTC)
+        cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+                .not_valid_after(now + datetime.timedelta(days=1))
+                .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+                .sign(key, hashes.SHA256()))
+        pem = folder / "server.pem"
+        pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                          serialization.NoEncryption()) + cert.public_bytes(serialization.Encoding.PEM))
+        return pem
 
 
 class AuthenticationAndSessions(unittest.TestCase):

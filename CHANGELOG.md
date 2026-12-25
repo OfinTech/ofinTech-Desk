@@ -53,6 +53,11 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Fixed
 
+- **Outgoing connections go to the address that was judged.** On a Team Server the private-network guard resolved a
+  host's name and judged the answer, and then the connection resolved the name once more, so a name that answered
+  differently within milliseconds could still reach an internal address. The connection is now opened to the address
+  from the answer that was judged. The Host header, the TLS server name and the certificate check still use the name.
+
 - **A restart no longer lets a delivery in twice.** The signatures of webhook deliveries, the Telegram updates and the
   WhatsApp messages that were already seen were kept in memory. They are now in the database until they expire. Also,
   two different deliveries with the bearer secret and an unsigned `X-OfinTech-Timestamp` were taken for a repeat of

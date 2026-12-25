@@ -20,9 +20,12 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+import httpcore2 as httpcore
 import httpx2 as httpx
 
 from .errors import Forbidden
@@ -228,41 +231,102 @@ class PrivateNetworkGuard(httpx.AsyncBaseTransport):
     and the connection fails on its own with the ordinary error.
 
     The name is resolved again for every request, with no cache of the verdict: a cached "external" let a name that
-    rebinds to an internal address through for as long as it was kept. The connection itself still resolves the name
-    once more, so a name that answers differently within milliseconds is not caught here; pinning the connection to
-    the address judged would be the complete fix.
+    rebinds to an internal address through for as long as it was kept. A new connection is judged once more where it
+    is opened (``_JudgedBackend``) and goes to the address that was judged, never to the name, so a name that answers
+    differently a moment later is refused too. A transport passed in as ``inner`` opens its own connections.
     """
 
     def __init__(self, inner: httpx.AsyncBaseTransport | None, allow: frozenset[str] = frozenset()) -> None:
-        self.inner = inner or httpx.AsyncHTTPTransport()
+        self.inner = inner or _JudgedTransport(self)
         self.allow = frozenset(h.lower() for h in allow)
         self.blocked: list[str] = []
 
     def _exempt(self, host: str) -> bool:
         return host in self.allow or any(host.endswith("." + a) for a in self.allow)
 
-    async def _internal(self, host: str) -> bool:
+    async def judged_addresses(self, name: str) -> list[str] | None:
+        """The addresses a connection to ``name`` may be opened to, or None for an exempt host, which is not judged.
+        Empty when the name does not resolve. Raises EgressBlocked when the host is on the private network."""
         import asyncio
 
-        if _ip(host) is not None:
-            return _reaches_internal(host)
-        try:
-            infos = await asyncio.to_thread(socket.getaddrinfo, host, None, proto=socket.IPPROTO_TCP)
-        except OSError:
-            return False
-        return any(_reaches_internal(i[4][0]) for i in infos)
+        host = name.strip("[]").lower().rstrip(".")
+        if self._exempt(host):
+            return None
+        local_name = host in _LOCAL_NAMES or host.endswith(_LOCAL_SUFFIXES) or ("." not in host and ":" not in host)
+        literal = _ip(host)
+        addresses: list[str] = []
+        if literal is not None:
+            addresses = [str(literal)]
+        elif not local_name:
+            try:
+                infos = await asyncio.to_thread(socket.getaddrinfo, host, None, proto=socket.IPPROTO_TCP)
+            except OSError:
+                infos = []
+            addresses = list(dict.fromkeys(str(i[4][0]) for i in infos))
+        if local_name or any(_reaches_internal(a) for a in addresses):
+            self.blocked.append(host)
+            raise EgressBlocked(f"Blocked: the Team Server does not connect to private or local network addresses ({host}).")
+        return addresses
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        host = (request.url.host or "").strip("[]").lower().rstrip(".")
-        local_name = host in _LOCAL_NAMES or host.endswith(_LOCAL_SUFFIXES) or ("." not in host and ":" not in host)
-        if not self._exempt(host) and (local_name or await self._internal(host)):
-            self.blocked.append(host)
-            raise EgressBlocked(f"Blocked: the Team Server does not connect to private or local network addresses ({host}).",
-                                request=request)
+        try:
+            await self.judged_addresses(request.url.host or "")
+        except EgressBlocked as e:
+            e.request = request
+            raise
         return await self.inner.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self.inner.aclose()
+
+
+class _JudgedBackend(httpcore.AsyncNetworkBackend):
+    """Opens the guard's connections: resolves the name once, has the guard judge the answer, and connects to an
+    address from that same answer. Everything above it still works with the name, so the Host header, the TLS server
+    name, the certificate check and the reuse of connections are what they would be without it."""
+
+    def __init__(self, guard: PrivateNetworkGuard) -> None:
+        self._guard = guard
+        self._network = httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
+                          socket_options: Iterable[Any] | None = None) -> httpcore.AsyncNetworkStream:
+        addresses = await self._guard.judged_addresses(host)
+        if addresses is None:
+            addresses = [host]
+        if not addresses:
+            raise httpcore.ConnectError(f"The name {host} does not resolve.")
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for i, address in enumerate(addresses, 1):
+            # the time left is shared out, so an address that never answers does not use up the turn of the next one
+            left = None if deadline is None else max(deadline - time.monotonic(), 0.0) / (len(addresses) - i + 1)
+            try:
+                return await self._network.connect_tcp(address, port, timeout=left, local_address=local_address,
+                                                       socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                if i == len(addresses):
+                    raise
+        raise AssertionError("unreachable")
+
+    async def connect_unix_socket(self, path: str, timeout: float | None = None,
+                                  socket_options: Iterable[Any] | None = None) -> httpcore.AsyncNetworkStream:
+        raise EgressBlocked("Blocked: the Team Server does not connect to local sockets.")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._network.sleep(seconds)
+
+
+class _JudgedTransport(httpx.AsyncHTTPTransport):
+    """The ordinary HTTP transport, with connections opened by ``_JudgedBackend``."""
+
+    def __init__(self, guard: PrivateNetworkGuard) -> None:
+        super().__init__()
+        limits = httpx.Limits(max_connections=100, max_keepalive_connections=20)   # httpx's own defaults
+        # httpx has no parameter for the backend, so its pool is replaced by one that has it.
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=httpx.create_ssl_context(), max_connections=limits.max_connections,
+            max_keepalive_connections=limits.max_keepalive_connections, keepalive_expiry=limits.keepalive_expiry,
+            network_backend=_JudgedBackend(guard))
 
 
 class SealedTransport(httpx.AsyncBaseTransport):
