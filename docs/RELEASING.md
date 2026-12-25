@@ -60,7 +60,10 @@ app. The desktop shell passes them to the engine. Read the distribution note in 
 
 ## Cutting a release
 
-1. Move the *Unreleased* notes in `CHANGELOG.md` under the new version and date.
+1. Gather the entries under the new version and date: `python scripts/changelog.py release 1.7.0` (with your
+   version). It writes the files of `changelog.d/`, and anything still under *Unreleased*, into `CHANGELOG.md`
+   and removes the files. `python scripts/changelog.py preview` shows the section first. Do this on a branch
+   named `release/…`, the only kind of pull request that may edit `CHANGELOG.md`.
 2. Set the version in `engine/desk_engine/config.py` (`VERSION`), `engine/pyproject.toml`, `ui/package.json` and
    `desktop/package.json`.
 3. Run the full checks (`docs/TESTING.md`) and update its *What was executed* table.

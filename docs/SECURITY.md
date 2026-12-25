@@ -136,6 +136,9 @@
 
 **Data import.**
 - Size limits and read-only parsing (`openpyxl` in data-only mode). Formulas are not evaluated.
+- An old `.xls` is taken apart before `xlrd` sees it: only the cells, their texts and the number formats are passed on
+  (no defined names, links, comments or macros), and what they need in memory is estimated first and held to the limit
+  an `.xlsx` is held to. A loop in the file, or two sheets in one place, is refused. So is a password-protected one.
 - Column names never become SQL identifiers.
 - Skill archives: path traversal is refused, only text files are kept, and nothing is executed.
 - CSV exports prefix cells starting with `= + - @`.
@@ -173,7 +176,8 @@
   credentials are refused.
 - The same judgement is repeated when each request is made (`egress.PrivateNetworkGuard` wraps the engine's HTTP
   transport in server mode), so a name that later resolves to an internal address, or a redirect to one, is refused at
-  the connection. The configured S3 endpoint and hosts listed in `DESK_EGRESS_ALLOW` are exempt, because they are the
+  the connection. The connection is opened to the address that was judged, not to the name, so a name that answers
+  differently a moment later is not reached either. The configured S3 endpoint and hosts listed in `DESK_EGRESS_ALLOW` are exempt, because they are the
   operator's own services. On a sealed server the guard is replaced by the sealed transport, which allows only the
   private network.
 - IPv6 addresses that carry IPv4 traffic through a relay are judged by the IPv4 address inside: 6to4 (`2002::/16`),
@@ -262,7 +266,8 @@
 
 - SSO/SAML and TOTP two-factor sign-in on the Team Server.
 - Per-workspace encryption keys and key rotation tooling.
-- Admin-configurable data retention.
+- Admin-configurable data retention for anything but the runs of agents, which an admin can limit
+  ([How long an agent's runs are kept](agent-studio/05-permissions-and-governance.md#how-long-an-agents-runs-are-kept)).
 - Code signing and notarisation are configured in CI, but need the company's certificates.
 - An external penetration test.
 

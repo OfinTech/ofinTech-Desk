@@ -4,7 +4,9 @@
 
 OfinTech Desk is licensed under the **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)). Every runtime
 dependency below uses a permissive licence (MIT, BSD-3-Clause or Apache-2.0) that is compatible with it. The optional
-MinIO server is a separate AGPL service that the project does not link to or ship by default (see the last table).
+MinIO server is a separate AGPL service that the project does not link to or ship by default (see the last table). xlrd is
+BSD-3-Clause for the most part and has some earlier code under a four-clause BSD licence, which asks that its author
+is named wherever it is redistributed; [NOTICE](NOTICE) names them.
 
 All code in this repository was written for OfinTech Desk. **No code was copied from OpenHuman** (GPL-3.0); only its
 publicly described concepts were used (an agent harness with MCP, skills, workflows, messaging channels and model
@@ -24,6 +26,7 @@ optionally, on the desktop); its language data files are Apache-2.0 as well.
 | httpx2 | 2.13.1 | BSD-3-Clause | HTTP client (also used by the MCP SDK) |
 | mcp (Python SDK) | 2.3.0 | MIT | MCP client and server |
 | openpyxl | 3.1.5 | MIT | Excel import and Excel workbooks |
+| xlrd | 2.0.2 | BSD-3-Clause, and a four-clause BSD licence for its earliest code | Import of old Excel workbooks (.xls) |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause | AES-GCM |
 | python-multipart | 0.0.32 | Apache-2.0 | File uploads |
 | PyYAML | 6.0.3 | MIT | Skill front matter |

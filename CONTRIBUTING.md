@@ -81,7 +81,9 @@ python e2e/ui_smoke.py                                      # browser smoke test
   `ui/src/i18n/{ar,es,fr}.ts`. If you cannot translate it, leave it out of the dictionaries: English is shown until
   someone adds it, and `npm run i18n:check` lists what is missing.
 - Write interface text in plain words for finance people: what a thing does, not how it is built.
-- Update the relevant page in `docs/` and add a line to `CHANGELOG.md` under *Unreleased*.
+- Update the relevant page in `docs/`, and describe the change in a new file in `changelog.d/`, named
+  `<short-name>.<added|changed|fixed|security|removed>.md` (`changelog.d/README.md`). Leave `CHANGELOG.md` as it
+  is: one file per change means two pull requests never conflict over it, and CI refuses an edit to it.
 - Changing how an account class or an account name is classified? Add or extend a chart in
   `fixtures/charts-of-accounts/` so the words you relied on are held on every build, and delete any gap your
   change fixes — the build will tell you which. See

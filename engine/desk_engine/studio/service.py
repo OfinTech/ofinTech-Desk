@@ -45,8 +45,8 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import (activity, figures, governance, memory as agent_memory, performance, portable, review, sandbox as sandboxes,
-               schedule, trial)
+from . import (activity, figures, governance, memory as agent_memory, performance, portable, retention, review,
+               sandbox as sandboxes, schedule, trial)
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, kind as abilities_kind, switched_off, title as abilities_title
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
 from .config import NAME_CHARS, TELLING_KINDS, AgentConfig, MemoryUse, Timetable
@@ -691,7 +691,8 @@ class Studio:
         return self.get(workspace, agent_id, user_id, role)
 
     def delete(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str) -> None:
-        """Removes the agent and its versions. Its runs stay, and so does what the audit log says about it.
+        """Removes the agent and its versions. Its runs stay for as long as the workspace keeps runs (``retention``),
+        and so does what the audit log says about it.
 
         A run hangs on a row of ``workflows`` and is deleted with it, so an agent that has run keeps that row:
         switched off, emptied of the agent's words, and still not reachable as a workflow. A run that is under way
@@ -913,6 +914,9 @@ class Studio:
     async def tries(self, ts: float) -> None:
         await schedule.tries(self.engine, ts)
 
+    async def old_runs(self, ts: float) -> None:
+        await retention.sweep(self.engine, ts)
+
     def due(self, workspace: dict[str, Any], wf: dict[str, Any], ts: float) -> None:
         schedule.due(self.engine, workspace, wf, ts)
 
@@ -1016,6 +1020,24 @@ class Studio:
                               run_id: str) -> dict[str, Any]:
         """An embedded integration stops a test it started, and no other."""
         return self._stop(workspace, service_user_id, "viewer", agent_id, run_id, TEST, own=True)
+
+    def keep_run(self, workspace: dict[str, Any], user_id: str, role: str, agent_id: str, run_id: str, keep: bool) -> dict[str, Any]:
+        """A person marks a run to keep, or takes the mark away. A run that is marked is not deleted for its age
+        (``retention``). Those who may stop a run may: the agent's owner and the workspace's admins."""
+        ws_id = workspace["id"]
+        self._must(self._row(ws_id, agent_id), user_id, role, OWNER_OR_ADMIN)
+        with self.engine.db.tx() as c:
+            run = c.execute("SELECT kept_at FROM workflow_runs WHERE id = ? AND workspace_id = ? AND agent_id = ? AND mode = ?",
+                            (run_id, ws_id, agent_id, REAL)).fetchone()
+            if run is None:
+                raise NotFound("Run not found.")
+            changed = (run["kept_at"] is not None) != keep
+            if changed:
+                c.execute("UPDATE workflow_runs SET kept_at = ?, kept_by = ? WHERE id = ? AND workspace_id = ?",
+                          (now() if keep else None, user_id if keep else None, run_id, ws_id))
+        if changed:
+            self._audit(ws_id, user_id, "agent.run.keep" if keep else "agent.run.unkeep", agent_id, {"run_id": run_id})
+        return {"id": run_id, "kept": keep}
 
     # -- an approval an agent asked for (review.py) ---------------------------------------------------------
     # The approval is a row of ``desk_engine.approvals`` and is decided through its one route. These are the doors

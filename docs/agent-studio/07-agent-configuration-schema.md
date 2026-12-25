@@ -708,7 +708,7 @@ The plan's sixth state, *disabled* (an admin's stop), arrives with governance in
 | `resume` | paused | owner | Checks `active_version` again, then switches it back on |
 | `archive` | anything but archived | owner or admin | As pause, and it cannot be changed |
 | `unarchive` | archived | owner | Back to draft with `active_version` empty: it is not on until its owner says so again |
-| delete | any | owner or admin | Removes the agent and its versions. Its runs and what the audit log says about it stay |
+| delete | any | owner or admin | Removes the agent and its versions. What the audit log says about it stays, and so do its runs, for as long as the workspace keeps runs |
 
 A move from any other state is refused with `409` (`test_the_states_and_the_moves_between_them`).
 
@@ -801,7 +801,9 @@ and how many it left to their next step), `agent.stop.lifted` when one lifts it,
 operator's stop ended something of the workspace (written by nobody), `agent.governance.second_person` when the
 rule is switched on or off, and `agent.version.review` with the version reviewed; and an `approval.denied` with the
 reason `needs_another_person` when an agent's owner tries to approve what their agent asked for under the rule. No
-entry holds the note left with a stop. The decisions themselves are the
+entry holds the note left with a stop. Since runs can be deleted for their age: `agent.governance.run_days` with the
+days that were set and those that are, `agent.run.keep` and `agent.run.unkeep` with the run, and `agent.runs.deleted`,
+written by nobody, with the days and the counts of what went and nothing else. The decisions themselves are the
 approvals' own entries (`approval.requested`, `.approved`, `.rejected`, `.expired`, `.denied`); an approval that
 was closed because it no longer stood is an `approval.expired` with the reason. A copy
 is an `agent.create` that names the agent it was copied from. No entry holds a responsibility, an instruction or a

@@ -62,7 +62,7 @@ function LedgerUpload({ ledgers, onDone }: { ledgers: any[]; onDone: () => void 
             {ledgers.map((l) => <option key={l.id} value={l.id}>{tr("Replace “{0}”", { 0: l.name })}</option>)}
           </select>)}
         <label className={`btn primary ${busy ? "disabled" : ""}`}><Icon name="upload" />{busy ? tr("Reading…") : tr("Upload ledger file")}
-          <input type="file" hidden accept=".xlsx,.xlsm,.csv,.tsv,.txt" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          <input type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
       </div>
       {result && (
         <div className={`notice small ${result.unbalanced_count ? "warn" : ""}`}>

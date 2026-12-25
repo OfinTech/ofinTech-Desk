@@ -1,6 +1,6 @@
 """Agent Studio: what a workspace decides for all of its agents, and the stops.
 
-Three things, each small on purpose.
+Four things, each small on purpose.
 
 **The stop.** An admin stops every agent of the workspace at once, and lifts the stop again. The operator of a
 server stops every agent of every workspace with a setting outside the product (``DESK_AGENTS_STOPPED``), which no
@@ -23,6 +23,9 @@ the stop is lifted; the times that came meanwhile are not made up for.
 on only after an admin who is not the agent's owner has reviewed it, and what an agent asks approval for is not
 approved by the agent's owner. It can be decided only where there are two people who could do the second part.
 
+**How long runs are kept.** For ever, or for a number of days an admin sets. The rule and the deleting are
+``retention``'s; here is who sets it.
+
 **The history.** What the audit log holds about one agent, for those who oversee it. The log itself is written
 by every act of the Studio and is not changed here.
 """
@@ -32,9 +35,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ..db import loads, now
-from ..errors import Conflict, Forbidden
+from ..errors import Conflict, Forbidden, Invalid
 from ..web import role_at_least
-from . import schedule
+from . import retention, schedule
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -45,20 +48,22 @@ HISTORY_PAGE, HISTORY_PAGE_MAX = 50, 100
 STOPPED, NEEDS_TWO, NOT_REVIEWED, OWN_VERSION, NEEDS_ANOTHER = (
     "agents_stopped", "agent_governance_needs_two", "agent_version_not_reviewed", "agent_review_own",
     "approval_needs_another")
-REFUSALS = (STOPPED, NEEDS_TWO, NOT_REVIEWED, OWN_VERSION, NEEDS_ANOTHER)
+RUN_DAYS = "agent_run_days"           # a number of days no run can be kept for
+REFUSALS = (STOPPED, NEEDS_TWO, NOT_REVIEWED, OWN_VERSION, NEEDS_ANOTHER, RUN_DAYS)
 # what the owner of an agent is told when a stop ended runs of theirs, by whose stop it was
 NOTICES = {schedule.WORKSPACE_STOPPED: "Every agent of this workspace was stopped. Runs of your agents that were ended: {n}.",
            schedule.SERVER_STOPPED: "The operator of this server stopped every agent. Runs of your agents that were ended: {n}."}
 # What of the audit log an agent's history shows: what was done to the agent itself. Its runs have their own list.
 HISTORY_ACTIONS = ("agent.create", "agent.update", "agent.restore", "agent.activate", "agent.pause", "agent.resume",
                    "agent.archive", "agent.unarchive", "agent.run.stop", "agent.test.stop", "agent.export",
-                   "agent.version.review")
+                   "agent.version.review", "agent.run.keep", "agent.run.unkeep")
 
 
 def row(engine: Engine, ws_id: str) -> dict[str, Any]:
     """What the workspace has decided, or what holds where it has decided nothing: no stop, and no second person."""
     return engine.db.one("SELECT * FROM agent_governance WHERE workspace_id = ?", (ws_id,)) or {
-        "workspace_id": ws_id, "stopped": 0, "stopped_by": None, "stopped_at": None, "stop_note": "", "second_person": 0}
+        "workspace_id": ws_id, "stopped": 0, "stopped_by": None, "stopped_at": None, "stop_note": "", "second_person": 0,
+        "run_days": None}
 
 
 def stopped(engine: Engine, ws_id: str) -> str | None:
@@ -89,6 +94,7 @@ def view(engine: Engine, ws_id: str, role: str) -> dict[str, Any]:
     return {"stopped": bool(kept["stopped"]), "stopped_by": (who or {}).get("name"), "stopped_at": kept["stopped_at"],
             "note": kept["stop_note"],
             "server_stopped": bool(engine.settings.agents_stopped), "second_person": bool(kept["second_person"]),
+            "run_days": kept["run_days"],
             "deciders": deciders(engine, ws_id), "can": {"stop": admin, "decide": admin}}
 
 
@@ -100,12 +106,13 @@ def _admin(role: str) -> None:
 def _keep(engine: Engine, ws_id: str, user_id: str, **values: Any) -> None:
     kept = row(engine, ws_id) | values | {"updated_by": user_id, "updated_at": now()}
     engine.db.execute(
-        "INSERT INTO agent_governance (workspace_id, stopped, stopped_by, stopped_at, stop_note, second_person, updated_by, "
-        "updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET stopped = excluded.stopped, "
+        "INSERT INTO agent_governance (workspace_id, stopped, stopped_by, stopped_at, stop_note, second_person, run_days, "
+        "updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET stopped = excluded.stopped, "
         "stopped_by = excluded.stopped_by, stopped_at = excluded.stopped_at, stop_note = excluded.stop_note, "
-        "second_person = excluded.second_person, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+        "second_person = excluded.second_person, run_days = excluded.run_days, "
+        "updated_by = excluded.updated_by, updated_at = excluded.updated_at",
         (ws_id, int(kept["stopped"]), kept["stopped_by"], kept["stopped_at"], kept["stop_note"], int(kept["second_person"]),
-         kept["updated_by"], kept["updated_at"]))
+         kept["run_days"], kept["updated_by"], kept["updated_at"]))
 
 
 def end_what_waits(engine: Engine, ws_id: str, reason: str) -> dict[str, int]:
@@ -183,6 +190,31 @@ def decide(engine: Engine, ws_id: str, user_id: str, role: str, second: bool) ->
     if bool(row(engine, ws_id)["second_person"]) != second:
         _keep(engine, ws_id, user_id, second_person=int(second))
         engine.audit(ws_id, user_id, "agent.governance.second_person", None, {"on": second}, resource_type="agent")
+    return view(engine, ws_id, role)
+
+
+def _days(days: int) -> int:
+    if not retention.valid(days):
+        raise Invalid(f"Runs are kept for ever, or for {retention.DAYS_MIN} to {retention.DAYS_MAX} days.", code=RUN_DAYS)
+    return days
+
+
+def would_delete(engine: Engine, ws_id: str, role: str, days: int | None) -> dict[str, Any]:
+    """What an admin is told before a number of days is saved: how many runs are older than that now."""
+    _admin(role)
+    return {"days": days, "runs": retention.count(engine, ws_id, _days(days)) if days is not None else 0}
+
+
+def keep_runs_for(engine: Engine, ws_id: str, user_id: str, role: str, days: int | None) -> dict[str, Any]:
+    """An admin decides how long the workspace keeps its agents' runs: so many days, or for ever (None). Nothing is
+    deleted here: the scheduler does it when it next comes round."""
+    _admin(role)
+    was = row(engine, ws_id)["run_days"]
+    if days is not None:
+        _days(days)
+    if was != days:
+        _keep(engine, ws_id, user_id, run_days=days)
+        engine.audit(ws_id, user_id, "agent.governance.run_days", None, {"days": days, "was": was}, resource_type="agent")
     return view(engine, ws_id, role)
 
 

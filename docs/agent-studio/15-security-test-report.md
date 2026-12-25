@@ -430,8 +430,9 @@ in `test_agent_studio_governance.py`.
 | The history or the feed says what an agent said, or the note left with a stop | The history is audit actions, who and when; the feed tells that a stop was made and by whom, and the note is on the rules page only | `test_an_agents_history_is_what_the_audit_log_holds_of_it_and_none_of_its_words`, `test_the_workspaces_feed_tells_of_a_stop_a_rule_and_a_review_and_keeps_the_note_to_itself` |
 | The page of what an agent may do says what was true when it was saved, not now | It is worked out when asked, from the version at work and the workspace as it is | `test_an_agents_page_says_what_it_may_do_as_things_stand` |
 
-**What this does not show.** Limits on calls, tokens and time for an agent that runs alone, retention of runs by
-age, and approval thresholds by amount do not exist, and nothing here tests them. The operator's stop was tested
+**What this does not show.** Limits on calls, tokens and time for an agent that runs alone, and approval thresholds by
+amount do not exist, and nothing here tests them. Retention of runs by age came after this pass and has tests of its
+own (`test_agent_studio_retention.py`). The operator's stop was tested
 by setting it on a running engine, as it is read when the engine starts.
 
 ## What the developer SDK and the gateway added (E4, E5)

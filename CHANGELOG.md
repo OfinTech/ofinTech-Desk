@@ -7,9 +7,22 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ### Added
 
+- **Agents' runs can be deleted after an age an admin sets.** Agent Studio → Rules → "How long runs are kept". Nothing
+  changes until an admin sets a number of days, at least 30, and the page says how many runs are older than that and asks
+  for confirmation before it is saved.
+  A run is then deleted that many days after it ended, with its result, conversations, approvals, notes and comments. A
+  run that has not ended is not deleted, nor one marked **Keep this run**. Files a run made, what was delivered and the
+  audit log stay; what was deleted is counted there as `agent.runs.deleted`, with none of its words. Tests and the runs
+  of workflows are not part of it.
+
 - **An incoming webhook can require a signed timestamp.** Under Connections → Webhooks, *Require a signed timestamp*
   refuses every delivery that does not sign the time it was sent, so the bearer secret and a signature of the body
   alone no longer pass there. It is off until an administrator turns it on. `docs/WEBHOOKS.md`.
+
+- **Old Excel workbooks (`.xls`) are read.** Data, the month-end close and the general ledger import take the `.xls` of
+  Excel 97-2003, 5.0 and 95 and give the same table as the workbook saved as `.xlsx`: one per sheet, dates as dates,
+  numbers as numbers. A CSV, a web page or another file named `.xls` is refused with what it is, and so are encrypted
+  workbooks and files that would need too much memory. New dependency: `xlrd` 2.0.2 (BSD, 97 KB, nothing else with it).
 
 - **Filters on the audit log, and an export an admin can hand to an auditor.** Settings → Audit log and
   `GET /api/w/{ws}/audit` take a person, an action (or the start of one, such as `agent.`) and a period in whole days
@@ -39,6 +52,11 @@ migrations are applied automatically on start-up and are never rewritten once re
   test that was ended for its time says how long it had.
 
 ### Fixed
+
+- **Outgoing connections go to the address that was judged.** On a Team Server the private-network guard resolved a
+  host's name and judged the answer, and then the connection resolved the name once more, so a name that answered
+  differently within milliseconds could still reach an internal address. The connection is now opened to the address
+  from the answer that was judged. The Host header, the TLS server name and the certificate check still use the name.
 
 - **A restart no longer lets a delivery in twice.** The signatures of webhook deliveries, the Telegram updates and the
   WhatsApp messages that were already seen were kept in memory. They are now in the database until they expire. Also,

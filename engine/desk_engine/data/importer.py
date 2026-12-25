@@ -197,9 +197,8 @@ def read_workbook(data: bytes, filename: str) -> list[Table]:
     if lower.endswith((".xlsx", ".xlsm")):
         return _read_xlsx(data)
     if lower.endswith(".xls"):
-        raise Invalid("Old .xls files are not supported. Open the file in Excel and save it as .xlsx.",
-                      code="unsupported_file")
-    raise Invalid("Upload an .xlsx, .xlsm or .csv file.", code="unsupported_file")
+        return _read_xls(data)
+    raise Invalid("Upload an .xlsx, .xlsm, .xls or .csv file.", code="unsupported_file")
 
 
 def _read_csv(data: bytes) -> tuple[list[list[Any]], str]:
@@ -235,21 +234,36 @@ def _read_xlsx(data: bytes) -> list[Table]:
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:  # openpyxl raises many types for damaged files
         raise Invalid("This file could not be read as an Excel workbook.", code="unreadable_file") from exc
-    tables = []
+    tables: list[Table] = []
     for ws in wb.worksheets:
         raw = []
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             if i > MAX_ROWS:
                 break
             raw.append(list(row[:MAX_COLS]))
-        while raw and all(v in (None, "") for v in raw[-1]):
-            raw.pop()
-        if raw:
-            tables.append(Table(name=ws.title, raw=raw))
+        _add_sheet(tables, ws.title, raw)
     wb.close()
     if not tables:
         raise Invalid("The workbook has no data.", code="empty_file")
     return tables
+
+
+def _read_xls(data: bytes) -> list[Table]:
+    from .xls import read_sheets
+
+    tables: list[Table] = []
+    for name, raw in read_sheets(data, MAX_COLS):       # a sheet of an .xls has at most 65,536 rows
+        _add_sheet(tables, name, raw)
+    if not tables:
+        raise Invalid("The workbook has no data.", code="empty_file")
+    return tables
+
+
+def _add_sheet(tables: list[Table], name: str, raw: list[list[Any]]) -> None:
+    while raw and all(v in (None, "") for v in raw[-1]):
+        raw.pop()
+    if raw:
+        tables.append(Table(name=name, raw=raw))
 
 
 # --- shaping -----------------------------------------------------------------------------------
