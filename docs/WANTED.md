@@ -13,8 +13,8 @@ Two rules apply to everything on this page, and a contribution that breaks eithe
 
 ## 1. Bank statement shapes — no code needed
 
-`fixtures/statements/<country>/<bank-or-shape>/` with `statement.csv` (or `.xlsx`, `.xlsm`, `.tsv`, `.ofx`, `.qfx`,
-`.xml` for camt.053, `.sta` for MT940 — what the reader accepts) and `expected.json`.
+`fixtures/statements/<country>/<bank-or-shape>/` with `statement.csv` (or `.xlsx`, `.xlsm`, `.xls`, `.tsv`, `.ofx`,
+`.qfx`, `.xml` for camt.053, `.sta` for MT940 — what the reader accepts) and `expected.json`.
 Full instructions, and two worked examples, in [`../fixtures/README.md`](../fixtures/README.md). If you would
 rather not open a pull request, the issue form
 [*A bank statement is not read correctly*](https://github.com/OfinTech/ofinTech-Desk/issues/new?template=statement-not-read.yml)

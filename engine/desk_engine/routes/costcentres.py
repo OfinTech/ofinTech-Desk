@@ -40,7 +40,7 @@ async def template(ctx: Ctx) -> Response:
 
 @router.post("/api/w/{ws}/cost-centres/ledger/upload", role="editor")
 async def upload_ledger(ctx: Ctx) -> dict[str, Any]:
-    """Upload a general ledger (.xlsx or .csv with the template's columns) as a new ledger dataset, or replace an
+    """Upload a general ledger (.xlsx, .xls or .csv with the template's columns) as a new ledger dataset, or replace an
     existing one (form field dataset_id) after a month-end re-export."""
     limit = ctx.engine.settings.max_upload_mb * 1024 * 1024
     if int(ctx.request.headers.get("content-length") or 0) > limit + 10000:
@@ -55,8 +55,8 @@ async def upload_ledger(ctx: Ctx) -> dict[str, Any]:
         dataset_name = form.get("name") or None
     if len(data) > limit:
         raise Invalid(f"Files up to {ctx.engine.settings.max_upload_mb} MB can be uploaded.")
-    if not filename.lower().endswith((".xlsx", ".xlsm", ".csv", ".tsv", ".txt")):
-        raise Invalid("Upload an Excel (.xlsx) or CSV file.")
+    if not filename.lower().endswith((".xlsx", ".xlsm", ".xls", ".csv", ".tsv", ".txt")):
+        raise Invalid("Upload an Excel (.xlsx or .xls) or CSV file.")
     import asyncio
 
     return await asyncio.to_thread(ctx.engine.costcentres.import_ledger_file, ctx.ws_id, ctx.user_id, filename, data,

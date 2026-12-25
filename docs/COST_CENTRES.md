@@ -21,7 +21,7 @@ Cost centres read a **general-ledger dataset**. A connection creates it as `<con
 | Xero | `GET /Journals` (scope `accounting.journals.read`) | tracking categories | **no**: Xero journals carry no contact (see below) |
 | Odoo 17+ | posted `account.move.line` | analytic distribution, with percentages | yes |
 | Open Accounting Connector | `GET /v1/journal-lines` (pull) or `POST …/journal-lines` (push); see [ACCOUNTING_API.md](ACCOUNTING_API.md) | as sent | as sent |
-| **Import a general ledger file** under Cost centres | the general ledger template below, filled in or exported to, as `.xlsx` or `.csv` | as typed | as typed |
+| **Import a general ledger file** under Cost centres | the general ledger template below, filled in or exported to, as `.xlsx`, `.xls` or `.csv` | as typed | as typed |
 | Excel or CSV under **Data** | a sheet whose first columns are the general-ledger columns below | as typed | as typed |
 
 Zoho Books is not covered yet. Use the Open Accounting Connector or the template.
@@ -54,7 +54,7 @@ a guide sheet, the workspace's currency in the headers and drop-down lists where
   (below), matching lines to accounts by code or name.
 
 **Import a general ledger file** (`POST /api/w/{ws}/cost-centres/ledger/upload`, editor role, multipart `file`,
-optional `dataset_id` and `name`) accepts `.xlsx`, `.xlsm`, `.csv`, `.tsv` and `.txt` up to the upload limit. It
+optional `dataset_id` and `name`) accepts `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv` and `.txt` up to the upload limit. It
 finds the sheet whose header row (within the first 30 rows) has the eleven columns above in that order, accepts
 account classes with their usual aliases (`Cash`, `Accounts receivable`, `Debtors`, `Creditors`, `Revenue`, `Sales`,
 `COGS`, `Opex` …), reads dates and numbers in the usual notations, and refuses a file that is not a ledger or has a

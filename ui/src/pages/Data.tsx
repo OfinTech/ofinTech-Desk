@@ -28,7 +28,7 @@ function DatasetList(): ReactNode {
       {list.loading ? <Loading /> : (list.data || []).length === 0 ? (
         <div className="panel"><Empty title={tr("No data yet")} action={<><TryDemoCompany onLoaded={() => list.reload()} /> {can(ws, "editor") &&
           <button className="btn" onClick={() => setImporting(true)}>{tr("Import a spreadsheet")}</button>}</>}>
-          {tr("Import an .xlsx or .csv file (a ledger export, a budget, a bank statement), or connect QuickBooks Online, Zoho Books or Xero under Connections to sync profit and loss, balance sheet, invoices and bills.")}</Empty></div>
+          {tr("Import an .xlsx, .xls or .csv file (a ledger export, a budget, a bank statement), or connect QuickBooks Online, Zoho Books or Xero under Connections to sync profit and loss, balance sheet, invoices and bills.")}</Empty></div>
       ) : (
         <div className="table-wrap" style={{ maxHeight: "none" }}>
           <table className="ledger">
@@ -105,8 +105,8 @@ function ImportWizard({ onClose, onDone }: { onClose: () => void; onDone: (id: s
       <button className="btn primary" disabled={busy || !preview || preview.error} onClick={commit}>{tr("Import")}{" "}{preview ? fmtNumber(preview.row_count, 0) : ""}{" "}{tr("rows")}</button></>}>
       {!up ? (
         <div className="stack">
-          <p>{tr("Choose an .xlsx, .xlsm or .csv file up to the upload limit. Formulas are read as their last calculated values.")}</p>
-          <input ref={file} type="file" accept=".xlsx,.xlsm,.csv,.txt,.tsv" onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])} />
+          <p>{tr("Choose an .xlsx, .xlsm, .xls or .csv file up to the upload limit. Formulas are read as their last calculated values.")}</p>
+          <input ref={file} type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt,.tsv" onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])} />
           {busy && <Loading />}
         </div>
       ) : (
