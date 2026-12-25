@@ -420,7 +420,6 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         self.assertEqual(_typed(self.block("export type CatalogEntry = {", "export type Catalog = "), stop=True), given)
         # what is said of a signature is the engine's four answers and no fifth: "Signed by" only of one that was
         # checked against a key this Desk trusts, and a failed check is never shown as an unsigned file
-        from desk_engine.studio import portable
         self.assertEqual(catalog.UNSIGNED, "none")
         said = self.block("export function signatureWords(", "\n}\n")
         self.assertIn('signature === "none" ? tr("Not signed")', said)
