@@ -5,7 +5,7 @@
 - [ ] `python -m unittest discover -s tests -t .` (engine)
 - [ ] `npx tsc --noEmit` and `npm run i18n:check` (ui)
 - [ ] Browser smoke test, if the UI changed
-- [ ] Docs and CHANGELOG updated
+- [ ] Docs updated, and the change described in a new file in `changelog.d/` (not in `CHANGELOG.md`)
 
 ## Checks
 
