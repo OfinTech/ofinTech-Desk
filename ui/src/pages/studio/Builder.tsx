@@ -449,11 +449,7 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
           {proposal.source === "file" && (
             <p className="small">
-              {proposal.signature === "verified" && proposal.about
-                ? tr("Signed by {publisher}.", { publisher: proposal.about.publisher })
-                : proposal.signature === "invalid"
-                ? tr("Signature check failed.")
-                : tr("Not signed.")}{" "}
+              {proposal.signature === "verified" && proposal.about ? tr("Signed by {publisher}.", { publisher: proposal.about.publisher }) : proposal.signature === "invalid" ? tr("Signature check failed.") : tr("Not signed.")}{" "}
               {tr("A file holds somebody else's words. What it may read and do was decided here, for you in this workspace, and not by the file. Read its rules as you would a stranger's.")}
             </p>
           )}
