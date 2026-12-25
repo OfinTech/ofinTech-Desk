@@ -626,7 +626,39 @@ own otherwise, and the answer says which (`language`) and what the file said of 
 written when an agent is taken out of a workspace: an agent of a workspace is not a catalog's entry
 (`test_any_file_may_say_of_itself_and_hold_its_words_in_other_languages`).
 
-A file is at most 200,000 characters as it is written. It is not signed, and the Desk does not say who wrote one.
+A file is at most 200,000 characters as it is written.
+
+### Signing an agent file
+
+A file may carry an optional top-level `signature` object (`{"algorithm": "ed25519", "value": "<base64url>"}`).
+The signature is computed over the file's canonical UTF-8 JSON bytes with `signature` excluded: keys sorted
+recursively (`sort_keys=True`), compact separators (`(",", ":")`), and `ensure_ascii=False`. Signing the same file
+twice therefore always produces the identical digest.
+
+A Desk administrator configures trusted publisher Ed25519 public keys via `DESK_STUDIO_TRUSTED_PUBLISHERS`
+(JSON mapping `{"Publisher": "<base64url-or-pem-public-key>"}` or comma-separated `Publisher=key` pairs). The
+catalog and the "Start from a file" panel show `Signed by {publisher}` only when the signature verifies against a
+trusted key for `about.publisher`; a signature that fails verification is shown as failing, and a signed file still
+grants no extra abilities or permissions.
+
+Example using Python and `cryptography` with an invented Ed25519 key:
+
+```bash
+python -c '
+import base64, json
+from pathlib import Path
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
+pub = base64.urlsafe_b64encode(key.public_key().public_bytes_raw()).decode()
+doc = json.loads(Path("my-agent.agent.json").read_text(encoding="utf-8"))
+doc.pop("signature", None)
+canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+doc["signature"] = {"algorithm": "ed25519", "value": base64.urlsafe_b64encode(key.sign(canonical)).decode()}
+Path("my-agent.agent.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+print("Trusted public key:", pub)
+'
+```
 
 ## Versions
 
@@ -784,5 +816,5 @@ role or ownership is an `access.denied` entry, written by the router as for ever
 - An agent cannot be given to another owner.
 - A file carries one agent. A team has no file, and neither do a rule from a policy, a skill the workspace wrote,
   a clock or an audience (above). A file's words are not read for what they mean: they are a stranger's rules
-  until the person who brings them in has read them. A file is not signed.
+  until the person who brings them in has read them. Even when signed, a file grants no abilities by itself.
 - The detector for secrets refuses some harmless sentences (above).

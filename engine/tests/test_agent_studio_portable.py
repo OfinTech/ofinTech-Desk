@@ -126,7 +126,7 @@ class TakenOut(TwoDesks):
         self.assertTrue(set(portable.CARRIED) <= fields)
         self.assertEqual(fields - set(portable.CARRIED), {"output", "review", "policy_rules", "team"})
         # beside its configuration a file may say of itself and hold its words in other languages (the catalog's files do)
-        self.assertEqual(portable.TOP, ("format", "format_version", "config", "about", "translations"))
+        self.assertEqual(portable.TOP, ("format", "format_version", "config", "about", "translations", "signature"))
         self.assertEqual(portable.WORDS, ("name", "description", "responsibilities", "instructions"))
         self.assertLess(set(portable.WORDS), set(portable.CARRIED))
         self.assertFalse(set(portable.QUESTION_CODES) & (set(propose.QUESTION_CODES) | set(saved.QUESTION_CODES)))
@@ -273,7 +273,7 @@ class NothingButData(TwoDesks):
     def test_a_file_that_holds_anything_but_what_a_file_holds_is_refused_whole(self) -> None:
         before = self.counts(self.ws)
         good = a_file()
-        for extra in ("steps", "script", "hooks", "definition", "kind", "id", "owner", "signature"):
+        for extra in ("steps", "script", "hooks", "definition", "kind", "id", "owner", "rogue"):
             said = self.refused(good | {extra: [{"type": "tool", "tool": "run_workflow"}]}, "agent_file_fields")
             self.assertEqual(said["details"], [{"field": extra, "message": "not a part of an agent's file"}])
         for extra in ("output", "review", "policy_rules", "id", "workspace_id", "owner_id", "state", "version", "steps",
@@ -395,3 +395,59 @@ class FromOneDeskToAnother(TwoDesks):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignedAgentFiles(TwoDesks):
+    """Issue #134: publisher signatures on portable agent files."""
+
+    @staticmethod
+    def _sign(document: dict, private_key) -> dict:
+        import base64
+        from desk_engine.studio import portable
+        sig = private_key.sign(portable.canonical_bytes(document))
+        return document | {"signature": {"algorithm": "ed25519", "value": base64.urlsafe_b64encode(sig).decode("ascii")}}
+
+    def test_valid_tampered_untrusted_and_unsigned_files(self) -> None:
+        import base64
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from desk_engine.studio import portable
+
+        trusted_priv = Ed25519PrivateKey.generate()
+        trusted_pub = base64.urlsafe_b64encode(trusted_priv.public_key().public_bytes_raw()).decode("ascii")
+        untrusted_priv = Ed25519PrivateKey.generate()
+
+        base_doc = a_file(name="Treasury watcher", abilities=["read_ledger", "send_email"]) | {
+            "about": {
+                "id": "treasury-watcher",
+                "version": "1.0.0",
+                "category": "treasury",
+                "publisher": "Acme Treasury",
+                "language": "en",
+            }
+        }
+
+        # Signing twice yields the exact same canonical digest
+        signed_once = self._sign(base_doc, trusted_priv)
+        signed_twice = self._sign(base_doc, trusted_priv)
+        self.assertEqual(portable.digest(signed_once), portable.digest(signed_twice))
+        self.assertEqual(signed_once["signature"]["value"], signed_twice["signature"]["value"])
+
+        # 1. Unsigned file
+        self.assertEqual(portable.verify_signature(base_doc, {"Acme Treasury": trusted_pub}), "none")
+
+        # 2. Valid signature from a trusted publisher
+        self.assertEqual(portable.verify_signature(signed_once, {"Acme Treasury": trusted_pub}), "verified")
+
+        # 3. File changed by one character after signing -> failing signature, never hidden
+        tampered = json.loads(json.dumps(signed_once))
+        tampered["config"]["name"] = "Treasury watcheX"
+        self.assertEqual(portable.verify_signature(tampered, {"Acme Treasury": trusted_pub}), "invalid")
+
+        # 4a. Signed by a publisher/key not in the Desk administrator's trusted list
+        stranger_doc = base_doc | {"about": base_doc["about"] | {"publisher": "Stranger Labs"}}
+        untrusted_doc = self._sign(stranger_doc, untrusted_priv)
+        self.assertEqual(portable.verify_signature(untrusted_doc, {"Acme Treasury": trusted_pub}), "untrusted")
+
+        # 4b. Claiming a trusted publisher name with a different key fails loudly as invalid
+        spoofed_doc = self._sign(base_doc, untrusted_priv)
+        self.assertEqual(portable.verify_signature(spoofed_doc, {"Acme Treasury": trusted_pub}), "invalid")

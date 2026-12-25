@@ -825,8 +825,10 @@ export function catalogSourceWords(source: string, tr: Tr): string {
 }
 
 /** What the Desk can say of who wrote an entry: nothing is signed, so nothing is said to be verified. */
-export function signatureWords(signature: string, tr: Tr): string {
-  return signature === "none" ? tr("Not signed") : signature;
+export function signatureWords(signature: string, publisher: string, tr: Tr): string {
+  if (signature === "verified") return tr("Signed by {publisher}", { publisher });
+  if (signature === "invalid") return tr("Signature check failed");
+  return tr("Not signed");
 }
 
 /** The languages an entry's words are written in, by their own names. */

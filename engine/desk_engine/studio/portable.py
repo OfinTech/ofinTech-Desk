@@ -41,11 +41,16 @@ this workspace, and never by the file:
 
 from __future__ import annotations
 
+import base64
+from collections.abc import Mapping
 import hashlib
 import json
 import re
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..errors import Invalid
@@ -65,7 +70,13 @@ NAME_PART = 60                       # how much of an agent's name its file is c
 NAMES_SHOWN = 20
 
 # What a file holds, and nothing else. A field that is not named here is refused, with the whole file.
-TOP = ("format", "format_version", "config", "about", "translations")
+UNSIGNED = "none"
+SIGNED_VERIFIED = "verified"
+SIGNED_UNTRUSTED = "untrusted"
+SIGNED_INVALID = "invalid"
+SIGNATURE_STATUSES = (UNSIGNED, SIGNED_VERIFIED, SIGNED_UNTRUSTED, SIGNED_INVALID)
+
+TOP = ("format", "format_version", "config", "about", "translations", "signature")
 WORDS = ("name", "description", "responsibilities", "instructions")      # what a translation holds, and nothing else
 PUBLISHER_CHARS = 80
 # What a catalog sorts its entries by (``catalog.py``). The interface has a name for each in its four languages.
@@ -139,9 +150,79 @@ def file_name(name: str) -> str:
     return ("-".join(kept.split())[:NAME_PART].rstrip("-") or "agent") + SUFFIX
 
 
+def canonical_bytes(document: Any) -> bytes:
+    """Canonical UTF-8 JSON bytes of a file's signed payload (everything except ``signature``)."""
+    payload = {key: value for key, value in document.items() if key != "signature"} if isinstance(document, dict) else document
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
 def digest(document: Any) -> str:
     """A file's fingerprint, as the audit record keeps it: of what it says, whatever order its fields are written in."""
-    return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    return hashlib.sha256(canonical_bytes(document)).hexdigest()
+
+
+def _load_ed25519_public_key(raw: str) -> Ed25519PublicKey:
+    text = raw.strip()
+    if text.startswith("-----BEGIN "):
+        loaded = serialization.load_pem_public_key(text.encode("utf-8"))
+        if not isinstance(loaded, Ed25519PublicKey):
+            raise ValueError("not an Ed25519 public key")
+        return loaded
+    padded = text + "=" * (-len(text) % 4)
+    key_bytes = base64.urlsafe_b64decode(padded)
+    return Ed25519PublicKey.from_public_bytes(key_bytes)
+
+
+def verify_signature(document: Any, trusted_publishers: Mapping[str, str] | None = None) -> str:
+    """Check a file's ``signature`` against the Desk's trusted publishers."""
+    if not isinstance(document, dict) or "signature" not in document or document["signature"] is None:
+        return UNSIGNED
+    sig_obj = document.get("signature")
+    if not isinstance(sig_obj, dict):
+        return SIGNED_INVALID
+    if set(sig_obj.keys()) - {"algorithm", "value", "public_key"}:
+        return SIGNED_INVALID
+    if sig_obj.get("algorithm") != "ed25519":
+        return SIGNED_INVALID
+    raw_value = sig_obj.get("value")
+    if not isinstance(raw_value, str) or not raw_value.strip():
+        return SIGNED_INVALID
+    try:
+        padded = raw_value.strip() + "=" * (-len(raw_value.strip()) % 4)
+        sig_bytes = base64.urlsafe_b64decode(padded)
+        if len(sig_bytes) != 64:
+            return SIGNED_INVALID
+    except (ValueError, TypeError):
+        return SIGNED_INVALID
+
+    try:
+        about = described(document)
+    except Invalid:
+        return SIGNED_INVALID
+    if about is None:
+        return SIGNED_INVALID
+    publisher = about["publisher"]
+    trusted = trusted_publishers or {}
+    payload = canonical_bytes(document)
+
+    if publisher in trusted:
+        try:
+            pub_key = _load_ed25519_public_key(trusted[publisher])
+            pub_key.verify(sig_bytes, payload)
+            return SIGNED_VERIFIED
+        except (InvalidSignature, ValueError, TypeError):
+            return SIGNED_INVALID
+
+    embedded = sig_obj.get("public_key")
+    if isinstance(embedded, str) and embedded.strip():
+        try:
+            pub_key = _load_ed25519_public_key(embedded)
+            pub_key.verify(sig_bytes, payload)
+            return SIGNED_UNTRUSTED
+        except (InvalidSignature, ValueError, TypeError):
+            return SIGNED_INVALID
+
+    return SIGNED_UNTRUSTED
 
 
 # -- bringing one in ----------------------------------------------------------------------------------------------------
@@ -309,9 +390,11 @@ def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any
     questions.append({"code": "check_timetable" if isinstance(kept.schedule, Timetable) else "no_timetable", "step": WHEN})
     if hidden:
         questions.append({"code": "file_hidden_removed", "step": JOB, "count": hidden})
+    sig_status = verify_signature(document, engine.settings.studio_trusted_publishers)
     return {"config": kept.stored(), "questions": questions, "ignored": [], "source": "file", "why_rules": None,
             # what the file says of itself, as its own word, and the language its words were taken in
-            "about": about, "language": lang if lang in languages(document) else languages(document)[0]}
+            "about": about, "signature": sig_status,
+            "language": lang if lang in languages(document) else languages(document)[0]}
 
 
 # -- the format as a JSON Schema ------------------------------------------------------------------------------------------
@@ -347,6 +430,16 @@ def json_schema() -> dict[str, Any]:
             "about": about,
             "translations": {"type": "object", "propertyNames": {"enum": list(LANGUAGES)},
                              "additionalProperties": translation},
+            "signature": {
+                "type": "object",
+                "properties": {
+                    "algorithm": {"const": "ed25519"},
+                    "value": {"type": "string", "minLength": 1},
+                    "public_key": {"type": "string", "minLength": 1},
+                },
+                "required": ["algorithm", "value"],
+                "additionalProperties": False,
+            },
         },
         "required": ["format", "format_version", "config"],
         "additionalProperties": False,
