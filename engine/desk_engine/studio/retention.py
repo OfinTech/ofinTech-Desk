@@ -45,7 +45,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("desk.studio.retention")
 
-DAYS_MIN, DAYS_MAX = 1, 36_500       # a hundred years: whoever wants longer keeps them for ever
+# at least 30, so that a slip of the hand (1 for 100) is refused; at most a hundred years: longer is for ever
+DAYS_MIN, DAYS_MAX = 30, 36_500
 DAY, HOUR = 86_400, 3_600
 BATCH = 50                           # runs of one workspace in one transaction (a team's run counts as one)
 ROUND = 200                          # runs in one round of the scheduler, over all workspaces

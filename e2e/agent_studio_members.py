@@ -600,9 +600,17 @@ def an_administrator_says_how_long_runs_are_kept(people: People, server: Server,
     ada.wait_for_selector("text=are kept for as long as the workspace exists.")
     days = ada.get_by_label("Days to keep a run")
     save = ada.locator("section[aria-labelledby='studio-kept']").get_by_role("button", name="Save", exact=True)
-    for wrong in ("0", "1.5", "36501"):
+    for wrong in ("0", "1", "29", "1.5", "36501"):
         days.fill(wrong)
         assert save.is_disabled(), wrong
+    ada.wait_for_selector("text=its figures can then no longer be followed to their source")
+    # no run of this test is a month old, so the count is answered here: the page states it and saves nothing by itself
+    ada.route("**/agent-retention?days=31", lambda r: r.fulfill(json={"days": 31, "runs": 412}))
+    days.fill("31")
+    save.click()
+    ada.wait_for_selector("text=Runs that are older now and will be deleted: 412.")
+    ada.get_by_role("dialog").get_by_role("button", name="Cancel", exact=True).click()
+    assert ok(ada, "GET", f"/api/w/{ws}/agent-governance")["run_days"] is None
     days.fill("30")
     save.click()
     ada.wait_for_selector("text=Runs that are older now and will be deleted: 0.")

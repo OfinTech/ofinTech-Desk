@@ -100,6 +100,7 @@ export function RulesPage(): ReactNode {
               <div className="studio-rows">
                 <Field label={tr("Days to keep a run")} hint={tr("A whole number from {min} to {max}.", { min: RUN_DAYS_MIN, max: RUN_DAYS_MAX })}>
                   <input className="input" style={{ maxWidth: 160 }} inputMode="numeric" value={days} maxLength={5} onChange={(e) => setDays(e.target.value.trim())} /></Field>
+                <p className="notice warn" role="note">{tr("A file that a run made stays, but its figures can then no longer be followed to their source: the conversation they were read in is deleted with the run.")}</p>
                 <div className="row">
                   <button className="btn" disabled={busy || wanted === null || wanted === d.run_days} onClick={look}>{tr("Save")}</button>
                   {d.run_days !== null && <button className="btn" disabled={busy} onClick={() => keepFor(null)}>{tr("Keep runs for ever")}</button>}

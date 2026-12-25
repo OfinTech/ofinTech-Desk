@@ -8,7 +8,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 ### Added
 
 - **Agents' runs can be deleted after an age an admin sets.** Agent Studio → Rules → "How long runs are kept". Nothing
-  changes until an admin sets a number of days, and the page says how many runs are older than that before it is saved.
+  changes until an admin sets a number of days, at least 30, and the page says how many runs are older than that and asks
+  for confirmation before it is saved.
   A run is then deleted that many days after it ended, with its result, conversations, approvals, notes and comments. A
   run that has not ended is not deleted, nor one marked **Keep this run**. Files a run made, what was delivered and the
   audit log stay; what was deleted is counted there as `agent.runs.deleted`, with none of its words. Tests and the runs

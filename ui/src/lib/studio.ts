@@ -1886,7 +1886,7 @@ export type Governance = { stopped: boolean; stopped_by: string | null; stopped_
   server_stopped: boolean; second_person: boolean; run_days: number | null; deciders: number; can: { stop: boolean; decide: boolean } };
 /** For how many days a workspace can keep its agents' runs, where it does not keep them for ever (retention.DAYS_MIN,
  *  retention.DAYS_MAX). */
-export const RUN_DAYS_MIN = 1;
+export const RUN_DAYS_MIN = 30;
 export const RUN_DAYS_MAX = 36500;
 /** As long as the note left with a stop may be (governance.NOTE_CHARS). */
 export const STOP_NOTE_CHARS = 200;

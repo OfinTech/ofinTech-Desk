@@ -170,7 +170,7 @@ class TheStatements(Aged):
         self.aged(run_id, None, started=at("2020-01-01T00:00:00+00:00"))
         # whatever has not ended: it runs, it waits for a step of its team, it is a try that waits for its time
         others = [self.copy(run_id, None, status=s, started_at=at("2020-01-01T00:00:00+00:00")) for s in ("running", "waiting", "scheduled")]
-        self.days(1)
+        self.days(30)
         self.sweep()
         self.assertEqual((self.there(run_id, *others), self.gone()), ([True] * 4, []))
         self.assertEqual(self.approval(asked["id"])["status"], "pending")
@@ -181,7 +181,7 @@ class TheStatements(Aged):
         self.ended(run_id, "done")
         self.sweep(time.time())
         self.assertEqual(self.there(run_id), [True])
-        self.sweep(time.time() + 86_400 + 3_600)
+        self.sweep(time.time() + 30 * 86_400 + 3_600)
         self.assertEqual(self.there(run_id), [False])
 
     def test_another_workspaces_runs_are_untouched(self) -> None:
@@ -475,7 +475,7 @@ class ABatch(Aged):
     def test_one_workspace_that_cannot_be_read_does_not_keep_the_others_waiting(self) -> None:
         self.many(1)
         beta, _ = self.elsewhere()
-        self.db.execute("INSERT INTO agent_governance (workspace_id, run_days, updated_at) VALUES (?, 1, 0)", (beta,))
+        self.db.execute("INSERT INTO agent_governance (workspace_id, run_days, updated_at) VALUES (?, 30, 0)", (beta,))
         self.days(30)
         real = retention._any
 
@@ -518,17 +518,17 @@ class TheSetting(Aged):
     def test_a_number_no_run_can_be_kept_for_is_refused_and_deletes_nothing(self) -> None:
         (_, run_id) = self.simple()
         self.aged(run_id, OLD)
-        for days in (0, -1, retention.DAYS_MAX + 1, 10 ** 30):
+        for days in (0, -1, 1, 29, retention.DAYS_MAX + 1, 10 ** 30):
             self.assertEqual(self.days(days, expect=422)["error"], "agent_run_days", days)
         for body in ({"days": 1.5}, {"days": "30"}, {"days": True}, {}, {"days": 30, "more": 1}):
             self.call("admin", "PUT", "/agent-retention", 422, json=body)
-        for text in ("0", "-1", "1.5", "abc", "", "36501", "9999999999"):
+        for text in ("0", "-1", "1", "29", "1.5", "abc", "", "36501", "9999999999"):
             self.assertEqual(self.call("admin", "GET", f"/agent-retention?days={text}", 422)["error"], "agent_run_days", text)
         self.assertEqual(self.call("viewer", "GET", "/agent-governance", 200)["run_days"], None)
         self.assertEqual([self.days(n)["run_days"] for n in (retention.DAYS_MIN, retention.DAYS_MAX, None)],
-                         [1, 36_500, None])
+                         [30, 36_500, None])
         # a number that got into the database some other way keeps every run
-        for days in (0, -5, 40_000, "soon", 1.5):
+        for days in (0, -5, 1, 29, 40_000, "soon", 1.5):
             self.db.execute("UPDATE agent_governance SET run_days = ? WHERE workspace_id = ?", (days, self.ws))
             self.sweep()
             self.assertEqual(self.there(run_id), [True], days)
@@ -539,8 +539,8 @@ class TheSetting(Aged):
         runs = [first, *(self.copy(first, OLD) for _ in range(3)), self.copy(first, YOUNG), self.copy(first, None, status="running")]
         self.call("editor", "POST", f"/agents/{aid}/runs/{runs[1]}/keep", 200)
         with mock.patch.object(retention, "now", return_value=NOON):
-            self.assertEqual({n: self.call("admin", "GET", f"/agent-retention?days={n}", 200)["runs"] for n in (1, 30, 365)},
-                             {1: 4, 30: 3, 365: 0})
+            self.assertEqual({n: self.call("admin", "GET", f"/agent-retention?days={n}", 200)["runs"] for n in (30, 88, 89)},
+                             {30: 3, 88: 3, 89: 0})     # 2 January 08:00 is 88 days and 4 hours before
             self.assertEqual(self.call("admin", "GET", "/agent-retention", 200), {"days": None, "runs": 0})
         self.assertEqual(self.there(*runs), [True] * 6)             # to look deletes nothing, and neither does saving
         self.days(30)

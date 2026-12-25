@@ -450,8 +450,9 @@ What a workspace decides for all of its agents at once, and the stops (`engine/d
   and an approval its owner gave before the rule is not carried out after it
   (`test_it_needs_two_people_who_could_be_the_second`, `test_a_version_is_switched_on_only_after_somebody_else_has_read_it`,
   `test_an_owner_does_not_approve_what_their_own_agent_asks_for`).
-- **How long runs are kept.** For ever, unless an admin sets a number of days from 1 to 36,500 (`run_days`). Every
-  member reads it. Before it is saved, the page says how many runs are older than that now. What is deleted, and
+- **How long runs are kept.** For ever, unless an admin sets a number of days from 30 to 36,500 (`run_days`). Every
+  member reads it. Before it is saved, the page says how many runs are older than that now and asks the admin to
+  confirm. What is deleted, and
   what is not, is under "How long an agent's runs are kept" below
   (`engine/desk_engine/studio/retention.py`, `engine/tests/test_agent_studio_retention.py`).
 - **What an agent may do now.** Every member reads, on the agent's page, what it may do as things stand: whose role
@@ -501,6 +502,8 @@ An example. On 31 March at 12:00 UTC a workspace that keeps runs for 30 days del
   tries of one time of a timetable go together, counted from the end of the last. While one of them is marked, all of
   them stay. A run whose conversation is in use stays until that is over
   (`test_a_teams_run_and_its_steps_go_together`, `test_a_run_whose_conversation_is_in_use_stays`).
+- **How long records must be kept is the workspace's own responsibility.** The Desk does not check the number of days
+  against any rule.
 - **When.** Each time the scheduler comes round it deletes at most 50 runs of a workspace, in one transaction, and 200 in
   all, and goes on the next time. A batch and its audit entry are written together or not at all, also when the server stops halfway. A stop of
   the agents does not hold it, and neither does an agent that is paused, in the archive or deleted.

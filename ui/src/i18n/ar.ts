@@ -3156,6 +3156,7 @@ const d: Record<string, string> = {
   "The runs of this workspace's agents are kept for as long as the workspace exists.": "تُحفظ تشغيلات وكلاء مساحة العمل هذه ما دامت مساحة العمل موجودة.",
   "Runs are deleted once this many days have passed since they ended: {n}. Their results, conversations, approvals and comments go with them.": "تُحذف التشغيلات بعد مرور هذا العدد من الأيام على انتهائها: {n}. وتُحذف معها نتائجها ومحادثاتها وموافقاتها وتعليقاتها.",
   "A run that has not ended is not deleted, nor one that somebody marked on its page to keep. Files a run made, what was already delivered and the audit log stay. Tests are not part of this: the newest few of each agent are kept.": "لا يُحذف تشغيل لم ينتهِ، ولا تشغيل وضع عليه أحد في صفحته علامة الحفظ. وتبقى الملفات التي أنشأها التشغيل وما سُلّم من قبل وسجل التدقيق. ولا يشمل هذا الاختبارات: يُحفظ أحدثها فقط لكل وكيل.",
+  "A file that a run made stays, but its figures can then no longer be followed to their source: the conversation they were read in is deleted with the run.": "يبقى الملف الذي أنشأه التشغيل، لكن لا يعود من الممكن تتبّع أرقامه إلى مصدرها: فالمحادثة التي قُرئت فيها تُحذف مع التشغيل.",
   "Days to keep a run": "عدد أيام حفظ التشغيل",
   "A whole number from {min} to {max}.": "عدد صحيح من {min} إلى {max}.",
   "Keep runs for ever": "حفظ التشغيلات دائمًا",
