@@ -38,7 +38,7 @@ log = logging.getLogger("desk.studio.catalog")
 DIR = Path(__file__).resolve().parent / "catalog"
 PUBLISHER = "OfinTech"                 # who wrote the five templates the Desk was built with
 BUILT_IN, FILE = "built_in", "file"   # where an entry is from
-UNSIGNED = "none"
+UNSIGNED = portable.UNSIGNED
 
 # The category of each of the five built-in templates. A file says its own, in ``about``.
 BUILT_IN_CATEGORY = {"accounts_receivable": "accounts_receivable", "duplicate_payments": "accounts_payable",
@@ -105,8 +105,9 @@ def _from_file(engine: Engine, document: dict[str, Any], lang: str) -> dict[str,
     config, _ = portable.checked(document, shown)
     abilities, unknown = _abilities(engine, config.abilities, lang)
     stored = config.stored()
+    sig_status = portable.verify_signature(document, engine.settings.studio_trusted_publishers)
     return {"id": about["id"], "source": FILE, "category": about["category"], "publisher": about["publisher"],
-            "version": about["version"], "languages": written, "language": shown, "signature": UNSIGNED,
+            "version": about["version"], "languages": written, "language": shown, "signature": sig_status,
             "name": config.name, "description": config.description, "responsibilities": config.responsibilities,
             "instructions": config.instructions, "abilities": abilities, "asks_first": [], "unknown": unknown,
             "knowledge": list(config.knowledge), "schedule": stored["schedule"]}

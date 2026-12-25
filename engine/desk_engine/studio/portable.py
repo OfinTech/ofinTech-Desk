@@ -41,14 +41,17 @@ this workspace, and never by the file:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import re
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from cryptography.exceptions import InvalidSignature
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..errors import Invalid
+from ..publisher_keys import base64url, public_key
 from ..skills.loader import builtin_skills, enabled_index
 from .abilities import LANGUAGES, ability_tools, kind
 from .config import SCHEMA_VERSION, AgentConfig, MemoryUse, Output, Timetable, unseen, words
@@ -65,7 +68,13 @@ NAME_PART = 60                       # how much of an agent's name its file is c
 NAMES_SHOWN = 20
 
 # What a file holds, and nothing else. A field that is not named here is refused, with the whole file.
-TOP = ("format", "format_version", "config", "about", "translations")
+UNSIGNED = "none"
+SIGNED_VERIFIED = "verified"
+SIGNED_UNTRUSTED = "untrusted"
+SIGNED_INVALID = "invalid"
+SIGNATURE_STATUSES = (UNSIGNED, SIGNED_VERIFIED, SIGNED_UNTRUSTED, SIGNED_INVALID)
+
+TOP = ("format", "format_version", "config", "about", "translations", "signature")
 WORDS = ("name", "description", "responsibilities", "instructions")      # what a translation holds, and nothing else
 PUBLISHER_CHARS = 80
 # What a catalog sorts its entries by (``catalog.py``). The interface has a name for each in its four languages.
@@ -139,9 +148,69 @@ def file_name(name: str) -> str:
     return ("-".join(kept.split())[:NAME_PART].rstrip("-") or "agent") + SUFFIX
 
 
+def canonical_bytes(document: Any) -> bytes:
+    """The bytes a signature is made over: the file without its ``signature``, as JSON with its keys sorted, nothing
+    between them, and every letter written as itself in UTF-8. What a file says, whatever order or spacing it was
+    written with, so that signing it twice gives one answer."""
+    payload = {key: value for key, value in document.items() if key != "signature"} if isinstance(document, dict) else document
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
 def digest(document: Any) -> str:
-    """A file's fingerprint, as the audit record keeps it: of what it says, whatever order its fields are written in."""
+    """A file's fingerprint, as the audit record keeps it: of what it says, whatever order its fields are written in.
+    It is of the whole file as it always was, a signature included, and is not the bytes a signature is made over
+    (``canonical_bytes``): a fingerprint already recorded for a file stays the fingerprint of that file."""
     return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def verify_signature(document: Any, trusted_publishers: Mapping[str, str] | None = None) -> str:
+    """What a file's ``signature`` comes to on this Desk.
+
+    - ``none``: the file has no signature.
+    - ``verified``: the Desk trusts a key for the publisher the file names, and the signature is that key's over what
+      the file says.
+    - ``untrusted``: the Desk trusts no key for that publisher. Nothing is known of who signed it, whether or not the
+      file brings a key of its own that the signature checks against: anybody can write both.
+    - ``invalid``: the signature is not one (its shape, its algorithm, its length), or it is not the trusted key's,
+      or it is not the file's own key's. The file was changed after it was signed, or was never signed by them.
+
+    A signature gives a file nothing: what it may read and do is decided where it is brought in, as for any file."""
+    if not isinstance(document, dict) or "signature" not in document or document["signature"] is None:
+        return UNSIGNED
+    sig_obj = document.get("signature")
+    if not isinstance(sig_obj, dict) or set(sig_obj) - {"algorithm", "value", "public_key"}:
+        return SIGNED_INVALID
+    if sig_obj.get("algorithm") != "ed25519":
+        return SIGNED_INVALID
+    raw_value = sig_obj.get("value")
+    if not isinstance(raw_value, str):
+        return SIGNED_INVALID
+    try:
+        sig_bytes = base64url(raw_value)
+    except ValueError:
+        return SIGNED_INVALID
+    if len(sig_bytes) != 64:
+        return SIGNED_INVALID
+    try:
+        about = described(document)
+    except Invalid:
+        return SIGNED_INVALID
+    if about is None:
+        return SIGNED_INVALID                 # a signature says who signed, and this file names nobody
+    payload = canonical_bytes(document)
+    trusted = (trusted_publishers or {}).get(about["publisher"])
+    embedded = sig_obj.get("public_key")
+    if embedded is not None and not isinstance(embedded, str):
+        return SIGNED_INVALID
+    for held, answer in ((trusted, SIGNED_VERIFIED), (embedded, SIGNED_UNTRUSTED)):
+        if held is None:
+            continue
+        try:
+            public_key(held).verify(sig_bytes, payload)
+        except (InvalidSignature, ValueError, TypeError):
+            return SIGNED_INVALID
+        return answer
+    return SIGNED_UNTRUSTED
 
 
 # -- bringing one in ----------------------------------------------------------------------------------------------------
@@ -309,9 +378,11 @@ def draft(engine: Engine, workspace: dict[str, Any], user_id: str, document: Any
     questions.append({"code": "check_timetable" if isinstance(kept.schedule, Timetable) else "no_timetable", "step": WHEN})
     if hidden:
         questions.append({"code": "file_hidden_removed", "step": JOB, "count": hidden})
+    sig_status = verify_signature(document, engine.settings.studio_trusted_publishers)
     return {"config": kept.stored(), "questions": questions, "ignored": [], "source": "file", "why_rules": None,
             # what the file says of itself, as its own word, and the language its words were taken in
-            "about": about, "language": lang if lang in languages(document) else languages(document)[0]}
+            "about": about, "signature": sig_status,
+            "language": lang if lang in languages(document) else languages(document)[0]}
 
 
 # -- the format as a JSON Schema ------------------------------------------------------------------------------------------
@@ -347,6 +418,16 @@ def json_schema() -> dict[str, Any]:
             "about": about,
             "translations": {"type": "object", "propertyNames": {"enum": list(LANGUAGES)},
                              "additionalProperties": translation},
+            "signature": {
+                "type": "object",
+                "properties": {
+                    "algorithm": {"const": "ed25519"},
+                    "value": {"type": "string", "minLength": 1},
+                    "public_key": {"type": "string", "minLength": 1},
+                },
+                "required": ["algorithm", "value"],
+                "additionalProperties": False,
+            },
         },
         "required": ["format", "format_version", "config"],
         "additionalProperties": False,

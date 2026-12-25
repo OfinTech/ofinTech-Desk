@@ -18,7 +18,7 @@ import {
   POLICY_AGAINST, POLICY_LEFT_OUT, approvedRule, policyCheckWords, policyConflictWords, policyLeftOutWords,
   policyReadWords, policySourceWords, policyUnclearWords, rulesChars, type PolicyProposal, type PolicyReading,
   MEMORY_AGES, memoryAgeWords, memoryUse,
-  AGENT_FILE, parseAgentFile, catalogFromAddress,
+  AGENT_FILE, parseAgentFile, catalogFromAddress, signatureWords,
 } from "../../lib/studio";
 import { PlanEditor, PlanLimits, PlanPreview, limitsFit, planNames, usePlanHistory, type PlanUndo } from "./Plan";
 import { Facts, PolicyPlace, Problems, said, translated, useAgents, useCatalog } from "./parts";
@@ -447,7 +447,12 @@ export function Builder({ id, team = false }: { id?: string; team?: boolean }): 
               {proposal.source === "template" ? tr("Discard the template") : proposal.source === "saved" || proposal.source === "file" ? tr("Discard the draft") : tr("Discard the proposal")}</button>
           </div>
           {proposal.source === "rules" && <p className="small">{rulesWords(proposal.why_rules, tr)}</p>}
-          {proposal.source === "file" && <p className="small">{tr("A file holds somebody else's words. What it may read and do was decided here, for you in this workspace, and not by the file. Read its rules as you would a stranger's.")}</p>}
+          {proposal.source === "file" && (
+            <p className="small">
+              {signatureWords(proposal.signature ?? "none", tr, proposal.about?.publisher ?? "")}.{" "}
+              {tr("A file holds somebody else's words. What it may read and do was decided here, for you in this workspace, and not by the file. Read its rules as you would a stranger's.")}
+            </p>
+          )}
           <p className="small" style={{ margin: "6px 0 2px" }}>{tr("Read each step. These are the things to decide:")}</p>
           <ul className="to-finish">
             {proposal.questions.map((q) => {

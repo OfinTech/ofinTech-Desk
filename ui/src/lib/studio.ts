@@ -675,7 +675,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
 // ---- a draft proposed from a sentence, opened from a template, or made from something saved --------------------
 // (desk_engine/studio/propose.py, templates.py, saved.py)
 export type Question = { code: string; step: number; names?: string[]; count?: number };
-export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
+export type Proposal = { signature?: string; config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
   why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string };
   // a draft from a file: what the file says of itself, as its own word, and the language its words were taken in
   about?: { id: string; version: string; category: string; publisher: string; language: string } | null; language?: string;
@@ -825,9 +825,13 @@ export function catalogSourceWords(source: string, tr: Tr): string {
     : tr("A file of the catalog folder, shipped with this Desk. Who it says published it is the file's own word.");
 }
 
-/** What the Desk can say of who wrote an entry: nothing is signed, so nothing is said to be verified. */
-export function signatureWords(signature: string, tr: Tr): string {
-  return signature === "none" ? tr("Not signed") : signature;
+/** What the Desk can say of who wrote an entry. "Signed by" is said only of a signature that checked against a key this
+ *  Desk trusts for that publisher; a key the file brings itself proves nothing of who wrote it. */
+export function signatureWords(signature: string, tr: Tr, publisher = ""): string {
+  return signature === "none" ? tr("Not signed")
+    : signature === "verified" ? tr("Signed by {publisher}", { publisher })
+    : signature === "untrusted" ? tr("Signed, with a key this Desk does not trust")
+    : tr("Signature check failed");
 }
 
 /** The languages an entry's words are written in, by their own names. */

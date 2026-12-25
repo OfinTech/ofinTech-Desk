@@ -78,7 +78,7 @@ function Entry({ entry: e, open, onOpen, editor }: { entry: CatalogEntry; open: 
       <p className="small" style={{ margin: "6px 0" }}>{e.description}</p>
       <p className="xs muted" style={{ margin: 0 }}>
         {tr("By {publisher}, version {version}.", { publisher: e.publisher, version: e.version })}{" "}
-        {signatureWords(e.signature, tr)}.{" "}{catalogSourceWords(e.source, tr)}
+        {signatureWords(e.signature, tr, e.publisher)}.{" "}{catalogSourceWords(e.source, tr)}
       </p>
       <p className="xs muted" style={{ margin: "2px 0 6px" }}>
         {tr("Written in: {languages}.", { languages: listed(e.languages.map((l) => LANGUAGE_NAMES[l] || l), formatLocale()) })}{" "}

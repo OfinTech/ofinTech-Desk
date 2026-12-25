@@ -418,10 +418,19 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         given = set(re.findall(r'"([a-z_]+)": ', inspect.getsource(catalog._from_file).split("return {", 1)[1]))      # noqa: SLF001
         self.assertEqual(given, set(re.findall(r'"([a-z_]+)": ', inspect.getsource(catalog._built_in).split("return {", 1)[1])))  # noqa: SLF001
         self.assertEqual(_typed(self.block("export type CatalogEntry = {", "export type Catalog = "), stop=True), given)
-        # nothing is signed, and the interface says so of every entry: it has no word for a signature that was checked
+        # what is said of a signature is the engine's four answers and no fifth: "Signed by" only of one that was
+        # checked against a key this Desk trusts, and a failed check is never shown as an unsigned file
         self.assertEqual(catalog.UNSIGNED, "none")
         said = self.block("export function signatureWords(", "\n}\n")
         self.assertIn('signature === "none" ? tr("Not signed")', said)
+        self.assertIn('signature === "verified" ? tr("Signed by {publisher}", { publisher })', said)
+        self.assertIn('signature === "untrusted" ? tr("Signed, with a key this Desk does not trust")', said)
+        self.assertTrue(said.rstrip().endswith(': tr("Signature check failed");'))
+        self.assertEqual(set(re.findall(r'signature === "([a-z]+)"', said)) | {"invalid"},
+                         {portable.UNSIGNED, portable.SIGNED_VERIFIED, portable.SIGNED_UNTRUSTED, portable.SIGNED_INVALID})
+        builder = (PAGES / "Builder.tsx").read_text(encoding="utf-8")
+        self.assertIn('signatureWords(proposal.signature ?? "none", tr, proposal.about?.publisher ?? "")', builder)
+        self.assertNotRegex(builder, r'signature === "')            # one place decides the words, for both pages
         self.assertNotRegex(self.ts, r'tr\("[^"]*\b[Vv]erified\b')
         self.assertNotIn('"signature": "verified"', inspect.getsource(catalog))
         # the page asks the Desk and nobody else, and using an entry is the builder's draft

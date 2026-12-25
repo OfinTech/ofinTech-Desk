@@ -13,7 +13,7 @@ export const SUFFIX = ".agent.json";
 export const FILE_CHARS = 200000;
 
 /** What a file holds at its top, and nothing else. */
-export const TOP = ["format", "format_version", "config", "about", "translations"];
+export const TOP = ["format", "format_version", "config", "about", "translations", "signature"];
 /** What a file's configuration may hold, and nothing else. */
 export const CARRIED = ["schema_version", "name", "description", "responsibilities", "instructions", "abilities", "knowledge",
   "schedule", "memory"];

@@ -10,6 +10,7 @@ Two modes share one code base:
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 import re
@@ -118,6 +119,45 @@ def _retry_after(name: str, default: tuple[int, int], lo: int, hi: int) -> tuple
     return clamped[0], clamped[1]
 
 
+def _trusted_publishers(name: str) -> dict[str, str]:
+    """The publishers of agent files this Desk trusts, each with its Ed25519 public key (PEM, or its 32 bytes in
+    base64url): a JSON object, or ``Publisher=key`` pairs with commas between them. A key that is not one stops the
+    engine here, by the publisher's name, and not later when somebody opens a file."""
+    from .publisher_keys import public_key
+
+    raw = _env(name)
+    if not raw:
+        return {}
+    out: dict[str, str] = {}
+    if raw.startswith("{"):
+        try:
+            parsed = json.loads(raw)
+        except ValueError as exc:
+            raise ConfigError(f"{name} must be a JSON object, or Publisher=key pairs with commas between them.") from exc
+        if not isinstance(parsed, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+            raise ConfigError(f"{name} must give each publisher's name a public key, both as text.")
+        pairs = list(parsed.items())
+    else:
+        pairs = []
+        for item in filter(None, (part.strip() for part in raw.split(","))):
+            if "=" not in item:
+                raise ConfigError(f"{name}: write each entry as Publisher=public_key.")
+            pairs.append(tuple(item.split("=", 1)))
+    for publisher, key in pairs:
+        publisher, key = publisher.strip(), key.strip()
+        if not publisher or not key:
+            raise ConfigError(f"{name}: every entry needs a publisher's name and a public key.")
+        if publisher in out:
+            raise ConfigError(f"{name} names the publisher {publisher!r} twice.")
+        try:
+            public_key(key)
+        except (ValueError, TypeError) as exc:
+            raise ConfigError(f"{name}: the key for {publisher!r} is not an Ed25519 public key "
+                              "(PEM, or its 32 bytes in base64url).") from exc
+        out[publisher] = key
+    return out
+
+
 # The range an operator may set each bound of the Agent Studio in (docs/agent-studio/14-deployment.md).
 STUDIO_TESTS_AT_ONCE = (1, 32)
 STUDIO_TESTS_KEPT = (1, 200)
@@ -169,6 +209,7 @@ class Settings:
     # DESK_TRUSTED_PROXIES: the proxies whose X-Forwarded-For names the client. Never "anyone": a header a client
     # writes itself would then decide the address every per-address limit counts and the audit log records.
     trusted_proxies: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7"
+    studio_trusted_publishers: dict[str, str] = field(default_factory=dict)
 
     @property
     def is_desktop(self) -> bool:
@@ -320,4 +361,5 @@ def load_settings(env_overrides: dict[str, str] | None = None) -> Settings:
         studio_team_steps_at_once=_bounded("DESK_STUDIO_TEAM_STEPS_AT_ONCE", Settings.studio_team_steps_at_once,
                                            *STUDIO_TEAM_STEPS_AT_ONCE),
         trusted_proxies=_env("DESK_TRUSTED_PROXIES", "") or Settings.trusted_proxies,
+        studio_trusted_publishers=_trusted_publishers("DESK_STUDIO_TRUSTED_PUBLISHERS"),
     )

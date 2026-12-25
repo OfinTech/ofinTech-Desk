@@ -144,6 +144,12 @@ that names the variable. A value outside the range is brought to the nearer end 
 | Tests kept for an agent | `DESK_STUDIO_TESTS_KEPT` | 20 | 1 to 200 |
 | Tests under way on a Desk | `DESK_STUDIO_TESTS_AT_ONCE` | 4 | 1 to 32 |
 
+`DESK_STUDIO_TRUSTED_PUBLISHERS` names the publishers of agent files this Desk trusts, each with its Ed25519 public
+key: a JSON object (`{"Acme Treasury": "<key>"}`) or `Publisher=key` pairs with commas between them, the key as PEM
+or as its 32 bytes in base64url. It is empty unless set, and then no file is shown as signed by anybody. A key that
+is not an Ed25519 public key stops the engine at its start, naming the publisher
+(`07-agent-configuration-schema.md`, "Signing an agent file").
+
 They are for the whole Desk: a workspace has none of its own. A change holds from the next start. A run that is
 under way keeps the last moment it was given when it started, and a try that is waiting keeps its time. Tests
 beyond a smaller `DESK_STUDIO_TESTS_KEPT` go when the agent is next tested.
