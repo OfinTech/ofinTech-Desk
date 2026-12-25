@@ -674,7 +674,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
 // ---- a draft proposed from a sentence, opened from a template, or made from something saved --------------------
 // (desk_engine/studio/propose.py, templates.py, saved.py)
 export type Question = { code: string; step: number; names?: string[]; count?: number };
-export type Proposal = { config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
+export type Proposal = { signature?: string; config: unknown; questions: Question[]; ignored: string[]; source: "model" | "rules" | "template" | "saved" | "file";
   why_rules: string | null; template?: string; from?: { kind: SavedKind; id: string; name: string };
   // a draft from a file: what the file says of itself, as its own word, and the language its words were taken in
   about?: { id: string; version: string; category: string; publisher: string; language: string } | null; language?: string;
