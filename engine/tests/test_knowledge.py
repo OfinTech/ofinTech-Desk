@@ -26,7 +26,7 @@ def make_pdf(pages: list[str]) -> bytes:
         objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {4 + 2 * i} 0 R "
                     f"/Resources << /Font << /F1 {font_id} 0 R >> >> >>".encode())
         objs.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
-    objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objs.append(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 126 /Widths [{' '.join(['500'] * 95)}] >>".encode())
     out = io.BytesIO()
     out.write(b"%PDF-1.4\n")
     offsets = []
@@ -395,7 +395,7 @@ class PdfTables(unittest.TestCase):
         ar_rows = aged_receivables(rows=6)
         ar_clean = [[c.replace("\n", " ") for c in r] for r in ar_rows]
         ar_pdf = make_table_pdf([
-            (["Aged Receivables Report"], [([50, 210, 285, 360, 435, 510], ar_clean)], [])
+            (["Aged Receivables Report"], [([50, 245, 315, 385, 455, 525], ar_clean)], [])
         ])
         ar_secs = extract(ar_pdf, "aged-receivables.pdf")
         ar_tbl = next(s for s in ar_secs if s.table)
@@ -426,3 +426,130 @@ class PdfTables(unittest.TestCase):
         reader = PdfReader(io.BytesIO(CONTRACT))
         expected = [p.extract_text().strip() for p in reader.pages]
         self.assertEqual([s.text for s in plain_secs], expected)
+
+    def test_right_aligned_amounts_with_varying_widths_stay_under_headings(self) -> None:
+        font_size = 7.0
+        char_w = font_size * 0.5
+        rows = [
+            ("Account", "Debit", "Credit"),
+            ("Operating Cash", "171,482.49", ""),
+            ("Petty Cash", "9.00", ""),
+            ("Accounts Payable", "", "5,609.40"),
+            ("Total", "171,491.49", "5,609.40"),
+        ]
+        ops: list[str] = ["BT", "/F1 7 Tf", "1 0 0 1 50 750.0 Tm (Trial Balance) Tj"]
+        y = 728.0
+        for acct, debit, credit in rows:
+            ops.append(f"1 0 0 1 50.0 {y:.1f} Tm ({acct}) Tj")
+            if debit:
+                x_debit = 400.0 - len(debit) * char_w
+                ops.append(f"1 0 0 1 {x_debit:.1f} {y:.1f} Tm ({debit}) Tj")
+            if credit:
+                x_credit = 520.0 - len(credit) * char_w
+                ops.append(f"1 0 0 1 {x_credit:.1f} {y:.1f} Tm ({credit}) Tj")
+            y -= 12.0
+        ops.append("ET")
+        stream = "\n".join(ops).encode("latin-1")
+        widths = " ".join(["500"] * 95)
+        objs = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 126 /Widths [{widths}] >>".encode(),
+        ]
+        out = io.BytesIO()
+        out.write(b"%PDF-1.4\n")
+        offsets = []
+        for idx, body in enumerate(objs, start=1):
+            offsets.append(out.tell())
+            out.write(f"{idx} 0 obj\n".encode() + body + b"\nendobj\n")
+        xref = out.tell()
+        out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+        for off in offsets:
+            out.write(f"{off:010d} 00000 n \n".encode())
+        out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+
+        secs = extract(out.getvalue(), "right-aligned-tb.pdf")
+        tbl = next(s for s in secs if s.table)
+        expected = [
+            "Account | Debit | Credit",
+            "Operating Cash | 171,482.49 |",
+            "Petty Cash | 9.00 |",
+            "Accounts Payable | | 5,609.40",
+            "Total | 171,491.49 | 5,609.40",
+        ]
+        self.assertEqual(tbl.text.splitlines(), expected)
+
+    def test_embedded_truetype_font_with_non_ascii_cells_and_prose(self) -> None:
+        cmap = (
+            "/CIDInit /ProcSet findresource begin\n"
+            "12 dict begin\n"
+            "begincmap\n"
+            "/CMapName /CustomTTF def\n"
+            "/CMapType 2 def\n"
+            "1 begincodespacerange\n"
+            "<01> <7F>\n"
+            "endcodespacerange\n"
+            "3 beginbfchar\n"
+            "<01> <00E9>\n"
+            "<02> <00FC>\n"
+            "<03> <0634>\n"
+            "endbfchar\n"
+            "endcmap\n"
+            "CMapName currentdict /CMap defineresource pop\n"
+            "end\n"
+            "end\n"
+        ).encode("ascii")
+        ttf_stub = bytes([0, 1, 0, 0]) + (b"\x00" * 40)
+        content = (
+            b"BT\n/F1 10 Tf\n"
+            b"1 0 0 1 50 750 Tm (Soci\x01t\x01 Heading) Tj\n"
+            b"1 0 0 1 50 728 Tm (Entity) Tj\n"
+            b"1 0 0 1 250 728 Tm (City) Tj\n"
+            b"1 0 0 1 420 728 Tm (Amount) Tj\n"
+            b"1 0 0 1 50 713 Tm (Soci\x01t\x01) Tj\n"
+            b"1 0 0 1 250 713 Tm (Caf\x01 Z\x02rich) Tj\n"
+            b"1 0 0 1 420 713 Tm (1,200.00) Tj\n"
+            b"1 0 0 1 50 698 Tm (M\x02nchen) Tj\n"
+            b"1 0 0 1 250 698 Tm (Caf\x01) Tj\n"
+            b"1 0 0 1 420 698 Tm (850.00) Tj\n"
+            b"1 0 0 1 50 676 Tm (\x03\x03) Tj\n"
+            b"ET"
+        )
+        widths = " ".join(["500"] * 127)
+        objs = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+            f"<< /Type /Font /Subtype /TrueType /BaseFont /CustomTTF /FirstChar 1 /LastChar 127 /Widths [{widths}] /FontDescriptor 6 0 R /ToUnicode 7 0 R >>".encode(),
+            b"<< /Type /FontDescriptor /FontName /CustomTTF /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>",
+            b"<< /Length " + str(len(cmap)).encode() + b" >>\nstream\n" + cmap + b"\nendstream",
+            b"<< /Length " + str(len(ttf_stub)).encode() + b" /Length1 " + str(len(ttf_stub)).encode() + b" >>\nstream\n" + ttf_stub + b"\nendstream",
+        ]
+        out = io.BytesIO()
+        out.write(b"%PDF-1.4\n")
+        offsets = []
+        for idx, body in enumerate(objs, start=1):
+            offsets.append(out.tell())
+            out.write(f"{idx} 0 obj\n".encode() + body + b"\nendobj\n")
+        xref = out.tell()
+        out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+        for off in offsets:
+            out.write(f"{off:010d} 00000 n \n".encode())
+        out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+
+        secs = extract(out.getvalue(), "embedded-ttf.pdf")
+        tbl = next(s for s in secs if s.table)
+        self.assertEqual(tbl.heading, "Société Heading")
+        self.assertEqual(
+            tbl.text.splitlines(),
+            [
+                "Entity | City | Amount",
+                "Société | Café Zürich | 1,200.00",
+                "München | Café | 850.00",
+            ],
+        )
+        prose = [s.text for s in secs if not s.table]
+        self.assertEqual(prose, ["شش"])

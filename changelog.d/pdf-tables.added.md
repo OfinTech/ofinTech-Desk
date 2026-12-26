@@ -1,0 +1,1 @@
+- **Tables inside text PDFs are indexed as tables.** Text PDFs that lay out rows in aligned columns are split into prose and pipe-delimited table sections, keeping each table's heading and repeating its header row across chunks. Thanks to @devsumaiyask (#132).
