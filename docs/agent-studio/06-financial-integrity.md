@@ -314,11 +314,19 @@ workspace. `forecast-against-actuals` compares revenue, cost of sales and net pr
 the difference on each line. `project-cost-watch` reports Marketing's cost, budget and remaining amount and
 Training's cost. Training has no budget. `collections-dso-watch` reports what customers owe at the end of October
 and of November, what is older than 60 and 90 days, how much the part over 90 days changed in November and the five largest
-customer balances. The generator calculates these answers separately in `expected.json`.
+customer balances. `cash-runway-review` reports the cash at the end of November, the net cash out of each of the last
+three months and their average. The generator calculates these answers separately in `expected.json`.
 
 Days sales outstanding is shown to the agent in whole days, which the scoring does not compare. The test holds the
 Desk's own figure for October and November to the generator's instead, to the hundredth of a day, and a result that
 states it a day off fails because nothing the agent read holds that figure.
+
+Months of cash are shown to one decimal and are held the same way: 6.61 at the average of three months and 2.30 at
+November's rate alone. September brought in 69,114.96 more than went out, and that lowers the average. Both numbers
+can be right and still be read the wrong way round, so this file's result must also say six things in words (`SAYS`
+in `catalog_eval.py`): the months at each rate with the month the cash runs out in, why the two differ, which rate
+gives the shorter time, that neither number is a forecast, and the currency. The words are looked for in English, one sentence at a time. A real model that says the same in words the
+patterns do not know is reported as failing, with the label of what was not found; read its result before counting it.
 
 The build runs it with fixed replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
 model, with no network and no key (`engine/tests/test_catalog_eval.py`). That shows the run and the scoring work,
