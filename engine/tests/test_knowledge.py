@@ -9,7 +9,7 @@ import httpx2 as httpx
 import numpy as np
 
 from desk_engine.knowledge.base import CHUNK_CHARS, chunk_sections, fts_query
-from desk_engine.knowledge.extract import Section, extract
+from desk_engine.knowledge.extract import Section, _clean, extract
 from tests.helpers import FakeLLM, Harness
 
 
@@ -324,3 +324,105 @@ class KnowledgeApi(unittest.TestCase):
         h.api("POST", f"/api/w/{other}/threads/{t2['id']}/messages", json={"text": "x", "attachments": [ids[0]]},
               expect=404)
         h.api("POST", f"/api/w/{ws}/threads/{t['id']}/messages", json={"text": " "}, expect=422)
+
+
+def make_table_pdf(pages: list[tuple[list[str], list[tuple[list[float], list[list[str]]]], list[str]]]) -> bytes:
+    """Build a multi-page text PDF containing prose lines and positioned table rows."""
+    objs: list[bytes] = []
+    n = len(pages)
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(n))
+    objs.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode())
+    font_id = 3 + 2 * n
+    for top_lines, tables, bottom_lines in pages:
+        ops: list[str] = ["BT", "/F1 10 Tf"]
+        y = 750.0
+        for line in top_lines:
+            safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            ops.append(f"1 0 0 1 50 {y:.1f} Tm ({safe}) Tj")
+            y -= 16.0
+        for xs, rows in tables:
+            y -= 6.0
+            for row in rows:
+                for x, cell in zip(xs, row):
+                    if not cell:
+                        continue
+                    safe = cell.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+                    ops.append(f"1 0 0 1 {x:.1f} {y:.1f} Tm ({safe}) Tj")
+                y -= 15.0
+        y -= 6.0
+        for line in bottom_lines:
+            safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            ops.append(f"1 0 0 1 50 {y:.1f} Tm ({safe}) Tj")
+            y -= 16.0
+        ops.append("ET")
+        stream = "\n".join(ops).encode("latin-1")
+        i = len(objs) // 2 - 1
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {4 + 2 * i} 0 R "
+                    f"/Resources << /Font << /F1 {font_id} 0 R >> >> >>".encode())
+        objs.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+    objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for idx, body in enumerate(objs, start=1):
+        offsets.append(out.tell())
+        out.write(f"{idx} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+    for off in offsets:
+        out.write(f"{off:010d} 00000 n \n".encode())
+    out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return out.getvalue()
+
+
+class PdfTables(unittest.TestCase):
+    def test_supplier_statement_aged_receivables_and_trial_balance_pdfs(self) -> None:
+        supplier_rows = [
+            ["Date", "Invoice", "Description", "Debit", "Credit", "Balance"],
+            ["2026-01-05", "INV-1001", "Server hosting", "1,250.00", "", "1,250.00"],
+            ["2026-01-12", "PMT-0412", "Wire payment", "", "1,000.00", "250.00"],
+            ["2026-01-25", "INV-1019", "Storage add-on", "480.50", "", "730.50"],
+        ]
+        supplier_pdf = make_table_pdf([
+            (["Northwind Cloud Ltd", "Supplier Statement"], [([50, 120, 200, 340, 415, 490], supplier_rows)], ["Please remit balance within 30 days."])
+        ])
+        secs = extract(supplier_pdf, "supplier-statement.pdf")
+        tbl = next(s for s in secs if s.table)
+        self.assertEqual(tbl.header_lines, 1)
+        self.assertEqual(tbl.text.splitlines(), [_clean(" | ".join(r)) for r in supplier_rows])
+
+        ar_rows = aged_receivables(rows=6)
+        ar_clean = [[c.replace("\n", " ") for c in r] for r in ar_rows]
+        ar_pdf = make_table_pdf([
+            (["Aged Receivables Report"], [([50, 210, 285, 360, 435, 510], ar_clean)], [])
+        ])
+        ar_secs = extract(ar_pdf, "aged-receivables.pdf")
+        ar_tbl = next(s for s in ar_secs if s.table)
+        self.assertEqual(ar_tbl.text.splitlines(), [" | ".join(r) for r in ar_clean])
+
+        tb_rows = [
+            ["Code", "Account", "Debit", "Credit"],
+            ["1010", "Operating Cash", "42,500.00", ""],
+            ["2010", "Accounts Payable", "", "12,300.00"],
+            ["3010", "Retained Earnings", "", "30,200.00"],
+        ]
+        tb_pdf = make_table_pdf([
+            (["Trial Balance as of 2026-01-31"], [([50, 130, 340, 450], tb_rows)], [])
+        ])
+        tb_secs = extract(tb_pdf, "trial-balance.pdf")
+        tb_tbl = next(s for s in tb_secs if s.table)
+        self.assertEqual(tb_tbl.text.splitlines(), [_clean(" | ".join(r)) for r in tb_rows])
+        # Chunking repeats the header row for tables extracted from PDFs
+        chunks = chunk_sections(tb_secs)
+        table_chunks = [c for c in chunks if "Code | Account | Debit | Credit" in c[2]]
+        self.assertTrue(table_chunks)
+
+    def test_pdf_without_tables_matches_plain_text(self) -> None:
+        from pypdf import PdfReader
+
+        plain_secs = extract(CONTRACT, "msa.pdf")
+        self.assertFalse(any(s.table for s in plain_secs))
+        reader = PdfReader(io.BytesIO(CONTRACT))
+        expected = [p.extract_text().strip() for p in reader.pages]
+        self.assertEqual([s.text for s in plain_secs], expected)

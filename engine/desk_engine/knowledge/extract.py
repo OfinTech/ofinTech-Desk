@@ -141,10 +141,9 @@ def _pdf(data: bytes) -> list[Section]:
         sections = []
         for i, page in enumerate(reader.pages, start=1):
             try:
-                text = page.extract_text() or ""
+                sections.extend(_pdf_page_sections(page, i))
             except Exception:  # one damaged page should not lose the rest
-                text = ""
-            sections.append(Section(text, page=i))
+                sections.append(Section("", page=i))
     except PdfReadError as exc:
         raise Invalid("This file could not be read as a PDF.", code="unreadable_document") from exc
     if sections and not any(s.text.strip() for s in sections):
@@ -296,3 +295,137 @@ def _markdown(text: str) -> list[Section]:
     if buf:
         sections.append(Section("\n".join(buf), heading=heading))
     return sections
+
+
+def _pdf_page_sections(page, page_num: int) -> list[Section]:
+    """Extract text and any aligned tables from one PDF page using text coordinates."""
+    spans: list[tuple[float, float, float, str]] = []
+
+    def _decode_pdf_str(val) -> str:
+        if isinstance(val, str):
+            return val
+        if isinstance(val, bytes):
+            if val.startswith(b"\xfe\xff"):
+                return val[2:].decode("utf-16-be", errors="replace")
+            return val.decode("latin-1", errors="replace")
+        return ""
+
+    def visitor(op: bytes, args: list, cm: list[float], tm: list[float]) -> None:
+        if op not in (b"Tj", b"TJ", b"'", b'"'):
+            return
+        if op == b"TJ" and args and isinstance(args[0], list):
+            raw = "".join(_decode_pdf_str(part) for part in args[0])
+        elif args:
+            raw = _decode_pdf_str(args[-1])
+        else:
+            return
+        cleaned = re.sub(r"[ \t]+", " ", raw).strip()
+        if not cleaned:
+            return
+        tx, ty = float(tm[4]), float(tm[5])
+        x = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
+        y = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
+        scale = abs(float(tm[0])) * abs(float(cm[0]))
+        est_width = len(cleaned) * (scale if scale > 2.0 else 8.5) * 0.48
+        spans.append((round(y, 1), round(x, 1), round(x + est_width, 1), cleaned))
+
+    plain_text = page.extract_text(visitor_operand_before=visitor) or ""
+    if not spans:
+        return [Section(plain_text, page=page_num)]
+
+    # Group spans into horizontal lines (top-to-bottom; PDF y increases upwards)
+    spans.sort(key=lambda item: (-item[0], item[1]))
+    lines: list[tuple[float, list[tuple[float, float, str]]]] = []
+    for y, x0, x1, txt in spans:
+        if lines and abs(lines[-1][0] - y) <= 2.5:
+            lines[-1][1].append((x0, x1, txt))
+        else:
+            lines.append((y, [(x0, x1, txt)]))
+
+    # Merge adjacent spans on the same line into distinct cells
+    row_items: list[list[tuple[float, float, str]]] = []
+    for _, items in lines:
+        items.sort(key=lambda it: it[0])
+        merged: list[list[object]] = []
+        for x0, x1, txt in items:
+            if merged and (x0 - float(merged[-1][1])) <= 4.0:
+                merged[-1][1] = max(float(merged[-1][1]), x1)
+                merged[-1][2] = f"{merged[-1][2]} {txt}"
+            else:
+                merged.append([x0, x1, txt])
+        row_items.append([(float(m[0]), float(m[1]), str(m[2])) for m in merged])
+
+    def _cluster_positions(vals: list[float], tol: float = 14.0) -> list[float]:
+        anchors: list[float] = []
+        for v in sorted(vals):
+            if not anchors or abs(v - anchors[-1]) > tol:
+                anchors.append(v)
+            else:
+                anchors[-1] = (anchors[-1] + v) / 2.0
+        return anchors
+
+    def _fit_table(block: list[list[tuple[float, float, str]]]) -> list[str] | None:
+        if len(block) < 3:
+            return None
+        multi = [r for r in block if len(r) >= 2]
+        if len(multi) < 3:
+            return None
+        # Try left-edge alignment first, then midpoint alignment (handles both left- and right-aligned columns)
+        for mode in ("left", "mid"):
+            anchors_src = [x0 if mode == "left" else (x0 + x1) / 2.0 for r in multi for (x0, x1, _) in r]
+            tol = 16.0 if mode == "left" else 28.0
+            max_dist = 24.0 if mode == "left" else 36.0
+            cols = _cluster_positions(anchors_src, tol=tol)
+            if len(cols) < 2 or len(cols) > 20:
+                continue
+            formatted: list[str] = []
+            aligned_rows = 0
+            ok_all = True
+            for r in block:
+                cells = [""] * len(cols)
+                for x0, x1, txt in r:
+                    pos = x0 if mode == "left" else (x0 + x1) / 2.0
+                    idx = min(range(len(cols)), key=lambda k: abs(cols[k] - pos))
+                    if abs(cols[idx] - pos) > max_dist:
+                        ok_all = False
+                        break
+                    cells[idx] = f"{cells[idx]} {txt}".strip() if cells[idx] else txt
+                if not ok_all or sum(1 for c in cells if c) < 2:
+                    ok_all = False
+                    break
+                aligned_rows += 1
+                formatted.append(" | ".join(cells).strip())
+            if ok_all and aligned_rows >= 3:
+                return formatted
+        return None
+
+    # Partition lines into prose runs and table blocks
+    result: list[Section] = []
+    prose_buf: list[str] = []
+    i = 0
+    found_any_table = False
+    while i < len(row_items):
+        if len(row_items[i]) >= 2:
+            j = i
+            while j < len(row_items) and len(row_items[j]) >= 2:
+                j += 1
+            table_rows = _fit_table(row_items[i:j])
+            if table_rows is not None:
+                found_any_table = True
+                heading: str | None = None
+                if prose_buf and len(prose_buf[-1]) <= 120 and not prose_buf[-1].endswith("."):
+                    heading = prose_buf.pop()
+                if prose_buf:
+                    result.append(Section("\n".join(prose_buf), page=page_num))
+                    prose_buf = []
+                result.append(Section("\n".join(table_rows), page=page_num, heading=heading, table=True, header_lines=1))
+                i = j
+                continue
+        prose_buf.append(" ".join(txt for _, _, txt in row_items[i]))
+        i += 1
+
+    if not found_any_table:
+        return [Section(plain_text, page=page_num)]
+    if prose_buf:
+        result.append(Section("\n".join(prose_buf), page=page_num))
+    return result
