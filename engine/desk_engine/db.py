@@ -1187,8 +1187,24 @@ def new_id(prefix: str = "") -> str:
     return f"{prefix}{uuid.uuid4().hex[:20]}"
 
 
+_clock = threading.Lock()
+_last = 0.0
+
+
 def now() -> float:
-    return time.time()
+    """The time, and never the same one twice: rows are read back in the order of their times.
+
+    Before Python 3.13 the clock of Windows moves in steps of about 16 ms, so a tool's result could carry the time of
+    the call it answers and be read before it. Within a step each moment is a microsecond after the last one. A clock
+    that is set back by a second or more is followed.
+    """
+    global _last
+    with _clock:
+        t = time.time()
+        if 0 <= _last - t < 1:
+            t = _last + 1e-6
+        _last = t
+        return t
 
 
 def dumps(value: Any) -> str:

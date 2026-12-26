@@ -29,6 +29,7 @@ number of skipped tests and lists them.
 
 | File | Covers |
 |---|---|
+| `test_clock.py` | The engine's clock: moments within one step of the system's clock keep their order, and a clock that is set back is followed |
 | `test_finance.py` | NPV, IRR, XNPV/XIRR against Excel's documented examples, amortisation, three depreciation methods, ratios and cash conversion cycle, tax splits |
 | `test_api_desktop.py` | Local token, DNS-rebinding guard, security headers; provider set-up with key never returned; chat with a streamed tool call; system prompt contents; figure check (pass and flag); "no model" error; write tool approval, resume and reject; audit entries |
 | `test_loop_reads.py` | During an agent turn, slowed reads of messages, connections and datasets must run off the event loop. Even on a busy runner, each `/health` probe must return in under 300 ms. |

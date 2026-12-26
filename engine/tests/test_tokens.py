@@ -48,8 +48,8 @@ class Tokens(unittest.TestCase):
         self.assertIn("more_tools", tool_names(small))
         self.assertNotIn("create_workbook", tool_names(small))
         saved = 1 - request_chars(small) / request_chars(full)
-        print(f"\n[tokens] simple question: {request_chars(full):,} → {request_chars(small):,} characters "
-              f"({saved:.0%} smaller); tools {len(tool_names(full))} → {len(tool_names(small))}")
+        print(f"\n[tokens] simple question: {request_chars(full):,} -> {request_chars(small):,} characters "
+              f"({saved:.0%} smaller); tools {len(tool_names(full))} -> {len(tool_names(small))}")
         self.assertGreater(saved, 0.35)
         # the stable part of the system prompt comes first and carries no date; the date is in the short part
         system = [m for m in small["messages"] if m["role"] == "system"]
