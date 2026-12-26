@@ -176,90 +176,57 @@ def _pdf(data: bytes) -> list[Section]:
 
 
 def _pdf_line_reading_order(text: str) -> str:
-    """Restore pypdf's visual RTL runs without reversing Latin or numeric runs."""
-    rtl, ltr = 1, 2
-    kinds = bytearray(len(text))
-    has_rtl = False
-    for i, char in enumerate(text):
-        bidi = unicodedata.bidirectional(char)
-        if bidi in ("R", "AL"):
-            kinds[i] = rtl
-            has_rtl = True
-        elif bidi in ("L", "EN", "AN"):
-            kinds[i] = ltr
-    if not has_rtl:
+    """Restore lines that pypdf extracted in visual RTL order, leaving logical text alone."""
+    has_presentation_forms = any(0xFB50 <= ord(char) <= 0xFEFF for char in text)
+    if has_presentation_forms:
+        # wkhtmltopdf exposes shaped Arabic glyphs in its text layer. Normalize them before indexing.
+        text = unicodedata.normalize("NFKC", text)
+    elif not _pdf_has_reversed_arabic_article(text):
+        # LibreOffice already exposes Arabic in reading order; do not reverse every RTL line.
         return text
 
-    before = bytearray(len(text))
-    direction = 0
-    for i, kind in enumerate(kinds):
-        if kind:
-            direction = kind
-        before[i] = direction
+    words = text.split()
+    return " ".join(_pdf_reverse_rtl_runs(word) for word in reversed(words))
 
-    after = bytearray(len(text))
-    direction = 0
-    for i in range(len(text) - 1, -1, -1):
-        if kinds[i]:
-            direction = kinds[i]
-        after[i] = direction
 
-    def resolved_direction(index: int) -> int:
-        kind = kinds[index]
-        if kind:
-            return kind
-        if text[index].isspace():
-            # Keep the separator between unlike runs on the boundary; spaces between Arabic words move with them.
-            return before[index] if before[index] and before[index] == after[index] else 0
-        return before[index] if before[index] == after[index] else rtl
+def _pdf_has_reversed_arabic_article(text: str) -> bool:
+    """Recognize base-letter visual order when reversed Arabic words end in the article ``لا``."""
+    arabic_words = re.findall(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]+", text)
+    reversed_articles = sum(len(word) > 4 and word.endswith("لا") for word in arabic_words)
+    logical_articles = sum(word.startswith("ال") for word in arabic_words)
+    return reversed_articles > logical_articles
 
-    def reverse_rtl_run(run: str) -> str:
-        if not any(
-            unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN")
-            for char in run
-        ):
-            return run[::-1]
-        reversed_run = io.StringIO()
-        marks: list[str] = []
-        for char in reversed(run):
-            if unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN"):
-                marks.append(char)
-                continue
-            reversed_run.write(char)
-            for mark in reversed(marks):
-                reversed_run.write(mark)
-            marks.clear()
-        for mark in reversed(marks):
-            reversed_run.write(mark)
-        return reversed_run.getvalue()
 
+def _pdf_reverse_rtl_runs(text: str) -> str:
+    """Reverse Arabic runs in one token while preserving Latin, digits and punctuation."""
     result = io.StringIO()
-    previous_direction = 0
-    previous_char = ""
-    start = 0
-    while start < len(text):
-        direction = resolved_direction(start)
-        end = start + 1
-        while end < len(text) and resolved_direction(end) == direction:
-            end += 1
-        run = text[start:end]
-        if direction == rtl:
-            run = reverse_rtl_run(run)
-        if (
-            previous_direction
-            and previous_direction != direction
-            and rtl in (previous_direction, direction)
-            and previous_char
-            and run
-            and not previous_char.isspace()
-            and not run[0].isspace()
-        ):
-            result.write(" ")
-        result.write(run)
-        previous_direction = direction
-        previous_char = run[-1] if run else previous_char
-        start = end
-    return result.getvalue().strip()
+    run: list[str] = []
+
+    def flush() -> None:
+        if run:
+            marks: list[str] = []
+            for char in reversed(run):
+                if unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN"):
+                    marks.append(char)
+                    continue
+                result.write(char)
+                for mark in reversed(marks):
+                    result.write(mark)
+                marks.clear()
+            for mark in reversed(marks):
+                result.write(mark)
+            run.clear()
+
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        is_mark = unicodedata.category(char).startswith("M") or bidi in ("NSM", "BN")
+        if bidi in ("R", "AL") or (is_mark and run):
+            run.append(char)
+        else:
+            flush()
+            result.write(char)
+    flush()
+    return result.getvalue()
 
 
 def _docx(data: bytes) -> list[Section]:
