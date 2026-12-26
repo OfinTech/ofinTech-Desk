@@ -21,6 +21,11 @@ _NUM_CLEAN = re.compile(r"[\s '’]")
 _CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 _US_NUMBER = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$")
+# Lakh and crore grouping, as India, Pakistan, Nepal and Bangladesh write it: three digits, then pairs. "1,23,456.00"
+# is 123,456.00. Two commas or more, so the comma groups and the point is the decimal mark.
+_LAKH_NUMBER = re.compile(r"^-?\d{1,2}(,\d{2})+,\d{3}(\.\d+)?$")
+# Grouped in thousands and never in lakh, which would write 1,23,456 and 12,34,567. "12,500" is the same in both.
+_THOUSANDS_ONLY = re.compile(r"^-?(\d{3},\d{3}|\d{1,3}(,\d{3}){2,})(\.\d+)?$")
 # One mark before exactly three digits: "12,500" is twelve thousand five hundred or twelve and a half.
 _LONE_MARK = re.compile(r"^-?[1-9]\d{0,2}[.,]\d{3}$")
 # Three decimals after a point, and no other way to read it: a nought groups nothing, and a comma did the grouping.
@@ -324,11 +329,13 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
     * "1.000" counts as thousands, unless "0.750" or "1,250.500" shows that the file writes three decimals after a
       point and nothing in it has a decimal comma.
 
+    "1,23,456" (lakh) shows that the comma groups, so neither of the two counts as a decimal comma beside it.
+
     A figure with a currency, a side, spaces or a percent sign is asked only when no plain one counts: it may be quoted
     from elsewhere ("USD 10.50" beside "9,20").
     """
     plain, dressed = [0, 0], [0, 0]           # figures that show [a decimal point, a decimal comma]
-    lone_commas = lone_points = noughts = three_after_point = 0
+    lone_commas = lone_points = noughts = three_after_point = lakhs = 0
     for row in raw[:500]:
         for v in row:
             if not isinstance(v, str) or not ("," in v or "." in v or not v.isascii()):
@@ -348,6 +355,9 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
                     tally[0] += 1
             elif _EU_NUMBER.match(figure):
                 tally[1] += 1
+            elif _LAKH_NUMBER.match(figure):
+                tally[0] += 1
+                lakhs += tally is plain
             elif _US_NUMBER.match(figure):
                 tally[0] += 1
     shown = bool(any(plain) or noughts or (lone_commas and delimiter == ";") or (any(dressed) and not lone_points))
@@ -356,6 +366,8 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
         lone_points = 0
     else:
         lone_points += noughts
+    if lakhs and not plain[1]:
+        lone_commas = lone_points = 0
     if plain[1] or dressed[1] or lone_points or delimiter == ";":
         plain[1] += lone_points + lone_commas
     point, comma = plain if any(plain) else dressed
@@ -374,10 +386,30 @@ def money_decimal_comma(cells: list[Any]) -> tuple[bool, str | None]:
         (c for c in texts if ("," in c or "." in c) and _LONE_MARK.match(_figure_in(c))), None)
 
 
+def check_grouping(cells: list[Any], column: str) -> None:
+    """Refuse a column that groups its figures in lakh and in thousands: "1,23,456.00" and "1,234,567.00".
+
+    One system writes one of them, so a column with both was put together from two sources or damaged on the way, and
+    which of the two is right is not guessed. Asked only of a column whose decimal mark is the point."""
+    lakh = thousands = None
+    for c in cells:
+        if not isinstance(c, str) or ("," not in c and c.isascii()):
+            continue
+        figure = _figure_in(c.strip())
+        if lakh is None and _LAKH_NUMBER.match(figure):
+            lakh = c.strip()
+        elif thousands is None and _THOUSANDS_ONLY.match(figure):
+            thousands = c.strip()
+        if lakh and thousands:
+            raise Invalid(f"The column “{column}” groups its figures in two ways: “{lakh[:40]}” in lakh and "
+                          f"“{thousands[:40]}” in thousands. Check these figures, write the column in one way and "
+                          "upload the file again.", code="mixed_grouping")
+
+
 def _figure_in(s: str) -> str:
     """The digits and marks of a cell that is a number, without its currency, sign, side or spaces; the cell as it is
     when it is not one."""
-    if _EU_NUMBER.match(s) or _US_NUMBER.match(s) or (parse_number(s) is None and parse_number(s, True) is None):
+    if _EU_NUMBER.match(s) or _US_NUMBER.match(s) or _LAKH_NUMBER.match(s) or (parse_number(s) is None and parse_number(s, True) is None):
         return s
     return re.sub(r"[^\d.,]", "", _arabic_digits(s))
 
@@ -415,6 +447,8 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
     for out_i, src_i in enumerate(keep):
         values = [r[src_i] for r in body]
         columns.append(Column(f"c{out_i}", names[src_i], infer_type(values, dc, order)))
+        if columns[-1].type == "number" and not dc:
+            check_grouping(values, names[src_i])
     rows = []
     for r in body:
         rows.append([convert(r[src_i], col.type, dc, order) for src_i, col in zip(keep, columns, strict=True)])
