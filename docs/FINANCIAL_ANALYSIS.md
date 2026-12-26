@@ -68,7 +68,8 @@ entry's other lines:
 - **operating** otherwise.
 
 A payment to a supplier is split by the mix of that supplier's bills so far. Equipment bought on credit therefore
-counts as investing when it is paid. Transfers between bank accounts are left out.
+counts as investing when it is paid. When one entry settles or bills several suppliers, each line takes its own
+supplier's part; a debit on a bill that names none of them is shared by what each is owed. Transfers between bank accounts are left out.
 
 ## Measures
 

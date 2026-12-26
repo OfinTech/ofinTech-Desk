@@ -1,0 +1,1 @@
+- **Cash flow when one entry covers several suppliers.** A payment run, or a bill entry with two suppliers on it, was classed wholly by the first line's supplier, so operating and investing cash flow depended on the order of the lines. Each supplier's part now takes that supplier's own mix.
