@@ -26,9 +26,11 @@ from .mt940 import is_mt940, read_mt940
 from .ofx import is_ofx, read_ofx
 
 DATE_WORDS = ["date", "value date", "posting date", "transaction date", "booking date", "تاريخ", "التاريخ",
-              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur"]
+              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur",
+              "buchungstag", "buchungsdatum", "valuta", "wertstellung", "data contabile", "data valuta", "data operazione"]
 DESC_WORDS = ["description", "details", "narrative", "narration", "memo", "reference", "particulars", "transaction",
-              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation"]
+              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation",
+              "verwendungszweck", "buchungstext", "descrizione", "causale"]
 # Read before the other names above when a file has both: some exports head a column "Details" that holds only DEBIT
 # or CREDIT, or "Reference" that holds a number, and put the text of the line under "Description".
 DESC_FIRST = ["description"]
@@ -36,15 +38,15 @@ DESC_FIRST = ["description"]
 # ("1,234.00-", "1,234.00 CR") rather than in the column. Only the joined headings belong here: a column headed
 # plainly "Debit" is one side of a pair and is read below, and a reader that took that for the amount would
 # halve every statement in the world.
-AMOUNT_WORDS = ["amount", "net amount", "المبلغ", "القيمة", "importe", "montant",
+AMOUNT_WORDS = ["amount", "net amount", "المبلغ", "القيمة", "importe", "montant", "betrag", "importo",
                 "credit/debit", "debit/credit", "credit / debit", "debit / credit",
                 "مدين/دائن", "دائن/مدين", "مدين / دائن", "دائن / مدين",
-                "debe/haber", "haber/debe", "debit/credit euros"]
+                "debe/haber", "haber/debe", "debit/credit euros", "soll/haben", "dare/avere"]
 OUT_WORDS = ["debit", "debits", "withdrawal", "withdrawals", "money out", "paid out", "payments", "مدين", "سحب",
-             "مسحوبات", "cargo", "cargos", "retiros", "debit euros"]
+             "مسحوبات", "cargo", "cargos", "retiros", "debit euros", "soll", "dare"]
 IN_WORDS = ["credit", "credits", "deposit", "deposits", "money in", "paid in", "receipts", "دائن", "ايداع", "ايداعات",
-            "abono", "abonos", "ingresos", "credit euros"]
-TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجمالي", "totales", "totaux"]
+            "abono", "abonos", "ingresos", "credit euros", "haben", "avere"]
+TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجمالي", "totales", "totaux", "summe", "totale"]
 BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde"]
 
 FEE_WORDS = [norm(w) for w in ("fee", "fees", "charge", "charges", "commission", "service charge", "bank charge",
@@ -180,6 +182,14 @@ def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[
     return "date" if both else None
 
 
+def _balance_moved(balance: float | None, lines: list[dict[str, Any]]) -> bool:
+    """Whether a balance with no amount beside it is neither what the line above left nor what it started from."""
+    before = lines[-1] if lines else None
+    if balance is None or before is None or before["balance"] is None:
+        return False
+    return all(abs(balance - known) >= 0.005 for known in (before["balance"], before["balance"] - before["amount"]))
+
+
 def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]], comma: bool) -> bool:
     """Whether a row without a date is the statement's own total: it says so, and it is what the lines above it come
     to. Either one alone could be a payment ("Total Energies", or a second receipt equal to the first)."""
@@ -206,6 +216,11 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
 
     A row of the table that has money on it and cannot be read is not a line, and is never dropped in silence:
     ``unread`` counts these rows and keeps the first of them, each with its place in the file and the reason.
+
+    A row with text and nothing else, directly under a line, is the rest of that line's description. A row with a
+    balance and no amount is not: when its balance is another one than the line above left, money moved, and the row is
+    counted as one whose amount cannot be read. In a file with the newest line first the balance of such a row is what
+    the line above started from, which an opening balance shows as well, so it is not counted there.
 
     ``12,500`` and ``1.000`` are read with one decimal mark for the whole statement, settled by the figures in its money
     columns (``money_decimal_comma``). A figure that can only be read with the other mark is an amount that cannot be
@@ -265,6 +280,7 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             c_desc = _description(names, words, taken)
             lines: list[dict[str, Any]] = []
             unread, unread_rows = 0, []
+            last_row = 0                # the last row that is a line or the rest of one
             # One order for the statement, not one per row. Read row by row, 04/07/2026 was the 4th of July and
             # the 04/19/2026 under it the 19th of April: two calendars in one file, and every line dated on or
             # before the 12th of a month-first statement landed in the wrong month.
@@ -291,21 +307,29 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                     out_v, in_v = _figure(raw[c_out], comma) or 0.0, _figure(raw[c_in], comma) or 0.0
                     figure = amount = in_v - abs(out_v) if (out_v or in_v) else None
                 text = str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else ""
+                bal = _figure(raw[c_bal], comma) if c_bal is not None else None
                 if d is None or amount is None or abs(amount) < 0.005:
+                    alone = not any(_written(c) for i, c in enumerate(raw) if i != c_desc)
+                    if text and alone and lines and last_row == n - 1:
+                        lines[-1]["description"] = f"{lines[-1]['description']} {text}".strip()[:200]
+                        last_row = n
+                        continue
                     why = _unread(d, figure, raw[c_date], money, comma)
+                    if why is None and not any(_written(c) for c in money) and _balance_moved(bal, lines):
+                        why = "amount"
                     if d is not None and amount is None and figure is not None and abs(figure) >= 0.005:
                         why, directionless = "direction", True
                     if why and not (d is None and _adds_up_the_lines(raw, money, lines, comma)):
                         unread += 1
                         if len(unread_rows) < UNREAD_SHOWN:
                             cell = money[0] if why == "direction" else raw[c_date] if why != "amount" else next(
-                                c for c in money if _written(c) and _figure(c, comma) is None)
+                                (c for c in money if _written(c) and _figure(c, comma) is None), None)
                             unread_rows.append({"row": n, "reason": why, "cell": _written(cell)[:40],
                                                 "date": d.isoformat() if d else None,
                                                 "amount": r2(amount) if amount is not None else None,
                                                 "description": text})
                     continue
-                bal = _figure(raw[c_bal], comma) if c_bal is not None else None
+                last_row = n
                 lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": r2(amount),
                               "description": text,
                               "balance": r2(bal) if bal is not None else None})

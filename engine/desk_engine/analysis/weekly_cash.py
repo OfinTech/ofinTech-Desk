@@ -11,7 +11,8 @@ ledger holds what that needs, so it is worked out here and every figure traces t
 - **Bills.** Open supplier bills, placed the same way from the days this company has taken to pay that supplier.
 - **Standing payments.** Payments made straight from the bank to the same account in each of the last three months
   for about the same amount (rent, payroll, a loan instalment), or every third month three times (a quarterly tax),
-  are carried forward on the same days at the latest amount. Each one names the past entries it was found from.
+  are carried forward on the same days at the latest amount. Those made every 7 or 14 days through all three months
+  (weekly or fortnightly payroll) are carried every 7 or 14 days. Each one names the past entries it was found from.
 
 What it leaves out is said in the result and never filled in: sales not yet invoiced, bills not yet received, and
 payments that follow no pattern. With fewer than three months of ledger the standing payments cannot be found, so
@@ -24,7 +25,7 @@ from __future__ import annotations
 
 import calendar
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
@@ -40,6 +41,10 @@ HISTORY_DOCUMENTS = 3       # settled documents a party needs before its own his
 HISTORY_DAYS = 365          # ... settled within this many days of the date the forecast starts from
 PATTERN_MONTHS = 3          # a standing payment was paid in each of this many months
 PATTERN_SPREAD = 0.20       # ... for amounts within this share of their median
+RHYTHMS = {7: "week", 14: "fortnight"}
+RHYTHM_MOVED = 2            # days a payday may stand from its regular day (a holiday)
+RHYTHM_ON_DAY = 0.75        # ... while at least this share of the paydays is on it; with less, a payment on two days of
+                            # the month, moved off weekends (the 7th and the 21st), can pass for one every 14 days
 MAX_ITEMS = 200
 MAX_PARTIES = 60
 NO_PARTY = "—"
@@ -196,6 +201,25 @@ def _steady(totals: list[float]) -> bool:
     return mid > 0.005 and all(abs(t - mid) <= PATTERN_SPREAD * mid + 0.005 for t in totals)
 
 
+def _rhythm(paid: list[dict[str, Any]], start: date, as_of: date) -> tuple[int, date, float] | None:
+    """The step in days (7 or 14), the last regular payday and the latest amount of payments kept up from ``start`` to
+    ``as_of``; None when a payday is missing at the beginning, in between or at the end, when two fall in one step, or
+    when the amounts are too far apart. What was paid on one day is one payday."""
+    days: dict[date, float] = defaultdict(float)
+    for x in sorted(paid, key=lambda x: x["date"]):
+        days[date.fromisoformat(x["date"])] += x["amount"]
+    for step in RHYTHMS:
+        regular, on_day = Counter(d.toordinal() % step for d in days).most_common(1)[0]
+        moved = [(d.toordinal() - regular + step // 2) % step - step // 2 for d in days]
+        due = [d - timedelta(days=n) for d, n in zip(days, moved, strict=True)]
+        if (on_day >= RHYTHM_ON_DAY * len(days) and all(abs(n) <= RHYTHM_MOVED for n in moved)
+                and all((b - a).days == step for a, b in zip(due, due[1:]))
+                and (due[0] - start).days < step + RHYTHM_MOVED and due[-1] + timedelta(days=step) > as_of
+                and _steady(list(days.values()))):
+            return step, due[-1], round(list(days.values())[-1], 2)
+    return None
+
+
 def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[str, float]) -> dict[str, Any] | None:
     """Payments that recur and are carried forward, with the entries each was found from; payments made every month
     for amounts too far apart to carry; and the monthly averages of what the forecast does not contain.
@@ -212,9 +236,11 @@ def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[str, floa
         paid = k["payments"]
         total = {m: round(sum(x["amount"] for x in v), 2) for m, v in paid.items()}
         label = k["account"] + (f" ({k['party']})" if k["party"] else "")
-        every = base = None
+        every = base = rhythm = None
         if all(m in paid for m in window):
-            if _steady([total[m] for m in window]):
+            # before the rule by month: two paydays in each month would pass it, and the next third one would be missed
+            rhythm = _rhythm([x for m in window for x in paid[m]], date.fromisoformat(f"{window[0]}-01"), as_of)
+            if rhythm or _steady([total[m] for m in window]):
                 every, base, months = 1, window[-1], window
             else:
                 varying.append({"label": label, "account": k["account"], "party": k["party"],
@@ -231,14 +257,20 @@ def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[str, floa
         if not every:
             continue
         nxt = []
-        for n in range(1, WEEKS):
-            for x in paid[base]:
-                d = _shift(date.fromisoformat(x["date"]), every * n)
-                if as_of < d <= horizon:
-                    nxt.append({"date": d.isoformat(), "amount": x["amount"], "week": _week(d, as_of)})
+        if rhythm:
+            step, d, amount = rhythm
+            while (d := d + timedelta(days=step)) <= horizon:
+                nxt.append({"date": d.isoformat(), "amount": amount, "week": _week(d, as_of)})
+        else:
+            amount = total[base]
+            for n in range(1, WEEKS):
+                for x in paid[base]:
+                    d = _shift(date.fromisoformat(x["date"]), every * n)
+                    if as_of < d <= horizon:
+                        nxt.append({"date": d.isoformat(), "amount": x["amount"], "week": _week(d, as_of)})
         carried_keys.add(key)
         found.append({"label": label, "account": k["account"], "party": k["party"],
-                      "every": "month" if every == 1 else "quarter", "amount": total[base],
+                      "every": RHYTHMS[step] if rhythm else "month" if every == 1 else "quarter", "amount": amount,
                       "by_month": [{"month": m, "amount": total[m]} for m in months],
                       "from": [{"date": x["date"], "entry": x["entry"], "amount": x["amount"]}
                                for m in months for x in paid[m]],

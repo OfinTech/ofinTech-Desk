@@ -34,10 +34,10 @@ other columns; nothing else in the table has been read:
 | **`ae`**, **`kw`**, **`qa`**, **`bh`**, **`om`** | Arabic and English headers in one file, `CR`/`DR` in a column of its own (one `ae` file with both is in the corpus) |
 | **`eg`**, **`jo`**, **`lb`** | Arabic headers, Arabic-Indic digits, three decimal places in some currencies |
 | **`in`**, **`pk`** | other column names and layouts (one `in` file with lakh/crore grouping, `1,23,456.00`, is in the corpus) |
-| **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines (one `es` and one `fr` file with the comma are in the corpus; German and Italian headings are not read yet) |
+| **`de`**, **`fr`**, **`es`**, **`it`** | comma as the decimal separator, `.` as the thousands separator, SEPA reference lines (files with the comma are in the corpus for all four, `de` and `it` with a signed amount and with debit and credit apart) |
 | **`tr`**, **`id`**, **`br`** | the same reversed separators, with the year first in some exports |
 | Any country — **a workbook of several sheets** | one arrangement is in the corpus (`gb`: an account summary on the first tab, the statement on the second); a pivot beside the statement, or a tab for each account, is not |
-| Any country — **a transaction over two lines** | the description wrapping onto a second row with no date and no figure |
+| Any country — **a transaction over two lines** | the description wrapping onto a second row with no date and no figure: read, with one invented file in the corpus (`example`); a real bank's way of doing it is still wanted |
 | Any country — **a row with a balance and no readable amount** | the amount column empty or unparseable while the running balance moves |
 | Any country — **a Hijri or dual-calendar date column** | `1447/05/03`, or both calendars in adjacent columns. Not read today: a fixture is how it starts being read |
 

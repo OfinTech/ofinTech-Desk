@@ -133,7 +133,11 @@ class Ledger:
         # of that supplier's bills so far: paying for racking bought on credit is investing, not operating.
         capital = {"fixed_assets", "other_non_current_assets"}
         mix: dict[str | None, list[float]] = defaultdict(lambda: [0.0, 0.0])  # party -> [capital, everything]
-        for lines in sorted(entries.values(), key=lambda ls: min(ln["date"] for ln, _ in ls)):
+        def posted(ls: list[tuple[dict[str, Any], str]]) -> tuple[str, bool]:
+            # entries of one day: those that move no cash first, so a bill is known when it is paid that day
+            return min(ln["date"] for ln, _ in ls), any(r == "cash" for _, r in ls)
+
+        for lines in sorted(entries.values(), key=posted):
             cash = [ln for ln, r in lines if r == "cash"]
             others = [(ln, r) for ln, r in lines if r != "cash"]
             m = month_of(min(ln["date"] for ln, _ in lines))

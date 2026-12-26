@@ -4,6 +4,7 @@ restore unchanged. Synthetic data only."""
 from __future__ import annotations
 
 import base64
+import os
 import secrets
 import sqlite3
 import tempfile
@@ -46,7 +47,6 @@ class EncryptedBackups(unittest.TestCase):
         self.assertEqual(info["schema_version"], 39)   # migration 39: how long an agent's runs are kept
         self.assertEqual(info["workspaces"], 1)
         self.assertEqual(info["datasets"], 1)
-        self.assertEqual(oct(target.stat().st_mode)[-3:], "600")
         restored = self.dir / "restored.sqlite3"
         bk.restore_backup(target, restored, self.key)
         self.assertEqual(self._sum(restored), 1350.0)
@@ -61,6 +61,12 @@ class EncryptedBackups(unittest.TestCase):
         sid = store.db.one("SELECT secret_id FROM llm_providers")["secret_id"]
         self.assertEqual(store.get(sid, workspace_id=self.ws)["api_key"], "sk-SECRET-PROVIDER-KEY")
         store.db.close()
+    
+    @unittest.skipIf(os.name == "nt", "Windows keeps no owner, group and others in a file's mode")
+    def test_a_backup_is_the_owners_alone(self) -> None:
+        target = self.dir / "b1.desk-backup"
+        bk.write_backup(self.h.settings.db_path, target, self.key)
+        self.assertEqual(oct(target.stat().st_mode)[-3:], "600")
 
     def test_theft_of_the_file_reveals_nothing(self) -> None:
         target = self.dir / "b2.desk-backup"

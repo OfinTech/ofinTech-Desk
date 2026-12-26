@@ -33,6 +33,12 @@ LEAST_LEFT = 3          # letters that must remain before a particle or the arti
 # marks, so all four forms of alef are already one; these three are not, and tatweel is drawn in the middle of a word.
 _FOLD = str.maketrans({"ى": "ي", "ة": "ه", "ـ": None})
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_FIGURE_MARKS = str.maketrans(
+    {
+        "٫": ".",  # decimal
+        "٬": ",",  # thousands
+    }
+)
 _WORD = re.compile(r"\w+")
 
 
@@ -41,6 +47,11 @@ def fold(text: Any) -> str:
     s = unicodedata.normalize("NFKD", str(text or "").lower())
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     return " ".join(s.translate(_FOLD).translate(_DIGITS).split())
+
+
+def western_figures(text: str) -> str:
+    """Arabic-Indic and Persian digits and their separators in ASCII, one character for one: no position moves."""
+    return text.translate(_DIGITS).translate(_FIGURE_MARKS)
 
 
 def _article_off(w: str) -> str:

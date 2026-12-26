@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from desk_engine.agent.context import CORE, choose_tools, select_groups
@@ -241,6 +241,151 @@ class ByHand(unittest.TestCase):
                 weekly_cash(self.led, "2026-10", *args)
 
 
+def payroll(paydays: list[str], capital: float = 610000, amount: float = 50000) -> list[list[Any]]:
+    """A company with nothing but capital and wages; the capital is entered well before the first payday."""
+    rows = [GL_HEAD, *entry(f"{paydays[0][:4]}-01-01", "JV-1", BANK, EQUITY, capital, "Capital paid in")]
+    for day in paydays:
+        rows += entry(day, f"PAY-{day}", SALARIES, BANK, amount, "Wages")
+    return rows
+
+
+def fridays(first: str, last: str, step: int) -> list[str]:
+    """Every ``step`` days from ``first`` to ``last``; Fridays when ``first`` is one."""
+    d, out = date.fromisoformat(first), []
+    while d <= date.fromisoformat(last):
+        out.append(d.isoformat())
+        d += timedelta(days=step)
+    return out
+
+
+FORTNIGHTLY = ["2026-09-04", "2026-09-18", "2026-10-02", "2026-10-16", "2026-10-30", "2026-11-13", "2026-11-27"]
+
+
+class WeeklyAndFortnightlyPay(unittest.TestCase):
+    """The forecast starts from 30 November 2026, a Monday: week 1 is 1 to 7 December, week 13 ends on 1 March.
+
+    Fortnightly. Seven Fridays of 50,000.00 leave 260,000.00 of 610,000.00. By month that is 100,000, 150,000 and
+    100,000, so the rule by month finds nothing. Next: 11 and 25 December (weeks 2 and 4), 8 and 22 January (6 and 8),
+    5 and 19 February (10 and 12). 260,000 - 6 x 50,000 = -40,000, and zero is passed in week 12.
+
+    Weekly. Thirteen Fridays of 12,500.00 leave 150,000.00 of 312,500.00. By month 50,000, 62,500 and 50,000. Next: every
+    Friday from 4 December to 26 February, one in each week. Week 12 ends at 0.00 and week 13 at -12,500.00."""
+
+    def forecast(self, rows: list[list[Any]], month: str = "2026-11") -> dict[str, Any]:
+        return weekly_cash(Ledger(lines(rows), {}), month)
+
+    def carried(self, paydays: list[str], month: str = "2026-11") -> tuple[str, list[str]] | None:
+        found = self.forecast(payroll(paydays), month)["standing"]["found"]
+        return (found[0]["every"], [x["date"] for x in found[0]["next"]]) if found else None
+
+    def test_fortnightly_pay_worked_out_on_paper(self) -> None:
+        r = self.forecast(payroll(FORTNIGHTLY))
+        self.assertEqual((r["as_of"], r["opening_cash"], r["complete"]), ("2026-11-30", 260000.0, True))
+        self.assertEqual([w["standing"] for w in r["weeks"]], [0.0, 50000.0] * 6 + [0.0])
+        self.assertEqual([w["closing"] for w in r["weeks"]],
+                         [260000.0, 210000.0, 210000.0, 160000.0, 160000.0, 110000.0, 110000.0, 60000.0, 60000.0, 10000.0,
+                          10000.0, -40000.0, -40000.0])
+        self.assertEqual(r["first_week_below"], {"week": 12, "start": "2027-02-16", "end": "2027-02-22", "closing": -40000.0})
+        st = r["standing"]
+        self.assertEqual((st["varying"], st["recent"]["other_payments"]), ([], 0.0))   # carried, so not also left out
+        self.assertEqual(st["found"], [{
+            "label": "6200 Salaries", "account": "6200 Salaries", "party": "", "every": "fortnight", "amount": 50000.0,
+            "by_month": [{"month": "2026-09", "amount": 100000.0}, {"month": "2026-10", "amount": 150000.0},
+                         {"month": "2026-11", "amount": 100000.0}],
+            "from": [{"date": d, "entry": f"PAY-{d}", "amount": 50000.0} for d in FORTNIGHTLY],
+            "next": [{"date": "2026-12-11", "amount": 50000.0, "week": 2}, {"date": "2026-12-25", "amount": 50000.0, "week": 4},
+                     {"date": "2027-01-08", "amount": 50000.0, "week": 6}, {"date": "2027-01-22", "amount": 50000.0, "week": 8},
+                     {"date": "2027-02-05", "amount": 50000.0, "week": 10}, {"date": "2027-02-19", "amount": 50000.0, "week": 12}],
+            "in_forecast": 300000.0}])
+
+    def test_weekly_pay_worked_out_on_paper(self) -> None:
+        r = self.forecast(payroll(fridays("2026-09-04", "2026-11-27", 7), 312500, 12500))
+        self.assertEqual((r["opening_cash"], [w["standing"] for w in r["weeks"]]), (150000.0, [12500.0] * 13))
+        self.assertEqual([w["closing"] for w in r["weeks"]], [150000.0 - 12500 * n for n in range(1, 14)])
+        self.assertEqual(r["first_week_below"], {"week": 13, "start": "2027-02-23", "end": "2027-03-01", "closing": -12500.0})
+        found = r["standing"]["found"][0]
+        self.assertEqual((found["every"], found["amount"], found["next"][0]["date"], found["next"][-1]["date"]),
+                         ("week", 12500.0, "2026-12-04", "2027-02-26"))
+
+    def test_two_paydays_in_every_month_are_still_every_14_days(self) -> None:
+        # June, July and August have two each, so the months are equal. By day of the month the 7th and the 21st would
+        # be carried, six payments; October has three paydays and there are seven.
+        self.assertEqual(self.carried(["2026-06-12", "2026-06-26", "2026-07-10", "2026-07-24", "2026-08-07", "2026-08-21"], "2026-08"),
+                         ("fortnight", ["2026-09-04", "2026-09-18", "2026-10-02", "2026-10-16", "2026-10-30", "2026-11-13", "2026-11-27"]))
+
+    def test_a_payday_on_the_first_and_on_the_last_day_of_the_forecast(self) -> None:
+        r = self.forecast(payroll(fridays("2026-09-08", "2026-11-17", 14)))               # Tuesdays: next is 1 December
+        found = r["standing"]["found"][0]
+        self.assertEqual([(x["date"], x["week"]) for x in found["next"]],
+                         [("2026-12-01", 1), ("2026-12-15", 3), ("2026-12-29", 5), ("2027-01-12", 7), ("2027-01-26", 9),
+                          ("2027-02-09", 11), ("2027-02-23", 13)])
+        every, dates = self.carried(fridays("2026-09-07", "2026-11-30", 7))               # Mondays, the last on 30 November
+        self.assertEqual((every, len(dates), dates[0], dates[-1]), ("week", 13, "2026-12-07", "2027-03-01"))
+
+    def test_a_payday_moved_by_a_holiday_does_not_move_the_ones_after_it(self) -> None:
+        # Friday 27 November paid on Wednesday the 25th: the next is still Friday 11 December
+        self.assertEqual(self.carried([*FORTNIGHTLY[:-1], "2026-11-25"]),
+                         ("fortnight", ["2026-12-11", "2026-12-25", "2027-01-08", "2027-01-22", "2027-02-05", "2027-02-19"]))
+        # weekly, 25 December paid on the 24th and 1 January on 31 December: that one is paid, so it is not carried too
+        every, dates = self.carried([*fridays("2026-10-02", "2026-12-18", 7), "2026-12-24", "2026-12-31"], "2026-12")
+        self.assertEqual((every, len(dates), dates[0], dates[-1]), ("week", 12, "2027-01-08", "2027-03-26"))
+        # Tuesday 1 September paid on 31 August, before the three months begin: nothing is missing
+        self.assertEqual(self.carried(["2026-08-31", *fridays("2026-09-08", "2026-11-24", 7)])[0], "week")
+        # three days are not a holiday
+        self.assertIsNone(self.carried([*FORTNIGHTLY[:-1], "2026-11-24"]))
+
+    def test_without_a_clear_rhythm_it_stays_named_and_not_carried(self) -> None:
+        weekly = fridays("2026-09-04", "2026-11-27", 7)
+        for why, paydays in (("stopped: 27 November was due", FORTNIGHTLY[:-1]), ("one missing in between", weekly[:2] + weekly[3:]),
+                             ("began on 18 September", weekly[2:]), ("every 13 days", fridays("2026-09-01", "2026-11-30", 13)),
+                             ("weekly, then every 14 days", weekly[:9] + weekly[10::2]),
+                             ("two days a week, then one", sorted([*weekly, "2026-10-01", "2026-10-08"]))):
+            with self.subTest(why):
+                r = self.forecast(payroll(paydays, 1000000))
+                self.assertEqual((r["standing"]["found"], r["totals"]["standing"]), ([], 0.0))
+                self.assertEqual([x["account"] for x in r["standing"]["varying"]], ["6200 Salaries"])
+
+    def test_two_days_of_the_month_moved_off_weekends_are_not_a_rhythm(self) -> None:
+        # the 7th and the 21st, or the Friday before: four of the six are Fridays 14 days apart, two are Wednesdays
+        self.assertEqual(self.carried(["2026-01-07", "2026-01-21", "2026-02-06", "2026-02-20", "2026-03-06", "2026-03-20"], "2026-03"),
+                         ("month", ["2026-04-06", "2026-04-20", "2026-05-06", "2026-05-20", "2026-06-06", "2026-06-20"]))
+
+    def test_what_is_paid_on_one_day_is_one_payday(self) -> None:
+        rows = payroll(FORTNIGHTLY, amount=30000)
+        for day in FORTNIGHTLY:
+            rows += entry(day, f"LATE-{day}", SALARIES, BANK, 20000, "Wages, second batch")
+        found = self.forecast(rows)["standing"]["found"][0]
+        self.assertEqual((found["every"], found["amount"], len(found["from"]), len(found["next"]), found["in_forecast"]),
+                         ("fortnight", 50000.0, 14, 6, 300000.0))
+
+    def test_a_raise_is_carried_and_a_jump_is_not(self) -> None:
+        def paid_then(amount: float) -> dict[str, Any]:
+            rows = payroll(FORTNIGHTLY[:4])
+            for day in FORTNIGHTLY[4:]:
+                rows += entry(day, f"PAY-{day}", SALARIES, BANK, amount, "Wages")
+            return self.forecast(rows)["standing"]
+        self.assertEqual([(x["every"], x["amount"], x["in_forecast"]) for x in paid_then(55000)["found"]],
+                         [("fortnight", 55000.0, 330000.0)])
+        self.assertEqual(paid_then(80000)["found"], [])                                  # 60% above the middle value
+
+    def test_money_coming_in_every_week_is_left_out_as_money_coming_in_every_month_is(self) -> None:
+        rows = payroll(FORTNIGHTLY)
+        for day in fridays("2026-09-04", "2026-11-27", 7):
+            rows += entry(day, f"SALE-{day}", BANK, SALES, 3000, "Takings")
+        r = self.forecast(rows)
+        self.assertEqual((r["totals"]["receipts"], r["totals"]["standing"]), (0.0, 300000.0))
+        self.assertEqual(r["standing"]["recent"]["other_receipts"], 13000.0)              # 13 x 3,000 over three months
+
+    def test_rent_paid_monthly_beside_it_is_carried_once_and_by_month(self) -> None:
+        rows = payroll(FORTNIGHTLY)
+        for m in ("09", "10", "11"):
+            rows += entry(f"2026-{m}-01", f"RENT-{m}", RENT, BANK, 3000, "Rent", "Harbour Estates")
+        st = self.forecast(rows)["standing"]
+        self.assertEqual([(x["account"], x["every"], x["in_forecast"]) for x in st["found"]],
+                         [("6200 Salaries", "fortnight", 300000.0), ("6100 Office rent", "month", 12000.0)])
+        self.assertEqual([x["date"] for x in st["found"][1]["next"]], ["2026-12-01", "2027-01-01", "2027-02-01", "2027-03-01"])
+
+
 class TooLittle(unittest.TestCase):
     def test_two_months_of_ledger_give_receipts_and_bills_and_no_balance(self) -> None:
         rows = [r for r in company() if r[0] == "Date" or r[0] >= "2026-09-01"]
@@ -289,11 +434,11 @@ class TooLittle(unittest.TestCase):
 
 
 class Tool(unittest.TestCase):
-    def setUp(self) -> None:
+    def setUp(self, rows: list[list[Any]] | None = None) -> None:
         self.h = Harness()
         self.addCleanup(self.h.close)
         self.ws = self.h.setup_workspace(with_model=False)
-        up = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("gl.csv", as_csv(company()))})
+        up = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("gl.csv", as_csv(rows or company()))})
         self.h.api("POST", f"/api/w/{self.ws}/imports/{up['upload_id']}/commit",
                    json={"name": "General ledger", "sheet": None, "header_row": 0})
         workspace = dict(self.h.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (self.ws,)))
@@ -321,6 +466,15 @@ class Tool(unittest.TestCase):
         table = out.blocks[0]
         self.assertEqual((table["title"], len(table["rows"]), table["rows"][7]),
                          ("Cash by week", 13, [8, "2026-12-26", 80000.0, 0.0, 0.0, 22000.0, 58000.0]))
+
+    def test_fortnightly_pay_in_an_imported_ledger_is_in_the_answer(self) -> None:
+        self.setUp(payroll(FORTNIGHTLY))
+        text = self.call({}).for_model()
+        self.assertIn("standing payments 300,000.00, leaves -40,000.00 at 2027-03-01.", text)
+        self.assertIn("The balance first falls below zero in week 12 (2027-02-16 to 2027-02-22), which ends at -40,000.00.", text)
+        self.assertIn("6200 Salaries 50,000.00 every fortnight (paid 2026-09 100,000.00, 2026-10 150,000.00, 2026-11 "
+                      "100,000.00).", text)
+        self.assertNotIn("too far apart to carry forward", text)
 
     def test_it_says_what_it_assumed_and_what_it_leaves_out(self) -> None:
         text = self.call({}).for_model()
