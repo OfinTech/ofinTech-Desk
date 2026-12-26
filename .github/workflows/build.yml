@@ -216,6 +216,26 @@ jobs:
             [ -n "$found" ] || { echo "::error::the engine bundle has no desk_engine/studio/sample_data/$f"; exit 1; }
             echo "$found"
           done
+      - name: The bundled engine starts
+        # A module that one system lacks is only a warning to PyInstaller, so a bundle can build and still stop at its
+        # first import. Started as the desktop app starts it, which waits for the same line.
+        working-directory: engine
+        shell: bash
+        run: |
+          engine=dist/desk-engine/desk-engine
+          log="$RUNNER_TEMP/engine.log"
+          DESK_MASTER_KEY=$("$engine" keygen)
+          DESK_LOCAL_TOKEN=$("$engine" keygen)
+          export DESK_MASTER_KEY DESK_LOCAL_TOKEN DESK_MODE=desktop DESK_DATA_DIR="$RUNNER_TEMP/desk-data"
+          "$engine" serve > "$log" 2>&1 &
+          for _ in $(seq 60); do
+            if grep '^DESK_READY' "$log"; then kill $!; exit 0; fi
+            kill -0 $! 2>/dev/null || break
+            sleep 1
+          done
+          cat "$log"
+          echo "::error::the bundled engine did not start: $(tail -n 1 "$log")"
+          exit 1
       - name: Build UI
         working-directory: ui
         run: |

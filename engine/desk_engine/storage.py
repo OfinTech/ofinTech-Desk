@@ -125,7 +125,7 @@ class LocalStorage:
         for p in sorted(base.rglob("*")) if base.is_dir() else [base]:
             if p.is_file() and ".tmp" not in p.name:
                 st = p.stat()
-                out.append(ObjectInfo(str(p.relative_to(self.root)), st.st_size, st.st_mtime))
+                out.append(ObjectInfo(p.relative_to(self.root).as_posix(), st.st_size, st.st_mtime))
         return out
 
     async def check(self) -> dict[str, Any]:

@@ -4,8 +4,8 @@
 
 1. Engine tests (with OCR and LibreOffice), the UI type check, translation check and build, the browser smoke test
    and the desktop type check (Ubuntu).
-2. On each OS: the engine is bundled with PyInstaller (`engine/packaging/build_engine.py` → `engine/dist/desk-engine`),
-   the UI is built, then `electron-builder` packages both into installers (`desktop/release/`).
+2. On each OS: the engine is bundled with PyInstaller (`engine/packaging/build_engine.py` → `engine/dist/desk-engine`)
+   and started once, the UI is built, then `electron-builder` packages both into installers (`desktop/release/`).
 
 Signing (repository secrets):
 
