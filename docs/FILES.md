@@ -100,6 +100,50 @@ Each new file and each new version goes through two checks.
 
 The reviewer's findings help a person review the file. They are not an audit opinion and do not replace one.
 
+### Measuring the reviewer
+
+How many errors a reviewer finds depends on the model and on the instructions it is given, so it has to be measured,
+and measured again when either changes. `engine/tests/reviewer_eval.py` does that on 42 invented files: 21 pairs of a
+clean file and its twin with exactly one error. There are three pairs for each of seven kinds: a total that does not
+add up, a figure that disagrees with its source, a wrong period, a reversed sign, a wrong unit or currency, a
+percentage on the wrong base, and a sentence the table does not support. Some clean files hold something unusual that
+is right, such as a rounding difference with its note. The files, with each error's place and kind, are in
+`engine/tests/fixtures/reviewer_eval_files.json`. The app builds them, and its own reviewer reviews them.
+
+```bash
+cd engine && python -m tests.reviewer_eval --base-url http://localhost:11434/v1 --model <model>
+```
+
+The key, where the endpoint needs one, is read from `DESK_EVAL_API_KEY` (or the variable named by `--api-key-env`).
+`--repetitions 3` reviews every file three times. One review of the set is at least 42 model calls, and up to ten for
+each file.
+
+| Word in the report | Meaning |
+|---|---|
+| Found | A finding names the planted error at its place: by a word for that kind of error, or with the right figure. On the whole file, or on another cell, its words must also say which place is meant |
+| Repeat | A second finding of the same error. It counts for nothing |
+| False alarm | Every other finding, whatever its severity, on a clean or a planted file |
+| Not scored | The review failed, was cut off or reached the step limit. It is never read as "found nothing" |
+| Pair right | Both files scored, the error found, and no false alarm in either |
+
+The verdict is one line that starts with the pairs. A reviewer that records nothing and one that flags everything both
+have none right. The line names the model, the date and the run: **quote no figure without the three.** Severity is
+reported beside the counts and does not change them. The automatic checks find none of these errors, so all that is
+counted is the model's own.
+
+What to keep in mind when reading a score:
+
+- **The scorer knows few words, and only English ones.** A finding at the right place in words it does not know is
+  listed as a false alarm marked "right place". Read those before quoting a figure.
+- **21 errors are few.** One more or less is 5 points, and three of a kind show only that a kind is missed altogether.
+  Compare two models or two sets of instructions on the same files, pair by pair and over several repetitions.
+- **The files are small, and each figure shows its own source line.** In a file built from one long report the reviewer
+  sees only the first line used from it, and has to read the rest with its tools. This set does not measure that.
+
+Every build runs the scoring with replies written by hand: a reviewer that finds everything, one that records nothing,
+one that flags everything, one at the right place with the wrong error, an uneven one, and one that breaks off. They
+prove the scoring and are no model's result. `python -m tests.reviewer_eval` prints their scores.
+
 ## 4. Your own Excel and Word files
 
 The assistant can also work **in a file you already have**: a company template, last month's management pack, a
