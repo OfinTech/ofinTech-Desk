@@ -340,7 +340,7 @@ class OpenConnector(unittest.TestCase):
             self.assertIn(name, spec["components"]["schemas"])
         repo = Path(__file__).resolve().parents[2] / "docs" / "openapi" / "accounting-connector.json"
         if repo.exists():  # the published copy is up to date
-            published = json.loads(repo.read_text())
+            published = json.loads(repo.read_text(encoding="utf-8"))
             self.assertEqual(published["components"], spec["components"])
             self.assertEqual(sorted(published["paths"]), sorted(spec["paths"]))
 
