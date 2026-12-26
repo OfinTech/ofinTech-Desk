@@ -26,9 +26,11 @@ from .mt940 import is_mt940, read_mt940
 from .ofx import is_ofx, read_ofx
 
 DATE_WORDS = ["date", "value date", "posting date", "transaction date", "booking date", "تاريخ", "التاريخ",
-              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur"]
+              "تاريخ القيد", "تاريخ العملية", "fecha", "fecha valor", "date operation", "date valeur", "date de valeur",
+              "buchungstag", "buchungsdatum", "valuta", "wertstellung", "data contabile", "data valuta", "data operazione"]
 DESC_WORDS = ["description", "details", "narrative", "narration", "memo", "reference", "particulars", "transaction",
-              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation"]
+              "البيان", "الوصف", "التفاصيل", "المرجع", "concepto", "descripcion", "detalle", "libelle", "libelle operation",
+              "verwendungszweck", "buchungstext", "descrizione", "causale"]
 # Read before the other names above when a file has both: some exports head a column "Details" that holds only DEBIT
 # or CREDIT, or "Reference" that holds a number, and put the text of the line under "Description".
 DESC_FIRST = ["description"]
@@ -36,15 +38,15 @@ DESC_FIRST = ["description"]
 # ("1,234.00-", "1,234.00 CR") rather than in the column. Only the joined headings belong here: a column headed
 # plainly "Debit" is one side of a pair and is read below, and a reader that took that for the amount would
 # halve every statement in the world.
-AMOUNT_WORDS = ["amount", "net amount", "المبلغ", "القيمة", "importe", "montant",
+AMOUNT_WORDS = ["amount", "net amount", "المبلغ", "القيمة", "importe", "montant", "betrag", "importo",
                 "credit/debit", "debit/credit", "credit / debit", "debit / credit",
                 "مدين/دائن", "دائن/مدين", "مدين / دائن", "دائن / مدين",
-                "debe/haber", "haber/debe", "debit/credit euros"]
+                "debe/haber", "haber/debe", "debit/credit euros", "soll/haben", "dare/avere"]
 OUT_WORDS = ["debit", "debits", "withdrawal", "withdrawals", "money out", "paid out", "payments", "مدين", "سحب",
-             "مسحوبات", "cargo", "cargos", "retiros", "debit euros"]
+             "مسحوبات", "cargo", "cargos", "retiros", "debit euros", "soll", "dare"]
 IN_WORDS = ["credit", "credits", "deposit", "deposits", "money in", "paid in", "receipts", "دائن", "ايداع", "ايداعات",
-            "abono", "abonos", "ingresos", "credit euros"]
-TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجمالي", "totales", "totaux"]
+            "abono", "abonos", "ingresos", "credit euros", "haben", "avere"]
+TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجمالي", "totales", "totaux", "summe", "totale"]
 BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde"]
 
 FEE_WORDS = [norm(w) for w in ("fee", "fees", "charge", "charges", "commission", "service charge", "bank charge",
