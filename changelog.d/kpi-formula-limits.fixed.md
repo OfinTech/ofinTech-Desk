@@ -1,0 +1,1 @@
+- **KPI formulas that ask for too much.** A formula with many functions inside one another could keep the server busy for hours and is now worked out at once, more than 32 minus signs in a row are refused, and a result too large to be a figure gives no value. Ten thousand generated formulas are tried on every build.

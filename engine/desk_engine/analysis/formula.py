@@ -15,6 +15,7 @@ one. Parsed into a tree and evaluated by walking it; no ``eval``.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -55,7 +56,7 @@ class _Missing(Exception):
 
 
 def parse(text: str) -> Any:
-    from ..files.expr import check_depth
+    from ..files.expr import MAX_DEPTH, check_depth
 
     if not text or len(text) > 400:
         raise Invalid("A formula has 1 to 400 characters.")
@@ -100,11 +101,13 @@ def parse(text: str) -> Any:
             node = Op(t[1], node, unary())
         return node
 
-    def unary() -> Any:
+    def unary(signs: int = 0) -> Any:
         t = peek()
         if t and t[0] == "op" and t[1] == "-":
+            if signs == MAX_DEPTH:
+                raise Invalid(f"A formula may not have more than {MAX_DEPTH} minus signs in a row.")
             take()
-            return Op("-", Num(0.0), unary())
+            return Op("-", Num(0.0), unary(signs + 1))
         return atom()
 
     def atom() -> Any:
@@ -157,7 +160,30 @@ def names(node: Any) -> set[str]:
 
 
 def evaluate(node: Any, months: list[str], index: int, value: Callable[[str, int], float | None]) -> float | None:
-    """The formula's value in ``months[index]``. ``value(name, i)`` gives a name's value in ``months[i]``."""
+    """The formula's value in ``months[index]``. ``value(name, i)`` gives a name's value in ``months[i]``. None
+    when it needs a month before the first, divides by zero or is too large to be a figure."""
+    # A function inside a function asks for the same months again and again, twice as often at each level.
+    done: dict[tuple[int, int], float] = {}
+
+    def call(n: Fn, i: int) -> float:
+        f = n.f
+        if f in {"SUMN", "AVGN"}:
+            k = int(n.args[1].v)
+            vals = [go(n.args[0], i - j) for j in range(k)]
+            return sum(vals) / (k if f == "AVGN" else 1)
+        if f == "PREV":
+            return go(n.args[0], i - int(n.args[1].v))
+        if f == "AVGBAL":
+            return (go(n.args[0], i) + go(n.args[0], i - 12)) / 2
+        if f == "IFPOS":
+            v = go(n.args[0], i)
+            if v <= (n.args[1].v if len(n.args) == 2 else 0):
+                raise _Missing
+            return v
+        if f == "ABS":
+            return abs(go(n.args[0], i))
+        vals = [go(a, i) for a in n.args]
+        return min(vals) if f == "MIN" else max(vals)
 
     def go(n: Any, i: int) -> float:
         if i < 0:
@@ -181,27 +207,13 @@ def evaluate(node: Any, months: list[str], index: int, value: Callable[[str, int
                 raise _Missing
             return a / b
         if isinstance(n, Fn):
-            f = n.f
-            if f in {"SUMN", "AVGN"}:
-                k = int(n.args[1].v)
-                vals = [go(n.args[0], i - j) for j in range(k)]
-                return sum(vals) / (k if f == "AVGN" else 1)
-            if f == "PREV":
-                return go(n.args[0], i - int(n.args[1].v))
-            if f == "AVGBAL":
-                return (go(n.args[0], i) + go(n.args[0], i - 12)) / 2
-            if f == "IFPOS":
-                v = go(n.args[0], i)
-                if v <= (n.args[1].v if len(n.args) == 2 else 0):
-                    raise _Missing
-                return v
-            if f == "ABS":
-                return abs(go(n.args[0], i))
-            vals = [go(a, i) for a in n.args]
-            return min(vals) if f == "MIN" else max(vals)
+            if (id(n), i) not in done:
+                done[id(n), i] = call(n, i)
+            return done[id(n), i]
         raise TypeError(n)
 
     try:
-        return go(node, index)
+        result = go(node, index)
+        return result if math.isfinite(result) else None
     except _Missing:
         return None
