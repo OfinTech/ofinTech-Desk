@@ -146,8 +146,10 @@ class Formula(unittest.TestCase):
         self.assertIsNone(ev(parse("PREV(a, 4)"), 3))            # before the ledger starts
         self.assertIsNone(ev(parse("a / b"), 0))                 # divide by zero gives no value
         self.assertIsNone(ev(parse("IFPOS(b - 5)"), 3))
+        self.assertEqual([ev(parse("IFPOS(b, 1)"), i) for i in (2, 3)], [None, 2.0])  # more than 1, not 1 itself
         self.assertEqual(ev(parse("-a + ABS(-2) * 2"), 1), 2.0)
-        for bad in ("a +", "import os", "SUMN(a, b)", "__class__", "SUMN(a, 40)"):
+        for bad in ("a +", "import os", "SUMN(a, b)", "__class__", "SUMN(a, 40)", "IFPOS()", "IFPOS(a, b)",
+                    "IFPOS(a, 1, 2)", "ABS(a, 1)", "MAX(a)"):
             with self.assertRaises(Invalid):
                 parse(bad) if bad != "__class__" else None
                 if bad == "__class__":
