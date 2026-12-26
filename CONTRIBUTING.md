@@ -57,7 +57,7 @@ format, with its schema, a checker, examples and fixtures, is the package in [sd
 ## Development setup
 
 ```bash
-pip install -r engine/requirements.txt
+pip install -r engine/requirements-dev.txt
 (cd ui && npm install && node build.mjs)
 cd engine && DESK_DEV=1 DESK_UI_DIR=../ui/dist DESK_LOCAL_TOKEN=$(python -c "print('x'*40)") python -m desk_engine
 ```
