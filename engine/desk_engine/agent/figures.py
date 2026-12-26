@@ -31,11 +31,19 @@ from itertools import combinations
 from math import isfinite
 from typing import Any
 
+from ..textnorm import western_figures
+
 COUNT_UNITS = ("days", "day", "months", "month", "weeks", "week", "years", "year", "invoices", "invoice", "bills",
                "bill", "customers", "customer", "suppliers", "supplier", "vendors", "vendor", "transactions",
                "transaction", "entries", "entry", "lines", "line", "accounts", "account", "orders", "order",
                "employees", "employee", "items", "item", "payments", "payment", "times", "periods", "period")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_SCALE_WORDS = {
+    1e3: ("ألف", "الف", "ألفا", "الفا", "آلاف", "الاف"),
+    1e6: ("مليون", "مليونا", "ملايين"),
+    1e9: ("مليار", "مليارا", "مليارات"),
+}
+ARABIC_SCALES = {word: scale for scale, words in _SCALE_WORDS.items() for word in words}
 
 # Where a figure may start. Not inside a Latin word, an id, a date or a time ("INV-1104", "Q3", "v1.2") -- and
 # not in the middle of another figure. Two things this used to get wrong, both seen on 23 Nov 2026 in Arabic answers:
@@ -48,7 +56,8 @@ _NUM = re.compile(
     r"(?P<neg>[-−(])?"
     r"(?P<cur>[$€£¥]|USD|EUR|GBP|SAR|AED|QAR|KWD|BHD|OMR|EGP)?\s?"
     r"(?P<num>\d{1,3}(?:,\d{3})+|\d+)(?P<dec>\.\d+)?"
-    r"(?P<suf>\s?(?:%|٪|percent\b|per cent\b|pct\b|bn\b|billion\b|million\b|m\b|k\b|x(?![\w])|×))?"
+    r"(?P<suf>\s?(?:%|٪|percent\b|per cent\b|pct\b|bn\b|billion\b|million\b|m\b|k\b|x(?![\w])|×"
+    r"|(?:" + "|".join(ARABIC_SCALES) + r")\b))?"
     r"(?P<unit>\s+(?:" + "|".join(COUNT_UNITS) + r")\b)?"
     r"(?![\w/]|\.\d|-\d)",
     re.I)
@@ -84,8 +93,9 @@ def parse(text: str, *, evidence: bool = False) -> list[Figure]:
     masked = _DATE.sub(lambda m: " " * len(m.group(0)), text)
     masked = _CITE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = _LIST.sub(lambda m: " " * len(m.group(0)), masked)
+    plain = western_figures(masked)
     out: list[Figure] = []
-    for m in _NUM.finditer(masked):
+    for m in _NUM.finditer(plain):
         whole = m.group("num").replace(",", "")
         dec = m.group("dec") or ""
         suf = (m.group("suf") or "").strip().lower()
@@ -95,7 +105,7 @@ def parse(text: str, *, evidence: bool = False) -> list[Figure]:
             value = float(whole + dec)
         except ValueError:
             continue
-        scale = {"k": 1e3, "m": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}.get(suf, 1.0)
+        scale = {"k": 1e3, "m": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9, **ARABIC_SCALES}.get(suf, 1.0)
         if suf in ("%", "٪", "percent", "per cent", "pct"):
             kind = "percent"
         elif suf in ("x", "×"):
@@ -117,7 +127,7 @@ def parse(text: str, *, evidence: bool = False) -> list[Figure]:
                 continue                               # small counts, list numbers, steps: no unit, nothing to check
             kind = "small"
         sign = -1.0 if m.group("neg") else 1.0
-        out.append(Figure(raw=m.group(0).strip(), value=sign * value * scale, kind=kind,
+        out.append(Figure(raw=masked[m.start():m.end()].strip(), value=sign * value * scale, kind=kind,
                           half_unit=0.5 * (10 ** -decimals) * scale, start=m.start(),
                           unit=_singular(unit)))
     return out
