@@ -9,6 +9,7 @@ import email.policy
 import io
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 
 from ..errors import Invalid
@@ -144,6 +145,7 @@ def _pdf(data: bytes) -> list[Section]:
                 text = page.extract_text() or ""
             except Exception:  # one damaged page should not lose the rest
                 text = ""
+            text = "\n".join(_pdf_line_reading_order(line) for line in text.split("\n"))
             sections.append(Section(text, page=i))
     except PdfReadError as exc:
         raise Invalid("This file could not be read as a PDF.", code="unreadable_document") from exc
@@ -171,6 +173,60 @@ def _pdf(data: bytes) -> list[Section]:
                           "Tesseract, or upload a searchable PDF.", code="needs_ocr")
         raise Invalid("This PDF has no text layer and OCR found no text in it.", code="needs_ocr")
     return sections
+
+
+def _pdf_line_reading_order(text: str) -> str:
+    """Restore lines that pypdf extracted in visual RTL order, leaving logical text alone."""
+    has_presentation_forms = any(0xFB50 <= ord(char) <= 0xFEFF for char in text)
+    if has_presentation_forms:
+        # wkhtmltopdf exposes shaped Arabic glyphs in its text layer. Normalize them before indexing.
+        text = unicodedata.normalize("NFKC", text)
+    elif not _pdf_has_reversed_arabic_article(text):
+        # LibreOffice already exposes Arabic in reading order; do not reverse every RTL line.
+        return text
+
+    words = text.split()
+    return " ".join(_pdf_reverse_rtl_runs(word) for word in reversed(words))
+
+
+def _pdf_has_reversed_arabic_article(text: str) -> bool:
+    """Recognize base-letter visual order when reversed Arabic words end in the article ``لا``."""
+    arabic_words = re.findall(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]+", text)
+    reversed_articles = sum(len(word) > 4 and word.endswith("لا") for word in arabic_words)
+    logical_articles = sum(word.startswith("ال") for word in arabic_words)
+    return reversed_articles > logical_articles
+
+
+def _pdf_reverse_rtl_runs(text: str) -> str:
+    """Reverse Arabic runs in one token while preserving Latin, digits and punctuation."""
+    result = io.StringIO()
+    run: list[str] = []
+
+    def flush() -> None:
+        if run:
+            marks: list[str] = []
+            for char in reversed(run):
+                if unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN"):
+                    marks.append(char)
+                    continue
+                result.write(char)
+                for mark in reversed(marks):
+                    result.write(mark)
+                marks.clear()
+            for mark in reversed(marks):
+                result.write(mark)
+            run.clear()
+
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        is_mark = unicodedata.category(char).startswith("M") or bidi in ("NSM", "BN")
+        if bidi in ("R", "AL") or (is_mark and run):
+            run.append(char)
+        else:
+            flush()
+            result.write(char)
+    flush()
+    return result.getvalue()
 
 
 def _docx(data: bytes) -> list[Section]:

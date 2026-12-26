@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import json
+import pathlib
 import re
 import unittest
 
@@ -123,6 +124,34 @@ class Units(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "code", ""), "needs_ocr")
         with self.assertRaises(Exception):
             extract(b"MZ\x90\x00", "tool.exe")
+
+    def test_extract_arabic_pdf_reading_order_from_real_renderers(self) -> None:
+        expected = [
+            "التاريخ", "كشف", "حساب", "المورد", "رقم", "الفاتورة", "INV-123", "المبلغ", "99.50", "SAR",
+            "الرصيد", "12345.67", "ريال", "Invoice", "INV-123", "amount", "99.50", "SAR",
+        ]
+        fixture_dir = pathlib.Path(__file__).parent / "fixtures" / "arabic-pdf"
+        for renderer in ("libreoffice.pdf", "wkhtmltopdf.pdf"):
+            with self.subTest(renderer=renderer):
+                sections = extract((fixture_dir / renderer).read_bytes(), renderer)
+                self.assertEqual(len(sections), 1)
+                text = " ".join(sections[0].text.split())
+                cursor = 0
+                for fragment in expected:
+                    position = text.find(fragment, cursor)
+                    self.assertNotEqual(position, -1, f"{fragment!r} missing or out of order in {text!r}")
+                    cursor = position + len(fragment)
+
+    def test_pdf_line_reading_order_only_reverses_visual_arabic(self) -> None:
+        from desk_engine.knowledge.extract import _pdf_line_reading_order
+
+        self.assertEqual(_pdf_line_reading_order("التاريخ"), "التاريخ")
+        self.assertEqual(_pdf_line_reading_order("خيراتلا"), "التاريخ")
+        self.assertEqual(_pdf_line_reading_order("ليلا"), "ليلا")
+        self.assertEqual(
+            _pdf_line_reading_order("SAR 99.50 غلبملا INV-123 ةروتافلا مقر"),
+            "رقم الفاتورة INV-123 المبلغ 99.50 SAR",
+        )
 
     def test_chunking_and_query(self) -> None:
         long = " ".join(f"Sentence number {i} about revenue recognition." for i in range(400))
