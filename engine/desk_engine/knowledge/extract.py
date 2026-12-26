@@ -9,6 +9,7 @@ import email.policy
 import io
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 
 from ..errors import Invalid
@@ -144,6 +145,7 @@ def _pdf(data: bytes) -> list[Section]:
                 text = page.extract_text() or ""
             except Exception:  # one damaged page should not lose the rest
                 text = ""
+            text = "\n".join(_pdf_line_reading_order(line) for line in text.split("\n"))
             sections.append(Section(text, page=i))
     except PdfReadError as exc:
         raise Invalid("This file could not be read as a PDF.", code="unreadable_document") from exc
@@ -171,6 +173,93 @@ def _pdf(data: bytes) -> list[Section]:
                           "Tesseract, or upload a searchable PDF.", code="needs_ocr")
         raise Invalid("This PDF has no text layer and OCR found no text in it.", code="needs_ocr")
     return sections
+
+
+def _pdf_line_reading_order(text: str) -> str:
+    """Restore pypdf's visual RTL runs without reversing Latin or numeric runs."""
+    rtl, ltr = 1, 2
+    kinds = bytearray(len(text))
+    has_rtl = False
+    for i, char in enumerate(text):
+        bidi = unicodedata.bidirectional(char)
+        if bidi in ("R", "AL"):
+            kinds[i] = rtl
+            has_rtl = True
+        elif bidi in ("L", "EN", "AN"):
+            kinds[i] = ltr
+    if not has_rtl:
+        return text
+
+    before = bytearray(len(text))
+    direction = 0
+    for i, kind in enumerate(kinds):
+        if kind:
+            direction = kind
+        before[i] = direction
+
+    after = bytearray(len(text))
+    direction = 0
+    for i in range(len(text) - 1, -1, -1):
+        if kinds[i]:
+            direction = kinds[i]
+        after[i] = direction
+
+    def resolved_direction(index: int) -> int:
+        kind = kinds[index]
+        if kind:
+            return kind
+        if text[index].isspace():
+            # Keep the separator between unlike runs on the boundary; spaces between Arabic words move with them.
+            return before[index] if before[index] and before[index] == after[index] else 0
+        return before[index] if before[index] == after[index] else rtl
+
+    def reverse_rtl_run(run: str) -> str:
+        if not any(
+            unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN")
+            for char in run
+        ):
+            return run[::-1]
+        reversed_run = io.StringIO()
+        marks: list[str] = []
+        for char in reversed(run):
+            if unicodedata.category(char).startswith("M") or unicodedata.bidirectional(char) in ("NSM", "BN"):
+                marks.append(char)
+                continue
+            reversed_run.write(char)
+            for mark in reversed(marks):
+                reversed_run.write(mark)
+            marks.clear()
+        for mark in reversed(marks):
+            reversed_run.write(mark)
+        return reversed_run.getvalue()
+
+    result = io.StringIO()
+    previous_direction = 0
+    previous_char = ""
+    start = 0
+    while start < len(text):
+        direction = resolved_direction(start)
+        end = start + 1
+        while end < len(text) and resolved_direction(end) == direction:
+            end += 1
+        run = text[start:end]
+        if direction == rtl:
+            run = reverse_rtl_run(run)
+        if (
+            previous_direction
+            and previous_direction != direction
+            and rtl in (previous_direction, direction)
+            and previous_char
+            and run
+            and not previous_char.isspace()
+            and not run[0].isspace()
+        ):
+            result.write(" ")
+        result.write(run)
+        previous_direction = direction
+        previous_char = run[-1] if run else previous_char
+        start = end
+    return result.getvalue().strip()
 
 
 def _docx(data: bytes) -> list[Section]:

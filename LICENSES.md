@@ -41,7 +41,8 @@ optionally, on the desktop); its language data files are Apache-2.0 as well.
 | Electron | 44.x | MIT (Chromium: BSD-3-Clause and others; see `LICENSES.chromium.html` in the app) | Desktop shell |
 
 Build tools (not shipped): esbuild (MIT), TypeScript (Apache-2.0), electron-builder (MIT) and PyInstaller (GPL-2.0
-with a bootloader exception that allows bundling proprietary applications).
+with a bootloader exception that allows bundling proprietary applications). Test-only PDF fixture tools (not
+shipped): ReportLab (BSD) and fontTools (MIT).
 
 The UI bundle's licence notices are written to `ui/dist/assets/app.js.LEGAL.txt`. Generate a full SBOM for each
 release (for example with `syft`) and include the notices with the installers.

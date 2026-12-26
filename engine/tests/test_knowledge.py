@@ -2,7 +2,9 @@ import csv
 import hashlib
 import io
 import json
+import pathlib
 import re
+import tempfile
 import unittest
 
 import httpx2 as httpx
@@ -39,6 +41,34 @@ def make_pdf(pages: list[str]) -> bytes:
         out.write(f"{off:010d} 00000 n \n".encode())
     out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     return out.getvalue()
+
+
+def make_arabic_pdf(lines: list[str]) -> bytes:
+    """Make a searchable Arabic PDF with the font already bundled in the UI."""
+    from fontTools.ttLib import TTFont as OpenFont
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen import canvas
+
+    font_path = pathlib.Path(__file__).parents[2] / "ui/src/fonts/IBMPlexSansArabic-Regular.woff"
+    font_name = "OfinTechArabicTest"
+    with tempfile.TemporaryDirectory() as directory:
+        ttf_path = pathlib.Path(directory) / "arabic.ttf"
+        font = OpenFont(str(font_path))
+        font.flavor = None
+        font.save(str(ttf_path))
+        font.close()
+        try:
+            pdfmetrics.getFont(font_name)
+        except KeyError:
+            pdfmetrics.registerFont(TTFont(font_name, str(ttf_path)))
+        buffer = io.BytesIO()
+        document = canvas.Canvas(buffer)
+        for i, line in enumerate(lines):
+            document.setFont(font_name, 11)
+            document.drawString(50, 750 - i * 20, line)
+        document.save()
+        return buffer.getvalue()
 
 
 def make_docx(paragraphs: list[tuple[str, str]], table: list[list[str]] | None = None) -> bytes:
@@ -123,6 +153,18 @@ class Units(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "code", ""), "needs_ocr")
         with self.assertRaises(Exception):
             extract(b"MZ\x90\x00", "tool.exe")
+
+    def test_extract_arabic_pdf_in_reading_order(self) -> None:
+        lines = [
+            "التاريخ",
+            "كشف حساب المورد",
+            "رقم الفاتورة INV-123 المبلغ 99.50 SAR",
+            "رقم الفاتورة: INV-123 المبلغ: 99.50 SAR",
+            "الرصيد 12345.67 ريال",
+            "Invoice INV-123, amount 99.50 SAR.",
+        ]
+        sections = extract(make_arabic_pdf(lines), "statement.pdf")
+        self.assertEqual([section.text.splitlines() for section in sections], [lines])
 
     def test_chunking_and_query(self) -> None:
         long = " ".join(f"Sentence number {i} about revenue recognition." for i in range(400))
