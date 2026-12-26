@@ -1,0 +1,8 @@
+Txn Date,Narration,Withdrawal,Deposit,Balance
+02/11/2026,Opening transfer from head office,,"1,00,00,000.00","1,02,50,000.00"
+05/11/2026,Supplier payment - steel,"12,34,567.50",,"90,15,432.50"
+09/11/2026,Office rent,"85,000.00",,"89,30,432.50"
+12/11/2026,NEFT receipt - customer,,"1,23,456.00","90,53,888.50"
+18/11/2026,GST payment,"2,05,310.00",,"88,48,578.50"
+24/11/2026,UPI collection,,"9,999.50","88,58,578.00"
+30/11/2026,Bank charges,590.00,,"88,57,988.00"

@@ -226,9 +226,12 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     columns (``money_decimal_comma``). A figure that can only be read with the other mark is an amount that cannot be
     read. When nothing settles the mark, ``assumed_figure`` has the first such figure as it is written and as it was read.
 
+    ``1,23,456.00`` (lakh) is read as 123,456.00. A money column that has it beside ``1,234,567.00`` is refused with
+    both figures named (``check_grouping``).
+
     An amount without a sign beside a column of debit and credit marks gets its direction from the mark
     (``data/marks.py``). When nothing settles it the row is one that cannot be read: "direction"."""
-    from ..data.importer import date_readings, money_decimal_comma, parse_date, read_workbook
+    from ..data.importer import check_grouping, date_readings, money_decimal_comma, parse_date, read_workbook
     from ..data.marks import find_marks, holds_marks
 
     if is_ofx(data, filename):
@@ -267,6 +270,9 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             c_bal = _col(names, words["balance"], marked)
             columns = [c for c in ((c_out, c_in) if c_amt is None else (c_amt,)) + (c_bal,) if c is not None]
             comma, unsettled = money_decimal_comma([r[c] for r in dated[:500] for c in columns])
+            if not comma:
+                for c in columns:
+                    check_grouping([r[c] for r in dated], str(row[c]).strip())
             marks = find_marks(names, dated, [_figure(r[c_amt], comma) for r in dated], c_amt, c_bal,
                                marked) if c_amt is not None else None
             taken = {c for c in (c_date, c_bal, marks.column if marks else None,
