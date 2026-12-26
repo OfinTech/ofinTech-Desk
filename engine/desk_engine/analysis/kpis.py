@@ -13,6 +13,7 @@ from typing import Any
 from ..errors import Invalid
 from .formula import evaluate, names, parse
 from .ledger import MEASURES, Ledger
+from .runway import NOT_BURNING
 from .units import unit_issue
 
 CATEGORIES = ["growth_profitability", "liquidity", "working_capital", "leverage", "cash_flow", "cost_control"]
@@ -81,7 +82,7 @@ CATALOG: list[dict[str, Any]] = [
     {"id": "free_cash_flow", "name": "Free cash flow (3 months)", "category": "cash_flow",
      "formula": "SUMN(ocf, 3) + SUMN(icf, 3)", "unit": "money", "direction": "up"},
     {"id": "cash_runway", "name": "Cash runway", "category": "cash_flow",
-     "formula": "cash / IFPOS(SUMN(burn, 3) / 3)", "unit": "months", "direction": "up"},
+     "formula": f"MAX(cash, 0) / IFPOS(SUMN(burn, 3) / 3, {NOT_BURNING})", "unit": "months", "direction": "up"},
     {"id": "earnings_quality", "name": "Cash conversion of profit", "category": "cash_flow",
      "formula": "SUMN(ocf, 12) / SUMN(net_profit, 12)", "unit": "ratio", "direction": "up"},
     # cost and control

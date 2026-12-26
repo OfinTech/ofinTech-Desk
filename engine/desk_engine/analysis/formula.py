@@ -5,12 +5,12 @@
     receivables / SUMN(revenue, 3) * 91.25      days of sales outstanding
     revenue / PREV(revenue, 12) - 1             growth on the same month last year
     SUMN(net_profit, 12) / AVGBAL(equity)       return on average equity
-    cash / IFPOS(SUMN(burn, 3) / 3)             months of cash left, only when burning cash
+    MAX(cash, 0) / IFPOS(SUMN(burn, 3) / 3)     months of cash left, only when burning cash
 
 Names are measures (see ``ledger.MEASURES``) or other KPIs. Functions: SUMN(x, n), AVGN(x, n), PREV(x, n),
-AVGBAL(x) = (x + PREV(x, 12)) / 2, IFPOS(x), ABS, MIN, MAX. A value that needs months before the ledger starts, or a
-division by zero, gives no value rather than a misleading one. Parsed into a tree and evaluated by walking it; no
-``eval``.
+AVGBAL(x) = (x + PREV(x, 12)) / 2, IFPOS(x) (x only when positive; IFPOS(x, n) only when more than n), ABS, MIN, MAX.
+A value that needs months before the ledger starts, or a division by zero, gives no value rather than a misleading
+one. Parsed into a tree and evaluated by walking it; no ``eval``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ from typing import Any, Callable
 
 from ..errors import Invalid
 
-FUNCS = {"SUMN": 2, "AVGN": 2, "PREV": 2, "AVGBAL": 1, "IFPOS": 1, "ABS": 1, "MIN": -2, "MAX": -2}
+# The fewest and the most arguments of each function; None is no limit.
+FUNCS = {"SUMN": (2, 2), "AVGN": (2, 2), "PREV": (2, 2), "AVGBAL": (1, 1), "IFPOS": (1, 2), "ABS": (1, 1),
+         "MIN": (2, None), "MAX": (2, None)}
 TOKEN = re.compile(r"\s*(?:(?P<num>\d+(?:\.\d+)?)|(?P<name>[A-Za-z_][A-Za-z0-9_]*)|(?P<op>[-+*/(),]))")
 
 
@@ -121,12 +123,15 @@ def parse(text: str) -> Any:
                     take()
                     args.append(expr())
                 take(")")
-                want = FUNCS[f]
-                if (want > 0 and len(args) != want) or (want < 0 and len(args) < -want):
-                    raise Invalid(f"{f} takes {abs(want)}{' or more' if want < 0 else ''} arguments.")
+                least, most = FUNCS[f]
+                if len(args) < least or (most and len(args) > most):
+                    takes = f"{least} or more" if most is None else " or ".join(str(n) for n in sorted({least, most}))
+                    raise Invalid(f"{f} takes {takes} arguments.")
                 if f in {"SUMN", "AVGN", "PREV"} and not (isinstance(args[1], Num) and 1 <= args[1].v <= 36
                                                           and args[1].v.is_integer()):
                     raise Invalid(f"The second argument of {f} is a whole number of months from 1 to 36.")
+                if f == "IFPOS" and len(args) == 2 and not isinstance(args[1], Num):
+                    raise Invalid("The second argument of IFPOS is a number: the value counts only when it is more.")
                 return Fn(f, tuple(args))
             return Name(val.lower())
         if val == "(":
@@ -187,7 +192,7 @@ def evaluate(node: Any, months: list[str], index: int, value: Callable[[str, int
                 return (go(n.args[0], i) + go(n.args[0], i - 12)) / 2
             if f == "IFPOS":
                 v = go(n.args[0], i)
-                if v <= 0:
+                if v <= (n.args[1].v if len(n.args) == 2 else 0):
                     raise _Missing
                 return v
             if f == "ABS":
