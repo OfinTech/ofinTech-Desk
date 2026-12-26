@@ -146,14 +146,21 @@ def _runway_words() -> dict[str, tuple[str, ...]]:
     def lasts(months: float) -> str:         # as the ability prints it, or to the hundredth
         return rf"\b(?:{re.escape(f'{months:.1f}')}|{re.escape(f'{months:.2f}')}) months\b"
 
+    last_month = r"last month|latest month|2026-11|November"
+    near = r"(?:(?!\baverage\b|\bthan\b).)*"  # so that "shorter" is said of the last month and not of the average
+
     # A count of months runs out during the month after the last whole one: the 7th after November, and the 3rd.
     return {
         "months at the three-month average": (lasts(at_average), r"\baverage\b", r"2027-06|June 2027",
                                               rf"^(?!.*{lasts(at_last_month)})"),
-        "months at the last month's rate": (lasts(at_last_month), r"last month|latest month|2026-11|November",
+        "months at the last month's rate": (lasts(at_last_month), last_month,
                                             r"2027-02|February 2027", rf"^(?!.*{lasts(at_average)})"),
         "why the two differ": (r"2026-09|September", re.escape(odd_month), r"\baverage\b",
-                               r"\bcame in\b|\breceived\b|\binflow\b"),
+                               r"\bcame in\b|\bbrought in\b|\breceived\b|\binflow\b",
+                               r"\b(?:lower(?:s|ed)?|reduces?d?|(?:pull|bring|drag)s? .*\bdown)\b"),
+        "which rate gives the shorter time": (
+            rf"(?:{last_month}){near}\bshorter\b|\bshorter\b{near}(?:{last_month})",),
+        "that neither is a forecast": (r"\b(?:not|neither|nor)\b.*\b(?:forecast|prediction)s?\b",),
         "the currency": (r"\bSAR\b|\briyals?\b",),
     }
 

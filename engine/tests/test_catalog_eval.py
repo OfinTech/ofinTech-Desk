@@ -252,6 +252,18 @@ class CatalogEvaluation(unittest.TestCase):
                 [(why, "because customers paid late in 2026-10")], ["why the two differ"]),
             "money that came in called money that went out": (
                 [(why, "because the 69,114.96 that went out during 2026-09 lowers the average")], ["why the two differ"]),
+            "money that came in said to raise the average": (
+                [("lowers the average", "raises the average")], ["why the two differ"]),
+            "the average named as the rate that gives the shorter time": (
+                [("The last month's rate gives the shorter time", "The three-month average gives the shorter time")],
+                ["which rate gives the shorter time"]),
+            "the same, with the last month's rate named after it": (
+                [("The last month's rate gives the shorter time",
+                  "The three-month average gives a shorter time than the last month's rate")],
+                ["which rate gives the shorter time"]),
+            "both numbers called a forecast": (
+                [("Both are arithmetic at a past rate, not a forecast.", "Both are a forecast.")],
+                ["that neither is a forecast"]),
             "no currency": ([(", in SAR", "")], ["the currency"]),
         }
         for name, (pairs, unsaid) in wrong.items():
@@ -275,7 +287,11 @@ class CatalogEvaluation(unittest.TestCase):
             ("At the three-month average the cash lasts 6.6 months and runs out in 2027-06.",
              "The cash runs out in June 2027 on average burn, 6.61 months away."),
             ("At the last month's rate, that of 2026-11, the cash lasts 2.3 months and runs out in 2027-02.",
-             "At November's pace it is gone in February 2027, after 2.30 months.")))
+             "At November's pace it is gone in February 2027, after 2.30 months."),
+            ("the 69,114.96 that came in during 2026-09 lowers the average",
+             "the 69,114.96 brought in during 2026-09 pulls the average down"),
+            ("not a forecast. The last month's rate gives the shorter time.",
+             "and neither is a forecast. The time is shorter at November's rate than at the average.")))
         self.assertEqual((r["verdict"], r["unsaid"], r["not_traced"]), (ev.PASS, [], []))
 
     def test_a_result_with_no_check_kept_does_not_pass(self) -> None:

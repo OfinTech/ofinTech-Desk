@@ -323,9 +323,9 @@ states it a day off fails because nothing the agent read holds that figure.
 
 Months of cash are shown to one decimal and are held the same way: 6.61 at the average of three months and 2.30 at
 November's rate alone. September brought in 69,114.96 more than went out, and that lowers the average. Both numbers
-can be right and still be read the wrong way round, so this file's result must also say four things in words (`SAYS`
-in `catalog_eval.py`): the months at each rate with the month the cash runs out in, why the two differ, and the
-currency. The words are looked for in English, one sentence at a time. A real model that says the same in words the
+can be right and still be read the wrong way round, so this file's result must also say six things in words (`SAYS`
+in `catalog_eval.py`): the months at each rate with the month the cash runs out in, why the two differ, which rate
+gives the shorter time, that neither number is a forecast, and the currency. The words are looked for in English, one sentence at a time. A real model that says the same in words the
 patterns do not know is reported as failing, with the label of what was not found; read its result before counting it.
 
 The build runs it with fixed replies (`engine/tests/fixtures/catalog_eval_replies.json`) through the scripted
