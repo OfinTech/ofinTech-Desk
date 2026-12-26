@@ -150,26 +150,19 @@ def balance(led: Ledger, roles: set[str], last: str) -> float:
     return sum(ln["debit"] - ln["credit"] for ln in led.lines if ln["date"][:7] <= last and led.role_of(ln) in roles)
 
 
-# -- the exceptions, until their issues are closed -------------------------------------------------------------------
+# -- the exception, until its issue is closed ------------------------------------------------------------------------
 def split_depends_on_order(lines: Lines) -> bool:
-    """Whether the lines hold a supplier's bill and payment on one day (issue #209), or an entry with the balances
-    of two suppliers (issue #210): what part of a payment is investing then depends on which line comes first."""
+    """Whether the lines hold a supplier's bill and payment on one day (issue #209): what part of the payment is
+    investing then depends on which of the two comes first."""
     entries: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for ln in lines:
         entries[ln["entry"]].append(ln)
     billed, paid = set(), set()
     for entry in entries.values():
         suppliers = {ln["party"] for ln in entry if ln["account_class"] == "Payable"}
-        if len(suppliers) > 1:
-            return True
         side = paid if any(ln["account_class"] == "Bank" for ln in entry) else billed
         side.update((entry[0]["date"], party) for party in suppliers)
     return bool(billed & paid)
-
-
-def kpi_and_tool_differ(cash: float, burn: float) -> bool:
-    """An overdrawn bank (issue #211), or a burn of less than half a cent a month (issue #212)."""
-    return cash < 0 or 0 < burn <= CENT
 
 
 class EveryLedger(unittest.TestCase):
@@ -250,9 +243,6 @@ class EveryLedger(unittest.TestCase):
             if i < 2:
                 self.assertIsNone(kpi, m)            # the KPI waits for three months; the tool says how many it has
                 continue
-            burn = sum(led.value("burn", x) for x in led.months[i - 2:i + 1]) / 3
-            if kpi_and_tool_differ(led.value("cash", m), burn):
-                continue
             self.assertEqual(kpi is None, tool["months_left"] is None, (m, kpi, tool))
             self.assertCents(kpi or 0.0, tool["months_left"] or 0.0, m)
 
@@ -327,9 +317,9 @@ class ThroughTheApp(unittest.TestCase):
 
 
 class KnownCounterExamples(unittest.TestCase):
-    """The smallest ledger for each property found not to hold, reported as an issue of its own. They are expected
-    to fail: when a change fixes one the build says "unexpected success", and the mark here and the exception made
-    for it above are then taken out."""
+    """The smallest ledger for each property found not to hold, reported as an issue of its own. One that is still
+    open is expected to fail: when a change fixes it the build says "unexpected success", and the mark here and the
+    exception made for it above are then taken out. The fixed ones stay, as tests that have to pass."""
 
     def flows(self, lines: Lines) -> tuple[float, float]:
         led = Ledger(lines, {})
@@ -341,8 +331,7 @@ class KnownCounterExamples(unittest.TestCase):
                           ("2026-01-05", [("2000", 10000, "Larkspur Fittings"), ("1000", -10000, "Larkspur Fittings")]))
         self.assertEqual(self.flows(lines), self.flows(lines.reordered([2, 3, 0, 1])))
 
-    @unittest.expectedFailure
-    def test_a_payment_to_two_suppliers_whichever_comes_first(self) -> None:             # issue #210
+    def test_a_payment_to_two_suppliers_whichever_comes_first(self) -> None:             # issue #210, fixed
         lines = ledger_of(("2026-01-05", [("1500", 10000, "Larkspur Fittings"), ("2000", -10000, "Larkspur Fittings")]),
                           ("2026-01-05", [("6100", 10000, "Tern Carriers"), ("2000", -10000, "Tern Carriers")]),
                           ("2026-01-20", [("2000", 10000, "Larkspur Fittings"), ("2000", 10000, "Tern Carriers"),
@@ -354,14 +343,12 @@ class KnownCounterExamples(unittest.TestCase):
         i = len(led.months) - 1
         return Evaluator(led, definitions({})).value("cash_runway", i), cash_runway(led, led.months[i])["months_left"]
 
-    @unittest.expectedFailure
-    def test_an_overdrawn_bank_has_one_runway(self) -> None:                             # issue #211
+    def test_an_overdrawn_bank_has_one_runway(self) -> None:                             # issue #211, fixed
         kpi, tool = self.runway(ledger_of(("2026-01-05", [("6100", 10000, None), ("1000", -10000, None)]),
                                           ("2026-03-05", [("6100", 20000, None), ("1000", -20000, None)])))
         self.assertEqual(kpi, tool)
 
-    @unittest.expectedFailure
-    def test_a_burn_of_less_than_half_a_cent_is_a_burn_or_is_not(self) -> None:          # issue #212
+    def test_a_burn_of_less_than_half_a_cent_is_a_burn_or_is_not(self) -> None:          # issue #212, fixed
         kpi, tool = self.runway(ledger_of(("2026-01-05", [("1000", 10000000, None), ("3000", -10000000, None)]),
                                           ("2026-03-05", [("6100", 1, None), ("1000", -1, None)])))
         self.assertEqual(kpi is None, tool is None)
