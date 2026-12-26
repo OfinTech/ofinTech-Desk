@@ -144,10 +144,21 @@ class Ledger:
                     elif r == "receivables":
                         self.flows["invoiced"][m] += ln["debit"]
                 if any(r == "payables" and ln["credit"] > 0 for ln, r in others):
-                    party = next((norm(ln.get("party")) or None for ln, r in others if r == "payables"), None)
-                    debits = [(ln["debit"], r) for ln, r in others if r != "payables" and ln["debit"] > 0]
-                    mix[party][0] += sum(d for d, r in debits if r in capital)
-                    mix[party][1] += sum(d for d, _ in debits)
+                    billed: dict[str | None, float] = defaultdict(float)  # supplier -> credited in this entry
+                    for ln, r in others:
+                        if r == "payables" and ln["credit"] > 0:
+                            billed[norm(ln.get("party")) or None] += ln["credit"]
+                    whole = sum(billed.values())
+                    for ln, r in others:
+                        if r == "payables" or ln["debit"] <= 0:
+                            continue
+                        # a line that names one of the suppliers is that supplier's; any other (a tax line, say) is
+                        # shared by what each is owed
+                        party = norm(ln.get("party")) or None
+                        for supplier, part in ({party: whole} if party in billed else billed).items():
+                            d = ln["debit"] * part / whole
+                            mix[supplier][0] += d if r in capital else 0.0
+                            mix[supplier][1] += d
                 continue
             if not others:
                 continue  # transfer between bank accounts
@@ -161,9 +172,12 @@ class Ledger:
             elif roles_here & capital:
                 self.flows["icf"][m] += net
             elif roles_here == {"payables"}:
-                party = next((norm(ln.get("party")) or None for ln, _ in others), None)
-                cap, total = mix.get(party, [0.0, 0.0])
-                share = cap / total if total > 0 else 0.0
+                weighted = 0.0  # each line takes its own supplier's mix
+                for ln, _ in others:
+                    cap, total = mix.get(norm(ln.get("party")) or None, [0.0, 0.0])
+                    weighted += (ln["debit"] - ln["credit"]) * (cap / total if total > 0 else 0.0)
+                settled = sum(ln["debit"] - ln["credit"] for ln, _ in others)
+                share = weighted / settled if settled else 0.0
                 self.flows["icf"][m] += net * share
                 self.flows["ocf"][m] += net * (1 - share)
             else:
