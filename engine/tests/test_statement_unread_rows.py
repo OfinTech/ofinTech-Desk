@@ -115,6 +115,27 @@ class NotCounted(unittest.TestCase):
         self.assertEqual(read_statement(statement_csv(None), "sep.csv")["unread"]["count"], 0)
 
 
+class OverTwoRows(unittest.TestCase):
+    def test_text_alone_under_a_line_is_the_rest_of_its_description(self) -> None:
+        got = read(SIDES + "01/09/2026,PAYMENT TO,4.00,,6.00\n,LARKSPUR,,,\n,FITTINGS,-,–,\n02/09/2026,B,,1.00,7.00\n")
+        self.assertEqual([x["description"] for x in got["lines"]], ["PAYMENT TO LARKSPUR FITTINGS", "B"])
+        self.assertEqual(got["unread"]["count"], 0)
+
+    def test_text_that_is_not_directly_under_a_line_is_not_added(self) -> None:
+        for between in (",,,,\n", "31/09/2026,Lost,1.00,,\n"):
+            with self.subTest(between=between):
+                got = read(f"{SIDES}01/09/2026,A,4.00,,6.00\n{between},A note,,,\n")
+                self.assertEqual([x["description"] for x in got["lines"]], ["A"])
+
+    def test_a_balance_that_moved_with_no_amount_is_not_the_rest_of_a_description(self) -> None:
+        first = SIDES + "01/09/2026,A,4.00,,6.00\n"
+        self.assertEqual(unread(first + ",B,,,5.00\n"), [(3, "amount", "", None)])
+        self.assertEqual(unread(first + "02/09/2026,B,,,5.00\n"), [(3, "amount", "", None)])
+        # the closing balance, and the opening one at the end of a file with the newest line first, move nothing
+        self.assertEqual(unread(first + ",Closing balance,,,6.00\n"), [])
+        self.assertEqual(unread(first + ",Opening balance,,,10.00\n"), [])
+
+
 class OnTheCloseScreen(unittest.TestCase):
     """The ledger of test_close: 143,000 at 30 September with a 2,000 cheque not cleared. Its bank statement ends on
     146,475 = 145,000 + 1,500 received - 25 charged, and those last two rows are the ones that cannot be read."""
