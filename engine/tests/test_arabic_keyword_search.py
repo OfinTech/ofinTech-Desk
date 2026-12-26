@@ -234,6 +234,7 @@ class Migration(unittest.TestCase):
                 conn.execute("DELETE FROM doc_chunks WHERE ord = 2")
             self.assertEqual(database.scalar("SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH ?",
                                              (match,)), 1)
+            database.close()
 
 
 if __name__ == "__main__":
