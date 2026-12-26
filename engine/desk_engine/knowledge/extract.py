@@ -141,10 +141,9 @@ def _pdf(data: bytes) -> list[Section]:
         sections = []
         for i, page in enumerate(reader.pages, start=1):
             try:
-                text = page.extract_text() or ""
+                sections.extend(_pdf_page_sections(page, i))
             except Exception:  # one damaged page should not lose the rest
-                text = ""
-            sections.append(Section(text, page=i))
+                sections.append(Section("", page=i))
     except PdfReadError as exc:
         raise Invalid("This file could not be read as a PDF.", code="unreadable_document") from exc
     if sections and not any(s.text.strip() for s in sections):
@@ -296,3 +295,224 @@ def _markdown(text: str) -> list[Section]:
     if buf:
         sections.append(Section("\n".join(buf), heading=heading))
     return sections
+
+
+def _pdf_page_sections(page, page_num: int) -> list[Section]:
+    """Extract text and any aligned tables from one PDF page using decoded visitor_text and text coordinates."""
+    op_slots: list[tuple[float, float, float, int]] = []
+    cur_font_size = 10.0
+
+    def _raw_len(op: bytes, args: list) -> int:
+        if op == b"TJ" and args and isinstance(args[0], list):
+            total = 0
+            for part in args[0]:
+                if isinstance(part, (bytes, str)):
+                    b = part if isinstance(part, bytes) else part.encode("latin-1", errors="replace")
+                    total += len(b[2:]) // 2 if b.startswith(b"\xfe\xff") else len(b)
+            return total
+        if args and isinstance(args[-1], (bytes, str)):
+            b = args[-1] if isinstance(args[-1], bytes) else args[-1].encode("latin-1", errors="replace")
+            return len(b[2:]) // 2 if b.startswith(b"\xfe\xff") else len(b)
+        return 0
+
+    def before_op(op: bytes, args: list, cm: list[float], tm: list[float]) -> None:
+        nonlocal cur_font_size
+        if op == b"Tf" and len(args) >= 2:
+            try:
+                cur_font_size = float(args[1])
+            except (TypeError, ValueError):
+                pass
+            return
+        if op not in (b"Tj", b"TJ", b"'", b'"'):
+            return
+        n_chars = _raw_len(op, args)
+        if n_chars <= 0:
+            return
+        tx, ty = float(tm[4]), float(tm[5])
+        x = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
+        y = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
+        scale = max(abs(float(tm[0])), abs(float(cm[0])), 1.0)
+        eff = cur_font_size * scale if cur_font_size > 1.0 else max(scale, 7.0)
+        op_slots.append((round(y, 1), round(x, 1), eff, n_chars))
+
+    raw_spans: list[tuple[float, float, float, str]] = []
+
+    def on_text(text: str, cm: list[float], tm: list[float], font_dict, font_size: float) -> None:
+        if not text:
+            return
+        tx, ty = float(tm[4]), float(tm[5])
+        x = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
+        y = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
+        raw_size = float(font_size or cur_font_size or 10.0)
+        scale = max(abs(float(tm[0])), abs(float(cm[0])), 1.0)
+        eff = raw_size * scale if raw_size > 1.0 else max(scale, 7.0)
+        raw_spans.append((round(y, 1), round(x, 1), eff, text))
+
+    plain_text = page.extract_text(visitor_operand_before=before_op, visitor_text=on_text) or ""
+    if not raw_spans:
+        return [Section(plain_text, page=page_num)]
+
+    slots_by_y: dict[float, list[tuple[float, float, int]]] = {}
+    for sy, sx, seff, sn in op_slots:
+        slots_by_y.setdefault(sy, []).append((sx, seff, sn))
+
+    spans: list[tuple[float, float, float, str]] = []
+    for y, x, eff, text in raw_spans:
+        cleaned_full = re.sub(r"[ \t\n]+", " ", text).strip()
+        if not cleaned_full:
+            continue
+        line_slots = slots_by_y.get(y, [])
+        has_rtl = any("\u0590" <= ch <= "\u08FF" for ch in cleaned_full)
+        if not has_rtl and len(line_slots) > 1:
+            matched_k = 0
+            acc_len = 0
+            for k, (_, _, sn) in enumerate(line_slots):
+                acc_len += sn + (1 if k > 0 else 0)
+                if acc_len == len(cleaned_full):
+                    matched_k = k + 1
+                    break
+            if matched_k >= 1:
+                pos = 0
+                for sx, seff, sn in line_slots[:matched_k]:
+                    cell_txt = cleaned_full[pos : pos + sn].strip()
+                    pos += sn + 1
+                    if cell_txt:
+                        w_width = len(cell_txt) * seff * 0.5
+                        spans.append((y, sx, round(sx + w_width, 1), cell_txt))
+                slots_by_y[y] = line_slots[matched_k:]
+                continue
+            # Fallback when pypdf normalized whitespace inside a cell: split words proportionally across slots
+            words = cleaned_full.split(" ")
+            if len(words) >= len(line_slots):
+                wi = 0
+                total_sn = sum(sn for _, _, sn in line_slots)
+                for k, (sx, seff, sn) in enumerate(line_slots):
+                    rem_slots = len(line_slots) - k
+                    take = max(1, round(len(words) * (sn / total_sn))) if rem_slots > 1 else (len(words) - wi)
+                    take = min(take, len(words) - wi - (rem_slots - 1))
+                    cell_txt = " ".join(words[wi : wi + take])
+                    wi += take
+                    w_width = len(cell_txt) * seff * 0.5
+                    spans.append((y, sx, round(sx + w_width, 1), cell_txt))
+                slots_by_y[y] = []
+                continue
+        parts = re.split(r"( {2,}|\t+)", text)
+        cur_x = x
+        for part in parts:
+            if not part:
+                continue
+            part_w = len(part) * eff * 0.5
+            cleaned = re.sub(r"[ \t\n]+", " ", part).strip()
+            if cleaned:
+                spans.append((y, round(cur_x, 1), round(cur_x + part_w, 1), cleaned))
+            cur_x += part_w
+
+    spans.sort(key=lambda item: (-item[0], item[1]))
+    lines: list[tuple[float, list[tuple[float, float, str]]]] = []
+    for y, x0, x1, txt in spans:
+        if lines and abs(lines[-1][0] - y) <= 2.5:
+            lines[-1][1].append((x0, x1, txt))
+        else:
+            lines.append((y, [(x0, x1, txt)]))
+
+    row_items: list[list[tuple[float, float, str]]] = []
+    for _, items in lines:
+        items.sort(key=lambda it: it[0])
+        merged: list[list[object]] = []
+        for x0, x1, txt in items:
+            if merged and (x0 - float(merged[-1][1])) <= 3.5:
+                merged[-1][1] = max(float(merged[-1][1]), x1)
+                merged[-1][2] = f"{merged[-1][2]} {txt}"
+            else:
+                merged.append([x0, x1, txt])
+        row_items.append([(float(m[0]), float(m[1]), str(m[2])) for m in merged])
+
+    def _fit_table(block: list[list[tuple[float, float, str]]]) -> list[str] | None:
+        if len(block) < 3:
+            return None
+        multi = [r for r in block if len(r) >= 2]
+        if len(multi) < 3:
+            return None
+
+        cols: list[list[float]] = []
+        seed_row = max(multi, key=len)
+        for x0, x1, _ in seed_row:
+            cols.append([x0, x1, (x0 + x1) / 2.0])
+
+        def _col_tol(k: int) -> float:
+            gaps: list[float] = []
+            if k > 0:
+                gaps.append(min(abs(cols[k][0] - cols[k - 1][0]), abs(cols[k][1] - cols[k - 1][1]), abs(cols[k][2] - cols[k - 1][2])))
+            if k + 1 < len(cols):
+                gaps.append(min(abs(cols[k + 1][0] - cols[k][0]), abs(cols[k + 1][1] - cols[k][1]), abs(cols[k + 1][2] - cols[k][2])))
+            return min(14.0, min(gaps) * 0.45) if gaps else 14.0
+
+        def _match_col(x0: float, x1: float) -> int | None:
+            mid = (x0 + x1) / 2.0
+            best_idx: int | None = None
+            best_err = 999.0
+            for k, (l_anc, r_anc, m_anc) in enumerate(cols):
+                err = min(abs(x0 - l_anc), abs(x1 - r_anc), abs(mid - m_anc) * 1.15)
+                if err < best_err and err <= _col_tol(k):
+                    best_err = err
+                    best_idx = k
+            return best_idx
+
+        for r in multi:
+            for x0, x1, _ in r:
+                idx = _match_col(x0, x1)
+                if idx is not None:
+                    c = cols[idx]
+                    if abs(x0 - c[0]) <= 10.0:
+                        c[0] = (c[0] + x0) / 2.0
+                    if abs(x1 - c[1]) <= 10.0:
+                        c[1] = (c[1] + x1) / 2.0
+                    c[2] = (c[2] + (x0 + x1) / 2.0) / 2.0
+
+        if len(cols) < 2 or len(cols) > 20:
+            return None
+
+        formatted: list[str] = []
+        aligned_rows = 0
+        for r in block:
+            cells = [""] * len(cols)
+            for x0, x1, txt in r:
+                idx = _match_col(x0, x1)
+                if idx is None:
+                    return None
+                cells[idx] = f"{cells[idx]} {txt}".strip() if cells[idx] else txt
+            if sum(1 for c in cells if c) < 2:
+                return None
+            aligned_rows += 1
+            formatted.append(" | ".join(cells).strip())
+        return formatted if aligned_rows >= 3 else None
+
+    result: list[Section] = []
+    prose_buf: list[str] = []
+    i = 0
+    found_any_table = False
+    while i < len(row_items):
+        if len(row_items[i]) >= 2:
+            j = i
+            while j < len(row_items) and len(row_items[j]) >= 2:
+                j += 1
+            table_rows = _fit_table(row_items[i:j])
+            if table_rows is not None:
+                found_any_table = True
+                heading: str | None = None
+                if prose_buf and len(prose_buf[-1]) <= 120 and not prose_buf[-1].endswith("."):
+                    heading = prose_buf.pop()
+                if prose_buf:
+                    result.append(Section("\n".join(prose_buf), page=page_num))
+                    prose_buf = []
+                result.append(Section("\n".join(table_rows), page=page_num, heading=heading, table=True, header_lines=1))
+                i = j
+                continue
+        prose_buf.append(" ".join(txt for _, _, txt in row_items[i]))
+        i += 1
+
+    if not found_any_table:
+        return [Section(plain_text, page=page_num)]
+    if prose_buf:
+        result.append(Section("\n".join(prose_buf), page=page_num))
+    return result
