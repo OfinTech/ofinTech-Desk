@@ -150,21 +150,6 @@ def balance(led: Ledger, roles: set[str], last: str) -> float:
     return sum(ln["debit"] - ln["credit"] for ln in led.lines if ln["date"][:7] <= last and led.role_of(ln) in roles)
 
 
-# -- the exception, until its issue is closed ------------------------------------------------------------------------
-def split_depends_on_order(lines: Lines) -> bool:
-    """Whether the lines hold a supplier's bill and payment on one day (issue #209): what part of the payment is
-    investing then depends on which of the two comes first."""
-    entries: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for ln in lines:
-        entries[ln["entry"]].append(ln)
-    billed, paid = set(), set()
-    for entry in entries.values():
-        suppliers = {ln["party"] for ln in entry if ln["account_class"] == "Payable"}
-        side = paid if any(ln["account_class"] == "Bank" for ln in entry) else billed
-        side.update((entry[0]["date"], party) for party in suppliers)
-    return bool(billed & paid)
-
-
 class EveryLedger(unittest.TestCase):
     def assertCents(self, got: float, want: float, msg: Any = None, figures: int = 1) -> None:
         """Equal, but for the rounding to cents of that many figures."""
@@ -207,9 +192,8 @@ class EveryLedger(unittest.TestCase):
         lines, order = drawn
         one, other = Ledger(lines, {}), Ledger(lines.reordered(order), {})
         self.assertEqual(one.months, other.months)
-        split = {"ocf", "icf"} if split_depends_on_order(lines) else set()
         for m in one.months:
-            for name in MEASURES.keys() - split:
+            for name in MEASURES:
                 a, b = one.value(name, m), other.value(name, m)
                 self.assertEqual(a is None, b is None, (name, m))
                 self.assertCents(a or 0.0, b or 0.0, (name, m))
@@ -325,11 +309,11 @@ class KnownCounterExamples(unittest.TestCase):
         led = Ledger(lines, {})
         return led.value("ocf", led.months[-1]), led.value("icf", led.months[-1])
 
-    @unittest.expectedFailure
-    def test_a_bill_and_its_payment_on_one_day_whichever_comes_first(self) -> None:      # issue #209
+    def test_a_bill_and_its_payment_on_one_day_whichever_comes_first(self) -> None:      # issue #209, fixed
         lines = ledger_of(("2026-01-05", [("1500", 10000, "Larkspur Fittings"), ("2000", -10000, "Larkspur Fittings")]),
                           ("2026-01-05", [("2000", 10000, "Larkspur Fittings"), ("1000", -10000, "Larkspur Fittings")]))
-        self.assertEqual(self.flows(lines), self.flows(lines.reordered([2, 3, 0, 1])))
+        self.assertEqual(self.flows(lines), (0.0, -100.0))
+        self.assertEqual(self.flows(lines.reordered([2, 3, 0, 1])), (0.0, -100.0))
 
     def test_a_payment_to_two_suppliers_whichever_comes_first(self) -> None:             # issue #210, fixed
         lines = ledger_of(("2026-01-05", [("1500", 10000, "Larkspur Fittings"), ("2000", -10000, "Larkspur Fittings")]),
