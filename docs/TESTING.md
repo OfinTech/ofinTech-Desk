@@ -12,6 +12,19 @@ python e2e/session_browser.py                                # the session polic
 DESK_SMOKE_OUT=/tmp/smoke xvfb-run -a npx electron --no-sandbox desktop   # desktop shell
 ```
 
+## What runs where
+
+The main jobs of `build.yml`. All of them run on a push to `main`, on a release tag and on a pull request.
+
+| Job | System | What runs | Daily run |
+|---|---|---|---|
+| `test` | Ubuntu 24.04 | The engine tests with Tesseract and LibreOffice installed, the checks of the UI and the desktop app, the browser tests | yes |
+| `test-windows` | Windows 2022 | The engine tests; the job installs neither Tesseract nor LibreOffice | no |
+| `desktop` | macOS 15, Windows 2022, Ubuntu 22.04 | The installers are built and the bundled engine is started; the engine tests do not run | no |
+
+A test that cannot run on Windows is skipped there with its reason. The summary of each `test-windows` run gives the
+number of skipped tests and lists them.
+
 ## What the engine tests cover
 
 | File | Covers |
