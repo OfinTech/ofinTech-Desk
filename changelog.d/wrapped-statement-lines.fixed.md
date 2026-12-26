@@ -1,0 +1,1 @@
+- **A statement line whose description runs over two rows.** The second row was dropped and half the description lost; it is now part of the line. A row whose balance moved with no amount on it is counted among the rows that could not be read.
