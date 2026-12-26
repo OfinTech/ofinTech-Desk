@@ -14,7 +14,7 @@ import asyncio
 import hmac
 import logging
 import os
-import resource
+import sys
 import threading
 import time
 from collections import defaultdict
@@ -169,16 +169,39 @@ def tool_label(name: str, category: str) -> str:
 
 
 def process_rss_bytes() -> float:
+    if sys.platform == "win32":
+        return _windows_working_set()
     try:
         with open("/proc/self/statm") as f:
             return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
     except (OSError, ValueError, IndexError):   # not Linux: the peak instead of the current value
-        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+        import resource     # not at the top: Windows has no such module, and the engine has to start there
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak if sys.platform == "darwin" else peak * 1024    # macOS counts in bytes, the others in KiB
+
+
+def _windows_working_set() -> float:
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):       # PROCESS_MEMORY_COUNTERS
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    *((name, ctypes.c_size_t) for name in (
+                        "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                        "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage"))]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters(cb=ctypes.sizeof(Counters))
+    if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return float(counters.WorkingSetSize)
 
 
 def process_cpu_seconds() -> float:
-    r = resource.getrusage(resource.RUSAGE_SELF)
-    return r.ru_utime + r.ru_stime
+    return time.process_time()      # user + system, of the whole process
 
 
 def scrape_token_ok(header: str | None) -> bool:

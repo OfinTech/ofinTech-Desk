@@ -6,18 +6,45 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+from desk_engine.metrics import process_cpu_seconds, process_rss_bytes
 
 from .helpers import Harness
 
-MONITORING = Path(__file__).resolve().parents[2] / "deploy" / "monitoring"
+ENGINE = Path(__file__).resolve().parents[1]
+MONITORING = ENGINE.parent / "deploy" / "monitoring"
 TOKEN = "t" * 40
 
 
 def exported_names(text: str) -> set[str]:
     return {line.split()[2] for line in text.splitlines() if line.startswith("# TYPE ")}
+
+
+class ProcessFigures(unittest.TestCase):
+    def test_the_engine_loads_without_the_resource_module(self) -> None:
+        """Windows has no ``resource``: imported at the top of a module, it kept the engine from starting there."""
+        code = "import sys; sys.modules['resource'] = None; import desk_engine.app"
+        done = subprocess.run([sys.executable, "-c", code], cwd=ENGINE, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_memory_and_cpu_time_of_this_process(self) -> None:
+        self.assertTrue(5e6 < process_rss_bytes() < 1e11, process_rss_bytes())
+        before = process_cpu_seconds()
+        while process_cpu_seconds() - before < 0.05:        # ends only if the time this loop takes is counted
+            pass
+
+    def test_the_peak_is_in_the_unit_of_the_system(self) -> None:
+        resource = SimpleNamespace(RUSAGE_SELF=0, getrusage=lambda who: SimpleNamespace(ru_maxrss=2048))
+        for platform, want in (("darwin", 2048), ("freebsd14", 2048 * 1024)):
+            with self.subTest(platform), mock.patch.dict(sys.modules, {"resource": resource}), \
+                    mock.patch.object(sys, "platform", platform), mock.patch("builtins.open", side_effect=OSError):
+                self.assertEqual(process_rss_bytes(), want)
 
 
 class Exported(unittest.TestCase):
