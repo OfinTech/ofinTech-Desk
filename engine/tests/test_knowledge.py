@@ -553,3 +553,56 @@ class PdfTables(unittest.TestCase):
         )
         prose = [s.text for s in secs if not s.table]
         self.assertEqual(prose, ["شش"])
+
+    def test_close_amount_columns_and_nine_digit_amounts_at_6pt(self) -> None:
+        # Two right-aligned amount columns separated by only 10pt (x1=410 and x1=420) plus a 9-digit amount at 6pt
+        font_size = 6.0
+        char_w = font_size * 0.5
+        rows = [
+            ("Item", "Tax", "Net"),
+            ("License", "1.00", "123,456,789.00"),
+            ("Support", "2.50", "9.00"),
+            ("Hosting", "12.00", "987,654,321.12"),
+        ]
+        ops: list[str] = ["BT", "/F1 6 Tf", "1 0 0 1 50 750.0 Tm (Compact Schedule) Tj"]
+        y = 730.0
+        for item, tax, net in rows:
+            ops.append(f"1 0 0 1 50.0 {y:.1f} Tm ({item}) Tj")
+            x_tax = 350.0 - len(tax) * char_w
+            x_net = 415.0 - len(net) * char_w
+            ops.append(f"1 0 0 1 {x_tax:.1f} {y:.1f} Tm ({tax}) Tj")
+            ops.append(f"1 0 0 1 {x_net:.1f} {y:.1f} Tm ({net}) Tj")
+            y -= 11.0
+        ops.append("ET")
+        stream = "\n".join(ops).encode("latin-1")
+        widths = " ".join(["500"] * 95)
+        objs = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 126 /Widths [{widths}] >>".encode(),
+        ]
+        out = io.BytesIO()
+        out.write(b"%PDF-1.4\n")
+        offsets = []
+        for idx, body in enumerate(objs, start=1):
+            offsets.append(out.tell())
+            out.write(f"{idx} 0 obj\n".encode() + body + b"\nendobj\n")
+        xref = out.tell()
+        out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+        for off in offsets:
+            out.write(f"{off:010d} 00000 n \n".encode())
+        out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+
+        secs = extract(out.getvalue(), "compact-6pt.pdf")
+        tbl = next(s for s in secs if s.table)
+        self.assertEqual(
+            tbl.text.splitlines(),
+            [
+                "Item | Tax | Net",
+                "License | 1.00 | 123,456,789.00",
+                "Support | 2.50 | 9.00",
+                "Hosting | 12.00 | 987,654,321.12",
+            ],
+        )

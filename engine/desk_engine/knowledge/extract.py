@@ -439,16 +439,24 @@ def _pdf_page_sections(page, page_num: int) -> list[Section]:
         for x0, x1, _ in seed_row:
             cols.append([x0, x1, (x0 + x1) / 2.0])
 
+        def _col_tol(k: int) -> float:
+            gaps: list[float] = []
+            if k > 0:
+                gaps.append(min(abs(cols[k][0] - cols[k - 1][0]), abs(cols[k][1] - cols[k - 1][1]), abs(cols[k][2] - cols[k - 1][2])))
+            if k + 1 < len(cols):
+                gaps.append(min(abs(cols[k + 1][0] - cols[k][0]), abs(cols[k + 1][1] - cols[k][1]), abs(cols[k + 1][2] - cols[k][2])))
+            return min(14.0, min(gaps) * 0.45) if gaps else 14.0
+
         def _match_col(x0: float, x1: float) -> int | None:
             mid = (x0 + x1) / 2.0
             best_idx: int | None = None
             best_err = 999.0
             for k, (l_anc, r_anc, m_anc) in enumerate(cols):
                 err = min(abs(x0 - l_anc), abs(x1 - r_anc), abs(mid - m_anc) * 1.15)
-                if err < best_err:
+                if err < best_err and err <= _col_tol(k):
                     best_err = err
                     best_idx = k
-            return best_idx if best_idx is not None and best_err <= 14.0 else None
+            return best_idx
 
         for r in multi:
             for x0, x1, _ in r:
