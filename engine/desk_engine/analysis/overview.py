@@ -413,6 +413,9 @@ class Overview:
         lines = [ln for ln in led.lines if ln["entry"] == entry]
         if not lines:
             raise NotFound("That journal entry was not found in the ledger.")
+        # a number used again every month: the entry of the month asked about, or the last one before it
+        newest = max(lines, key=lambda ln: (not month or ln["date"][:7] <= month, ln["date"]))
+        lines = [ln for ln in lines if led.entry_of(ln) == led.entry_of(newest)]
         did = meta["ledger"]["id"]
         audit = self.engine.db.all("SELECT a.action, a.detail, a.created_at, u.name AS user_name FROM audit_log a LEFT JOIN users u "
                                    "ON u.id = a.user_id WHERE a.workspace_id = ? AND a.target = ? ORDER BY a.created_at DESC LIMIT 20",

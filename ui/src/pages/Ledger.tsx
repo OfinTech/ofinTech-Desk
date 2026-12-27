@@ -128,7 +128,7 @@ function Entries({ month }: { month: string | null }): ReactNode {
               <th className="num">{tr("Lines")}</th><th className="num">{tr("Debit")}</th><th className="num">{tr("Credit")}</th></tr></thead>
             <tbody>
               {e.rows.map((r: any) => (
-                <tr key={r.entry} className={`clickable${r.balanced ? "" : " aged"}`} onClick={() => go(withQ(`overview/entry/${encodeURIComponent(r.entry)}`, { month: month || r.date.slice(0, 7), from: "ledger" }))}>
+                <tr key={`${r.date}-${r.entry}`} className={`clickable${r.balanced ? "" : " aged"}`} onClick={() => go(withQ(`overview/entry/${encodeURIComponent(r.entry)}`, { month: month || r.date.slice(0, 7), from: "ledger" }))}>
                   <td className="num" style={{ textAlign: "start" }}>{fmtDate(r.date)}</td>
                   <td className="nowrap"><a href={`#/${withQ(`overview/entry/${encodeURIComponent(r.entry)}`, { month: month || r.date.slice(0, 7), from: "ledger" })}`} onClick={(ev) => ev.stopPropagation()}>{r.entry}</a>
                     {!r.balanced && <span className="tag red" style={{ marginInlineStart: 6 }}>{tr("does not balance")}</span>}</td>

@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ..costcentres.rules import norm
+from ..costcentres.rules import EntryKey, entry_key, norm
 from .roles import ASSET_ROLES, BALANCE_ROLES, INCOME_ROLES, PL_ROLES, account_key, suggest
 
 DEBT_ROLES = {"short_term_debt", "long_term_debt"}
@@ -92,6 +92,7 @@ class Ledger:
         self.party_revenue: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         self.revenue_lines = self.revenue_lines_with_party = 0
         self.names: dict[str, str] = {}
+        self.entry_of = entry_key(self.lines)
         self._build()
 
     def role_of(self, ln: dict[str, Any]) -> str:
@@ -101,7 +102,7 @@ class Ledger:
     def _build(self) -> None:
         movement: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         key_role: dict[str, str] = {}
-        entries: dict[str, list[tuple[dict[str, Any], str]]] = defaultdict(list)
+        entries: dict[EntryKey, list[tuple[dict[str, Any], str]]] = defaultdict(list)
         for ln in self.lines:
             key = account_key(ln["account_code"], ln["account"])
             role = self.role_of(ln)
@@ -120,7 +121,7 @@ class Ledger:
                         self.party_revenue[m][norm(ln["party"])] += v
             else:
                 movement[key][m] += amt
-            entries[ln["entry"]].append((ln, role))
+            entries[self.entry_of(ln)].append((ln, role))
         # month-end balances
         for key in set(movement) | {k for k in self.opening if k in key_role}:
             role = key_role.get(key)

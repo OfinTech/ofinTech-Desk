@@ -499,7 +499,7 @@ class Statements:
             return x["date"], x.get("row") or 0
 
         def close_together(a: dict[str, Any], b: dict[str, Any]) -> bool:
-            return (a["entry"] != b["entry"]
+            return (led.entry_of(a) != led.entry_of(b)
                     and (date.fromisoformat(b["date"]) - date.fromisoformat(a["date"])).days <= DUPLICATE_DAYS)
 
         # possible duplicates: same account, party and amount within seven days, in different entries. A posting
@@ -531,12 +531,12 @@ class Statements:
         first_day = (date.fromisoformat(m + "-01") - timedelta(days=DUPLICATE_DAYS)).isoformat()
         last_day = month_end(m).isoformat()
         near = [ln for ln in led.lines if first_day <= ln["date"] <= last_day]
-        money_out = {ln["entry"] for ln in near if led.role_of(ln) == "cash" and ln["credit"] > ln["debit"]}
+        money_out = {led.entry_of(ln) for ln in near if led.role_of(ln) == "cash" and ln["credit"] > ln["debit"]}
         paid: dict[tuple[str, str, float], list[dict[str, Any]]] = defaultdict(list)
         for ln in near:
             party = (ln.get("party") or "").strip()
             amt = round(ln["debit"] - ln["credit"], 2)
-            if ln["entry"] not in money_out or not party or amt < materiality / 2 or led.role_of(ln) != "payables":
+            if led.entry_of(ln) not in money_out or not party or amt < materiality / 2 or led.role_of(ln) != "payables":
                 continue
             paid[(account_key(ln["account_code"], ln["account"]), party.lower(), amt)].append(ln)
         for (akey, _party, amt), lines in paid.items():
