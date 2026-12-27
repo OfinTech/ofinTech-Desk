@@ -1218,7 +1218,9 @@ def timeline(definition: dict[str, Any], run: dict[str, Any]) -> list[dict[str, 
         started = entries[0]["at"] if entries else None
         finished = entries[-1]["at"] if entries and status in {"done", "failed"} else None
         ms = sum(e.get("ms", 0) for e in entries if "ms" in e) or (
-            round((finished - started) * 1000) if started and finished and finished > started else None)
+            round((finished - started) * 1000) if started and finished and finished > started
+            # timed, and done in under half a millisecond: 0, not "no time"
+            else 0 if any("ms" in e for e in entries) else None)
         out = outputs.get(step.get("id"), {})
         tries = [e for e in entries if e["status"] in {"retry", "ok", "error"}]
         runs = None
