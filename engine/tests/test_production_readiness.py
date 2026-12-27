@@ -13,6 +13,7 @@ import asyncio
 import json
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from desk_engine.agent.tools import ToolContext, ToolOutput, registry
@@ -393,15 +394,20 @@ class OffloadResources(unittest.TestCase):
         tool = registry.get_static("financial_kpis")
         ctx = _ctx(h, ws)
 
-        async def calls(n):
-            for _ in range(n):
+        async def calls() -> None:
+            # The default pool size depends on the machine, and five calls need not warm every worker.
+            # Give this test its own pool and count from the first call, while the workers are alive.
+            workers = 4
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=workers))
+            before = len(h.engine.db._all)
+            for _ in range(65):
                 out = await tool.run(ctx, {"month": "2026-10"})
                 self.assertIn("Gross margin", out.text)
-        h.client.portal.call(calls, 5)
-        before = len(h.engine.db._all)
-        h.client.portal.call(calls, 60)
-        self.assertLessEqual(len(h.engine.db._all) - before, 12)
-    
+            # One connection per worker and one for the work it hands on.
+            self.assertLessEqual(len(h.engine.db._all) - before, 2 * workers)
+
+        asyncio.run(calls())
+
     def test_a_tool_has_one_thread_for_the_work_it_hands_on(self) -> None:
         """With more, every thread of the pool would gather threads of its own, each with its own connection."""
         import threading
