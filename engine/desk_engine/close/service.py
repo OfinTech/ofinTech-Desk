@@ -18,7 +18,7 @@ from ..errors import Conflict, Invalid, NotFound
 from . import compute
 from .pack import ENTRY_KINDS
 from .period import MAX_YEARS
-from .statement import read_statement, reconcile, statement_proposals, turned
+from .statement import read_statements, reconcile, statement_proposals, turned
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -130,12 +130,30 @@ class Close:
                               answers=self._periods_given(run))
         accts = compute.Accounts(lines, chosen)
         fresh: list[dict[str, Any]] = [*res["proposals"], *res["variances"], *res["unbilled"]]
-        bank = None
         stmt = loads(run.get("statement"), None) if run.get("statement") else None
-        if stmt:
-            bank = self._reconcile(lines, accts, res, stmt, month, stmt["parsed"])
+        tabs = (stmt or {}).get("tabs") or []
+        banks = {}
+        bank = None
+        cash_keys = {a["key"] for a in res["cash_accounts"]}
+        for part in tabs or ([stmt] if stmt else []):
+            if part.get("excluded"):
+                continue
+            parsed = part["parsed"]
+            # Never default several sheets to the busiest account, including after a ledger refresh.
+            if tabs and part.get("account_key") not in cash_keys:
+                banks[parsed["sheet"]] = None
+                continue
+            bank = self._reconcile(lines, accts, res, part, month, parsed)
+            if tabs:
+                banks[parsed["sheet"]] = bank
             if bank:
                 entries, review = statement_proposals(bank, accts, res["month_end"])
+                if tabs:
+                    # Identical fees on different accounts need separate decisions.
+                    for item in entries + review:
+                        item["sheet"] = parsed["sheet"]
+                        item["title"] += f" ({parsed['sheet']})"
+                        item["key"] += ":" + dumps([parsed["sheet"], part["account_key"]])
                 m = self.engine.metrics
                 m.inc("desk_reconciliation_lines_total", bank["matched"], result="matched")
                 m.inc("desk_reconciliation_lines_total", len(bank["statement_only"]), result="statement_only")
@@ -146,7 +164,7 @@ class Close:
                 fresh.extend(review)
         self._merge(ws_id, run["id"], fresh)
         result = {"health": res["health"], "materiality": res["materiality"], "month_end": res["month_end"],
-                  "cash_accounts": res["cash_accounts"], "bank": bank,
+                  "cash_accounts": res["cash_accounts"], "bank": None if tabs else bank, "banks": banks,
                   "ledger": {"id": ds["id"], "name": ds["name"], "refreshed_at": ds["refreshed_at"]}}
         result["readiness"] = self._readiness(run["id"], result)
         self.engine.db.update("close_runs", run["id"], {
@@ -310,7 +328,16 @@ class Close:
             f"{open_e} of {len(entries)} proposed entries wait for a decision.", open=open_e, total=len(entries))
         bd = {"matched": b["matched"], "lines": b["statement_lines"], "difference": b.get("difference"),
               "open": n_open(bank_entries) + n_open(unknown), "outstanding": len(b["ledger_only"])} if b else {}
-        if not b:
+        if banks := result.get("banks"):
+            unassigned = sum(rec is None for rec in banks.values())
+            issues = sum(1 for rec in banks.values() if rec and
+                         (rec["difference"] is None or abs(rec["difference"]) > 0.005 or rec.get("unread")))
+            pending = n_open(bank_entries) + n_open(unknown)
+            status = "todo" if unassigned or pending else "warn" if issues else "ok"
+            add("bank", status, f"Of {len(banks)} sheets, {unassigned} need an account and {issues} need a check. "
+                f"{pending} statement items still to review.", state="sheets", total=len(banks),
+                unassigned=unassigned, issues=issues, open=pending)
+        elif not b:
             add("bank", "todo", "Add the month's bank statement to match it to the ledger.", state="none")
         elif b.get("difference") is None:
             add("bank", "warn", f"{b['matched']} of {b['statement_lines']} statement lines matched. Add the closing "
@@ -352,24 +379,55 @@ class Close:
                       account_key_: str | None = None, closing_balance: float | None = None) -> dict[str, Any]:
         run = self._open_run(ws_id, run_id)
         ws = self.engine.db.one("SELECT country FROM workspaces WHERE id = ?", (ws_id,)) or {}
-        parsed = read_statement(data, filename, ws.get("country"))
-        stmt = {"filename": filename[:200], "uploaded_by": user_id, "uploaded_at": now(), "parsed": parsed,
-                "account_key": account_key_, "closing_balance": closing_balance}
+        parts, skipped = read_statements(data, filename, ws.get("country"))
+        stmt = {"filename": filename[:200], "uploaded_by": user_id, "uploaded_at": now(), "skipped_sheets": skipped}
+        if len(parts) == 1:
+            stmt.update(parsed=parts[0], account_key=account_key_, closing_balance=closing_balance)
+        else:
+            if account_key_ or closing_balance is not None:
+                raise Invalid("Clear the bank account and balance before uploading a workbook with several accounts. "
+                              "Set them on each sheet after uploading.")
+            stmt["tabs"] = [{"parsed": part} for part in parts]
         self.engine.db.update("close_runs", run_id, {"statement": dumps(stmt), "updated_at": now()})
         run["statement"] = dumps(stmt)
         self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
         self.engine.audit(ws_id, user_id, "close.statement", run_id, {"filename": filename[:200],
-                                                                     "lines": len(parsed["lines"])})
+                                                                     "lines": sum(len(p["lines"]) for p in parts)})
         return self.view(ws_id, run_id)
 
     def set_statement_options(self, ws_id: str, user_id: str, run_id: str, *, account_key_: str | None,
-                              closing_balance: float | None) -> dict[str, Any]:
+                              closing_balance: float | None, sheet: str | None = None,
+                              excluded: bool | None = None) -> dict[str, Any]:
         run = self._open_run(ws_id, run_id)
         stmt = loads(run["statement"], None) if run["statement"] else None
         if not stmt:
             raise Invalid("Add the bank statement first.")
-        stmt["account_key"] = account_key_
-        stmt["closing_balance"] = closing_balance
+        target = stmt
+        if tabs := stmt.get("tabs"):
+            target = next((t for t in tabs if t["parsed"]["sheet"] == sheet), None)
+            if not target:
+                raise Invalid("Choose a statement sheet in this workbook.")
+            if excluded is not None:
+                if account_key_ is not None or closing_balance is not None:
+                    raise Invalid("Include the sheet before choosing an account or balance.")
+                if excluded and not any(t is not target and not t.get("excluded") for t in tabs):
+                    raise Invalid("Keep at least one statement sheet for this month.")
+                target["excluded"] = excluded
+                if excluded:
+                    target["account_key"] = None
+            elif target.get("excluded"):
+                raise Invalid("Include this sheet before choosing an account or balance.")
+            elif account_key_:
+                accounts = (loads(run["result"], {}) or {}).get("cash_accounts", [])
+                if not any(a["key"] == account_key_ for a in accounts):
+                    raise Invalid("Choose a bank account in this ledger.")
+                if any(t is not target and t.get("account_key") == account_key_ for t in tabs):
+                    raise Invalid("Another sheet already uses this bank account.")
+        elif sheet is not None or excluded is not None:
+            raise Invalid("This statement has no account tabs.")
+        if excluded is None:
+            target["account_key"] = account_key_
+            target["closing_balance"] = closing_balance
         self.engine.db.update("close_runs", run_id, {"statement": dumps(stmt), "updated_at": now()})
         run["statement"] = dumps(stmt)
         self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
@@ -497,6 +555,19 @@ class Close:
             "SELECT id, name FROM users WHERE id IN (?, ?, ?)", (run["prepared_by"], run["closed_by"],
                                                                  (stmt or {}).get("uploaded_by")))}
         approved = [i for i in items if i["kind"] in ENTRY_KINDS and i["status"] == "approved"]
+        tabs = (stmt or {}).get("tabs") or []
+
+        def summary(part: dict[str, Any]) -> dict[str, Any]:
+            parsed = part["parsed"]
+            return {"filename": stmt["filename"], "uploaded_at": stmt["uploaded_at"],
+                    "uploaded_by_name": names.get(stmt["uploaded_by"]), "account_key": part.get("account_key"),
+                    "closing_balance": part.get("closing_balance"), "sheet": parsed.get("sheet"),
+                    "file_closing": parsed.get("closing"), "lines": len(parsed["lines"]),
+                    "first_date": parsed["first_date"], "last_date": parsed["last_date"],
+                    "date_order": parsed.get("date_order"), "assumed_figure": parsed.get("assumed_figure"),
+                    "left_out": sum((parsed.get("left_out") or {}).values()),
+                    "unread": parsed.get("unread") or {"count": 0, "rows": []}}
+
         return {
             "id": run["id"], "month": run["month"], "status": run["status"], "dataset_id": run["dataset_id"],
             "month_end": result.get("month_end") or compute.month_end(run["month"]),
@@ -504,16 +575,10 @@ class Close:
             "materiality": result.get("materiality"), "health": result.get("health"),
             "cash_accounts": result.get("cash_accounts") or [], "bank": result.get("bank"),
             "readiness": result.get("readiness") or {"score": 0, "checks": [], "open_items": 0},
-            "statement": {"filename": stmt["filename"], "uploaded_at": stmt["uploaded_at"],
-                          "uploaded_by_name": names.get(stmt["uploaded_by"]), "account_key": stmt.get("account_key"),
-                          "closing_balance": stmt.get("closing_balance"),
-                          "file_closing": stmt["parsed"].get("closing"), "lines": len(stmt["parsed"]["lines"]),
-                          "first_date": stmt["parsed"]["first_date"], "last_date": stmt["parsed"]["last_date"],
-                          "date_order": stmt["parsed"].get("date_order"),
-                          "assumed_figure": stmt["parsed"].get("assumed_figure"),
-                          "left_out": sum((stmt["parsed"].get("left_out") or {}).values()),
-                          "unread": stmt["parsed"].get("unread") or {"count": 0, "rows": []}}
-            if stmt else None,
+            "statement": summary(stmt) if stmt and not tabs else None,
+            "statement_tabs": [summary(t) | {"bank": result.get("banks", {}).get(t["parsed"]["sheet"]),
+                                             "excluded": t.get("excluded", False)} for t in tabs],
+            "skipped_sheets": (stmt or {}).get("skipped_sheets", []),
             "items": [{k: i[k] for k in ("id", "kind", "status", "note", "data", "decided_at")}
                       | {"decided_by_name": i["decided_by_name"]} for i in items],
             "journal": {"entries": len(approved), "total": round(sum(i["data"]["amount"] for i in approved), 2)},

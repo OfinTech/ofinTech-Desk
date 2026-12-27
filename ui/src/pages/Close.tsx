@@ -134,6 +134,8 @@ function checkText(c: any): string {
       : d.total ? tr("All {0} proposed entries decided.", { 0: d.total }) : tr("Nothing regular is missing.");
     case "bank":
       switch (d.state) {
+        case "sheets": return tr("Of {0} sheets, {1} need an account and {2} need a check. {3} statement items still to review.",
+          { 0: d.total, 1: d.unassigned, 2: d.issues, 3: d.open });
         case "none": return tr("Add the month's bank statement to match it to the ledger.");
         case "no_balance": return tr("{0} of {1} statement lines matched. Add the closing balance to finish the reconciliation.", { 0: d.matched, 1: d.lines });
         case "difference": return tr("Unexplained difference of {0} after the reconciling items.", { 0: fmtNumber(d.difference) });
@@ -239,15 +241,16 @@ function RunView({ id }: { id: string }): ReactNode {
 function itemTitle(i: any, month: string): string {
   const d = i.data;
   const acc = d.lines?.[0]?.account || d.account;
+  const sheet = d.sheet ? d.sheet + " · " : "";
   switch (i.kind) {
     case "accrual": return tr("Accrue {0} for {1}", { 0: acc, 1: fmtMonth(month) });
     case "depreciation": return tr("Charge {0} for {1}", { 0: acc, 1: fmtMonth(month) });
     case "prepayment": return d.prepaid.needs === "period" ? tr("Which months does {0} of {1} cover?", { 0: d.prepaid.entry, 1: fmtDate(d.prepaid.date) })
       : d.prepaid.step === "share" ? tr("Prepaid {0}: share for {1} ({2})", { 0: d.lines[0]?.account || d.prepaid.cost, 1: fmtMonth(month), 2: d.prepaid.entry })
       : tr("Move the later months of {0} to prepayments ({1})", { 0: d.prepaid.cost, 1: d.prepaid.entry });
-    case "bank_fee": return tr("Bank charge on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
-    case "bank_interest": return tr("Interest received on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
-    case "bank_unknown": return tr("On the statement, not in the ledger: {0} {1}", { 0: fmtDate(d.date), 1: d.description || "" });
+    case "bank_fee": return sheet + tr("Bank charge on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
+    case "bank_interest": return sheet + tr("Interest received on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
+    case "bank_unknown": return sheet + tr("On the statement, not in the ledger: {0} {1}", { 0: fmtDate(d.date), 1: d.description || "" });
     case "variance": return d.account;
     case "unbilled": return tr("{0} was not invoiced in {1}", { 0: d.party, 1: fmtMonth(month) });
     default: return d.title;
@@ -404,6 +407,20 @@ function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode 
 
 // ---- bank -----------------------------------------------------------------------------------------------------------
 function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
+  const [sheet, setSheet] = useState("");
+  const tabs: any[] = v.statement_tabs || [];
+  const active = tabs.find((tab) => tab.sheet === sheet) || tabs[0];
+  const view = active ? { ...v, statement: active, bank: active.bank } : v;
+  return <BankSheet key={JSON.stringify([v.id, active?.sheet, active?.excluded, view.statement?.uploaded_at])}
+    v={view} canEdit={canEdit} cur={cur} onChange={onChange} tabs={tabs} setSheet={setSheet} />;
+}
+
+function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNode {
+  const multi = tabs.length > 0;
+  const sheet = multi ? v.statement.sheet : undefined;
+  const excluded = multi && v.statement.excluded;
+  const canLeaveOut = tabs.some((t: any) => t.sheet !== sheet && !t.excluded);
+  const taken = new Set(tabs.filter((t: any) => t.sheet !== sheet).map((t: any) => t.account_key));
   const { ws } = useApp();
   const { busy, run } = useAction();
   const [account, setAccount] = useState<string>(v.statement?.account_key || "");
@@ -412,28 +429,44 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
   async function pick(file: File | undefined) {
     if (!file) return;
     const fields: Record<string, string> = {};
-    if (account) fields.account_key = account;
-    if (closing) fields.closing_balance = closing;
-    onChange(await run(() => upload(wsPath(ws, `/close/${v.id}/statement`), file, fields), tr("Statement matched")));
+    if (!multi && account) fields.account_key = account;
+    if (!multi && closing) fields.closing_balance = closing;
+    const result = await run(() => upload(wsPath(ws, `/close/${v.id}/statement`), file, fields), tr("Statement uploaded"));
+    if (result) { setSheet(""); onChange(result); }
   }
   async function saveOptions() {
-    onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { account_key: account || null,
+    onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { sheet, account_key: account || null,
       closing_balance: closing === "" ? null : Number(closing) }), tr("Saved")));
+  }
+  async function toggleSheet() {
+    onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { sheet, excluded: !excluded }), tr("Saved")));
   }
   const accounts: any[] = v.cash_accounts || [];
   return (
     <section className="cc-section">
       <h2 className="h3">{tr("Bank against the statement")}</h2>
+      {multi && <Field label={tr("Statement sheet")}>
+        <select value={sheet} className="select" disabled={busy} onChange={(e) => setSheet(e.target.value)}>
+          {tabs.map((t: any) => <option key={t.sheet} value={t.sheet}>{t.sheet} · {t.excluded ? tr("Left out of this close") : t.bank?.account.name || tr("No account selected")}</option>)}
+        </select>
+      </Field>}
+      {v.skipped_sheets?.length > 0 && <p className="small muted">
+        <strong>{tr("Sheets read")}</strong> {multi ? tabs.map((t: any) => t.sheet).join(", ") : v.statement.sheet}
+        <br /><strong>{tr("Sheets skipped")}</strong> {v.skipped_sheets.join(", ")}
+      </p>}
       <p className="small muted" style={{ maxWidth: "75ch" }}>{tr("Upload the month's bank statement (OFX, QFX, camt.053, MT940, or Excel or CSV with a date, a description and an amount, or money in and money out). Lines are matched to the ledger by amount and date within five days.")}</p>
       {canEdit && (
         <div className="row wrap" style={{ alignItems: "end", marginBottom: 12 }}>
-          {accounts.length > 1 && <Field label={tr("Bank account")}>
-            <select className="select" value={account} onChange={(e) => setAccount(e.target.value)}>
-              <option value="">{tr("The busiest bank account")}</option>
-              {accounts.map((a) => <option key={a.key} value={a.key}>{a.code ? `${a.code} ` : ""}{a.name}</option>)}</select></Field>}
+          {(multi || accounts.length > 1) && <Field label={tr("Bank account")}>
+            <select className="select" disabled={busy || excluded} value={account} onChange={(e) => setAccount(e.target.value)}>
+              <option value="">{multi ? tr("No account selected") : tr("The busiest bank account")}</option>
+              {accounts.map((a) => <option key={a.key} value={a.key} disabled={taken.has(a.key)}>{a.code ? `${a.code} ` : ""}{a.name}</option>)}</select></Field>}
           <Field label={tr("Closing balance on the statement")} hint={v.statement?.file_closing ? tr("From the file: {0}", { 0: fmtMoney(v.statement.file_closing.amount, cur) }) : tr("Optional when the file has a balance column")}>
-            <input className="input" style={{ width: 180 }} inputMode="decimal" value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
-          {v.statement && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
+            <input className="input" style={{ width: 180 }} inputMode="decimal" disabled={busy || excluded} value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
+          {v.statement && !excluded && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
+          {multi && (excluded || canLeaveOut) && <button className="btn" disabled={busy} onClick={toggleSheet}>
+            {excluded ? tr("Include this sheet") : tr("Leave out this sheet")}
+          </button>}
           <label className={`btn ${v.statement ? "" : "primary"} ${busy ? "disabled" : ""}`}><Icon name="upload" />{v.statement ? tr("Replace statement") : tr("Upload statement")}
             <input type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940,.940" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
