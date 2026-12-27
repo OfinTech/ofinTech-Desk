@@ -243,18 +243,15 @@ def depreciation(cost: float, salvage: float, life: int, method: str = "straight
             dep = (c - s) / life
         elif method == "double_declining":
             dep = book * d(2) / life
-            if book - dep < s:
-                dep = book - s
-            if year == life:
-                dep = book - s
         elif method == "sum_of_years":
             dep = (c - s) * d(life - year + 1) / syd_total
         else:
             raise ValueError("method must be straight_line, double_declining or sum_of_years")
-        dep = q2(max(dep, Decimal(0)))
+        # each year is rounded to cents, so the last one takes what is left and none goes below the salvage value
+        dep = book - s if year == life else min(q2(dep), book - s)
         accumulated += dep
         book = c - accumulated
-        rows.append({"year": Decimal(year), "depreciation": dep, "accumulated": q2(accumulated), "book_value": q2(book)})
+        rows.append({"year": Decimal(year), "depreciation": q2(dep), "accumulated": q2(accumulated), "book_value": q2(book)})
     return rows
 
 
@@ -552,13 +549,14 @@ async def _breakeven(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     margin = float(a["unit_price"]) - float(a["unit_variable_cost"])
     if margin <= 0:
         return ToolOutput("Unit price must be higher than the unit variable cost.")
-    units = float(a["fixed_costs"]) / margin
-    revenue = units * float(a["unit_price"])
+    # in decimals: as floats, 110 over 21.49 less 7.74 is a hair above 8 units and was rounded up to 9
+    units = d(a["fixed_costs"]) / (d(a["unit_price"]) - d(a["unit_variable_cost"]))
+    revenue = float(units * d(a["unit_price"]))
     return ToolOutput(f"Break-even: {math.ceil(units):,} units, revenue {revenue:,.2f}; contribution margin "
                       f"{margin / float(a['unit_price']) * 100:.2f}%",
                       [{"type": "kpis", "items": [{"label": "Units", "value": math.ceil(units), "format": "number"},
                                                   {"label": "Revenue", "value": revenue, "format": "money"}]}],
-                      {"units": units, "revenue": revenue})
+                      {"units": float(units), "revenue": revenue})
 
 
 @registry.tool("calc_growth", "Compound annual growth rate and period-over-period growth.",

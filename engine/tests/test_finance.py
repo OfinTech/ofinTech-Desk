@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from datetime import date
 
@@ -36,6 +37,20 @@ class FinanceMath(unittest.TestCase):
         syd = f.depreciation(10000, 1000, 5, "sum_of_years")
         self.assertEqual(float(syd[0]["depreciation"]), 3000.0)
         self.assertAlmostEqual(sum(float(r["depreciation"]) for r in syd), 9000.0, places=2)
+
+    def test_depreciation_ends_on_the_salvage_value_to_the_cent(self) -> None:
+        for cost, salvage, life in ((1000, 0, 7), (100, 0, 3), (0.05, 0, 10), (48000.55, 3000.11, 13), (500, 500, 4)):
+            for method in ("straight_line", "double_declining", "sum_of_years"):
+                with self.subTest(method, cost=cost, life=life):
+                    rows = f.depreciation(cost, salvage, life, method)
+                    self.assertEqual(rows[-1]["book_value"], f.d(salvage))
+                    self.assertEqual(sum(r["depreciation"] for r in rows), f.d(cost) - f.d(salvage))
+                    self.assertTrue(all(r["depreciation"] >= 0 and r["book_value"] >= f.d(salvage) for r in rows))
+
+    def test_break_even_that_is_a_whole_number_of_units_is_not_rounded_up(self) -> None:
+        for fixed, price, variable, units in ((110, 21.49, 7.74, 8), (6000, 94.77, 34.77, 100), (110.01, 21.49, 7.74, 9)):
+            out = asyncio.run(f._breakeven(None, {"fixed_costs": fixed, "unit_price": price, "unit_variable_cost": variable}))
+            self.assertEqual(out.blocks[0]["items"][0]["value"], units)
 
     def test_ratios_and_ccc(self) -> None:
         rows = {r["key"]: r["value"] for r in f.ratios({"revenue": 1000, "cogs": 600, "receivables": 100,
