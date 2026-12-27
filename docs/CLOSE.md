@@ -164,9 +164,16 @@ and give the balance the statement starts from as well as the one it ends on. Al
 - Figures are added up with every decimal the bank wrote; the close then works to the cent, also for a currency with
   three decimals.
 
+**A workbook with several accounts.** Keep one statement on each sheet. The close lists the sheets it read and
+any it skipped, including empty sheets and summaries. Check the list before matching. Leave the bank account
+and closing balance blank when uploading a workbook with several statements. Choose a statement sheet, select
+its bank account, enter a closing balance if needed and click **Apply**. Repeat for each sheet. Each account can
+be used once. The close pack gives each sheet its own reconciliation, so a difference on one account cannot
+cancel a difference on another.
+
 **Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount
-(to the cent) dated within five days, nearest first. With several bank accounts, choose which one the statement
-belongs to; the default is the account with the most lines in the month.
+(to the cent) dated within five days, nearest first. For a single statement, the default is the account with
+the most lines in the month. You can choose a different one.
 
 **The reconciliation:**
 

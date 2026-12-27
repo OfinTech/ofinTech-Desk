@@ -204,9 +204,46 @@ def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, A
     return abs(abs(said[0]) - gone) < 0.005 and abs(said[1] - came) < 0.005
 
 
+def _statement_columns(names: list[str], rows: list[list[Any]], words: dict[str, list[str]], c_date: int) -> slice:
+    """Keep a neighbouring pivot's figures out of the statement, even when its headings say Date and Amount."""
+    # A pivot can touch either side of a statement, with no spacer.
+    labels = {"row labels", "etiquetas de fila", "etiquettes de lignes", norm("تسميات الصفوف")}
+    end = next((i for i in range(c_date + 1, len(names)) if names[i] in labels), len(names))
+    gaps = [i for i, name in enumerate(names[:end])
+            if not name and all(i >= len(r) or r[i] in (None, "") for r in rows)]
+    start = 0
+    if any(name in labels for name in names[:c_date]):
+        start = max((i + 1 for i in gaps if i < c_date), default=c_date)
+        gaps = [i for i in gaps if i >= start]
+    if not gaps:
+        return slice(start, end)
+    # Blank columns can separate the balance or the description from the rest of the
+    # statement. Only split where two tables offer competing transaction amounts.
+    amounts = []
+    for left, right in zip([start] + [i + 1 for i in gaps], gaps + [end]):
+        block = names[left:right]
+        if _col(block, words["amount"]) is not None or _pair(block, words):
+            amounts.append(slice(left, right))
+    if len(amounts) > 1:
+        # Prefer a real amount or debit/credit pair over a loose match such as "Sum of Amount".
+        dated = [span for span in amounts if _col(names[span], words["date"]) is not None]
+        for span in dated:
+            if _exact(names[span], words["amount"]) is not None or _pair(names[span], words):
+                return span
+        if dated:
+            return dated[0]
+    return slice(start, end)
+
+
 def read_statement(data: bytes, filename: str, country: str | None = None) -> dict[str, Any]:
-    """Statement lines (date, description, amount with money in positive) and the closing balance if the file has a
-    balance column. Raises Invalid naming what is missing.
+    """The first statement, for callers that work with a single account."""
+    return read_statements(data, filename, country)[0][0]
+
+
+def read_statements(data: bytes, filename: str, country: str | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+    """One statement per account sheet in workbook order, and the names of the sheets left out. Each statement
+    gives the lines (date, description, amount with money in positive) and the closing balance if it has a
+    balance column. Raises Invalid naming what is missing if no sheet holds a statement.
 
     An OFX or QFX file, a camt.053 and an MT940 state these facts in fields of their own and are read by ``read_ofx``,
     ``read_camt053`` and ``read_mt940``; everything else is a table.
@@ -235,25 +272,35 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     from ..data.marks import find_marks, holds_marks
 
     if is_ofx(data, filename):
-        return read_ofx(data)
+        return [read_ofx(data)], []
     if is_camt(data, filename):
-        return read_camt053(data)
+        return [read_camt053(data)], []
     if is_mt940(data, filename):
-        return read_mt940(data)
+        return [read_mt940(data)], []
     words = {"date": [norm(w) for w in DATE_WORDS], "desc": [norm(w) for w in DESC_WORDS],
              "desc_first": [norm(w) for w in DESC_FIRST],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],
              "in": [norm(w) for w in IN_WORDS], "balance": [norm(w) for w in BALANCE_WORDS]}
     directionless = False
-    for table in read_workbook(data, filename):
+    statements, skipped = [], []
+    for table in read_workbook(data, filename, include_empty=True):
         for hi, row in enumerate(table.raw[:30]):
             names = [norm(str(v or "").strip()) for v in row]
             c_date = _col(names, words["date"])
             if c_date is None:
                 continue
+            rows = table.raw[hi + 1:]
+            if not table.delimiter:
+                span = _statement_columns(names, rows, words, c_date)
+                if span != slice(0, len(names)):
+                    row, names = row[span], names[span]
+                    rows = [r[span] for r in rows]
+                    c_date = _col(names, words["date"])
+                    if c_date is None:
+                        continue
             # Only a row with a date is a line: a heading repeated on a new page or a note under the table says
             # nothing about what a column holds.
-            dated = [list(r) + [None] * len(names) for r in table.raw[hi + 1:]
+            dated = [list(r) + [None] * len(names) for r in rows
                      if len(r) > c_date and parse_date(r[c_date]) is not None]
             # A column of DR and CR is never the amount, though "Debit/Credit" is one of the names for it.
             marked = {i for i, n in enumerate(names) if i != c_date and holds_marks(n, [r[i] for r in dated])}
@@ -284,8 +331,8 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
             # One order for the statement, not one per row. Read row by row, 04/07/2026 was the 4th of July and
             # the 04/19/2026 under it the 19th of April: two calendars in one file, and every line dated on or
             # before the 12th of a month-first statement landed in the wrong month.
-            order = date_order([r[c_date] for r in table.raw[hi + 1:] if len(r) > c_date], country)
-            for n, raw in enumerate(table.raw[hi + 1:], start=hi + 2):
+            order = date_order([r[c_date] for r in rows if len(r) > c_date], country)
+            for n, raw in enumerate(rows, start=hi + 2):
                 raw = list(raw) + [None] * len(names)
                 d = None
                 if raw[c_date] not in (None, ""):
@@ -341,10 +388,17 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
                         lines[-1]["other_date"] = (month_first if order["order"] == "DMY" else day_first).isoformat()
             if not lines:
                 continue
-            return {"sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
-                    "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
-                    "date_order": order, "unread": {"count": unread, "rows": unread_rows},
-                    "assumed_figure": {"written": unsettled[:40], "read": _figure(unsettled, comma)} if unsettled else None}
+            statements.append({
+                "sheet": table.name, "header_row": hi + 1, "lines": lines, "closing": closing_of(lines),
+                "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
+                "date_order": order, "unread": {"count": unread, "rows": unread_rows},
+                "assumed_figure": {"written": unsettled[:40], "read": _figure(unsettled, comma)} if unsettled else None,
+            })
+            break
+        else:
+            skipped.append(table.name)
+    if statements:
+        return statements, skipped
     if directionless:
         raise Invalid("No line of this statement says whether it is money in or money out: the debit and credit marks "
                       "are missing, or say the opposite of the signs of the amounts.", code="not_a_statement")

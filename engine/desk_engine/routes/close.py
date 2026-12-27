@@ -83,6 +83,7 @@ async def statement(ctx: Ctx) -> dict[str, Any]:
 
 
 class StatementOptions(BaseModel):
+    sheet: str | None = Field(default=None, max_length=255)
     account_key: str | None = Field(default=None, max_length=300)
     closing_balance: float | None = Field(default=None, ge=-1e13, le=1e13)
 
@@ -92,7 +93,7 @@ async def statement_options(ctx: Ctx) -> dict[str, Any]:
     b: StatementOptions = ctx.body
     return await asyncio.to_thread(ctx.engine.close.set_statement_options, ctx.ws_id, ctx.user_id,
                                    ctx.request.path_params["rid"], account_key_=b.account_key,
-                                   closing_balance=b.closing_balance)
+                                   closing_balance=b.closing_balance, sheet=b.sheet)
 
 
 class LineChange(BaseModel):
