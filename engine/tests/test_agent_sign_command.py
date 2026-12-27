@@ -158,17 +158,28 @@ class Sign(AgentCommand):
 class Verify(AgentCommand):
     def test_verified_with_the_publishers_key_given_or_held_and_only_then_exit_zero(self) -> None:
         self.assertEqual(0, self.sign()[0])
-        code, out = self.verify("--publisher-key", public_b64(self.key))
+        code, out = self.verify(f"--publisher-key={public_b64(self.key)}")
         self.assertEqual((0, "verified"), (code, out.split(":")[0]), out)
         self.assertIn("Acme Treasury", out)
 
         key_file = self.dir / "acme.pub"
         key_file.write_bytes(self.key.public_key().public_bytes(serialization.Encoding.PEM,
                                                                 serialization.PublicFormat.SubjectPublicKeyInfo))
-        self.assertEqual(0, self.verify("--publisher-key", str(key_file))[0])
+        self.assertEqual(0, self.verify(f"--publisher-key={key_file}")[0])
 
         os.environ["DESK_STUDIO_TRUSTED_PUBLISHERS"] = f"Acme Treasury={public_b64(self.key)}"
         self.assertEqual(0, self.verify()[0])
+
+    def test_a_public_key_that_starts_with_a_dash_is_given_with_an_equals_sign(self) -> None:
+        # About 1 base64url key in 64 starts with "-"; "--publisher-key <key>" would read it as an option.
+        while not public_b64(key := Ed25519PrivateKey.generate()).startswith("-"):
+            pass
+        self.key_path = self.write_key(key, name="dash-key.pem")
+        code, out = self.sign()
+        self.assertEqual(0, code, out)
+        self.assertIn(public_b64(key), out)
+        code, out = self.verify(f"--publisher-key={public_b64(key)}")
+        self.assertEqual((0, "verified"), (code, out.split(":")[0]), out)
 
     def test_untrusted_when_no_key_is_held_for_the_publisher_and_says_why(self) -> None:
         self.assertEqual(0, self.sign()[0])
@@ -183,7 +194,7 @@ class Verify(AgentCommand):
         changed = self.document()
         changed["config"]["name"] = "Treasury watcheX"
         self.file.write_text(json.dumps(changed), encoding="utf-8")
-        code, out = self.verify("--publisher-key", public_b64(self.key))
+        code, out = self.verify(f"--publisher-key={public_b64(self.key)}")
         self.assertEqual(1, code)
         self.assertTrue(out.startswith("invalid:"), out)
         self.assertIn("changed after it was signed", out)
@@ -194,7 +205,7 @@ class Verify(AgentCommand):
         self.assertIn("the key the file carries", out)
 
         self.assertEqual(0, self.sign()[0])
-        code, out = self.verify("--publisher-key", public_b64(Ed25519PrivateKey.generate()))
+        code, out = self.verify(f"--publisher-key={public_b64(Ed25519PrivateKey.generate())}")
         self.assertEqual(1, code)
         self.assertIn("not signed by them", out)
 
@@ -214,7 +225,7 @@ class Verify(AgentCommand):
 
     def test_a_publisher_key_that_is_not_one_is_refused(self) -> None:
         self.assertEqual(0, self.sign()[0])
-        code, out = self.verify("--publisher-key", "not-a-key")
+        code, out = self.verify("--publisher-key=not-a-key")
         self.assertEqual(1, code)
         self.assertIn("not an Ed25519 public key", out)
 
@@ -223,7 +234,7 @@ class Verify(AgentCommand):
         der = self.dir / "publisher.der"
         der.write_bytes(self.key.public_key().public_bytes(serialization.Encoding.DER,
                                                            serialization.PublicFormat.SubjectPublicKeyInfo))
-        code, out = self.verify("--publisher-key", str(der))
+        code, out = self.verify(f"--publisher-key={der}")
         self.assertEqual(1, code)
         self.assertIn("is not text", out)
 

@@ -89,7 +89,7 @@ async def migrate_local_files(settings: object) -> int:
 
 
 def agent_file(args: argparse.Namespace) -> None:
-    """``agent sign <file> --key <private key>`` and ``agent verify <file> [--publisher-key <key>]``. ``verify``
+    """``agent sign <file> --key <private key>`` and ``agent verify <file> [--publisher-key=<key>]``. ``verify``
     exits 0 only when the file is verified, so that a script can stop on anything else."""
     from pathlib import Path
 
@@ -99,7 +99,7 @@ def agent_file(args: argparse.Namespace) -> None:
 
     if args.target not in {"sign", "verify"} or not args.file:
         raise SystemExit("usage: desk_engine agent sign <file> --key <private key file>\n"
-                         "       desk_engine agent verify <file> [--publisher-key <public key>]")
+                         "       desk_engine agent verify <file> [--publisher-key=<public key>]")
     try:
         if args.target == "sign":
             if not args.key:
@@ -129,7 +129,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("file", nargs="?", help="agent sign, agent verify: the agent file (.agent.json)")
     parser.add_argument("--key", help="agent sign: the publisher's Ed25519 private key (PEM, no password, chmod 600)")
     parser.add_argument("--publisher-key", help="agent verify: the publisher's Ed25519 public key (PEM or base64url, "
-                                                "or a file holding it), trusted for the publisher the file names")
+                                                "or a file holding it), trusted for the publisher the file names. "
+                                                "Write --publisher-key=<key>: a key can start with -")
     parser.add_argument("--key-file", help="backup, restore, backup-check: file holding the backup key (base64, 32 bytes); "
                                            "or set DESK_BACKUP_KEY_FILE")
     parser.add_argument("--to", help="restore: where to write the database (default: the configured database path)")

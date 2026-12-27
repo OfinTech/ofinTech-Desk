@@ -161,7 +161,7 @@ def verify_file(path: Path, trusted_publishers: dict[str, str], publisher_key: s
         why = (f"the file is signed, but no key is trusted for {publisher}. "
                + ("It matches the key the file carries, which shows only that it was not changed since: anybody can "
                   "write both. " if carried else "")
-               + "Pass the publisher's key with --publisher-key, or name it in DESK_STUDIO_TRUSTED_PUBLISHERS.")
+               + "Pass the publisher's key with --publisher-key=<key>, or name it in DESK_STUDIO_TRUSTED_PUBLISHERS.")
     else:
         why = _why_invalid(document, held)
     return answer, why

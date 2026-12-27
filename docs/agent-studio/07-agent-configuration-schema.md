@@ -669,12 +669,13 @@ which does not keep those permissions, keep it in your own profile).
 To see what a Desk would answer for a file before publishing it, or for one you were sent:
 
 ```bash
-python -m desk_engine agent verify my-agent.agent.json --publisher-key <public key, or a file holding it>
+python -m desk_engine agent verify my-agent.agent.json --publisher-key=<public key, or a file holding it>
 ```
 
-`agent verify` prints one of the four answers above and why, in a sentence. `--publisher-key` is trusted for the
-publisher the file names; without it, the publishers of `DESK_STUDIO_TRUSTED_PUBLISHERS` are. It exits 0 only for
-`verified`, so a script can stop on anything else.
+`agent verify` prints one of the four answers above and why, in a sentence. Write the key after `--publisher-key=`,
+with the equals sign: a base64url key can start with `-`, and with a space between them it would be read as another
+option. The key is trusted for the publisher the file names; without it, the publishers of
+`DESK_STUDIO_TRUSTED_PUBLISHERS` are. It exits 0 only for `verified`, so a script can stop on anything else.
 
 ## Versions
 
