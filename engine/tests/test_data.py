@@ -32,6 +32,11 @@ class Parsing(unittest.TestCase):
         self.assertEqual(p("1 234"), 1234)
         self.assertEqual(p("₹2,50,000"), 250000)
         self.assertEqual(p("500-"), -500)
+        for text in ("$(1,234.50)", "$ (1,234.50)", "SAR (1,234.50)", "(1,234.50) SAR", "($1,234.50)", "(SAR 1,234.50)"):
+            self.assertEqual(p(text), -1234.5, text)
+        self.assertEqual(p("kr. 500"), 500, "the point belongs to the currency")
+        self.assertEqual(p("Rp. 1.500.000", decimal_comma=True), 1500000)
+        self.assertIsNone(p("Note (1)"))
         self.assertIsNone(p("n/a"))
         self.assertIsNone(p("—"))
 

@@ -18,7 +18,7 @@ MAX_ROWS = 200_000
 MAX_COLS = 200
 
 _NUM_CLEAN = re.compile(r"[\s '’]")
-_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$")
+_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr\.?|zł|Rp\.?|RM|S\$|A\$|C\$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 _US_NUMBER = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$")
 # Lakh and crore grouping, as India, Pakistan, Nepal and Bangladesh write it: three digits, then pairs. "1,23,456.00"
@@ -71,8 +71,9 @@ def parse_number(value: Any, decimal_comma: bool = False) -> float | None:
         s = (side.group("num") or side.group("num2") or "").strip()
         if (side.group("side") or side.group("side2") or "").upper().startswith("D"):
             negative = True
-    if s.startswith("(") and s.endswith(")"):
-        negative, s = True, s[1:-1]
+    bare = _CURRENCY.sub("", s).strip()        # "$(1,234.50)" and "(500) SAR": the currency outside the brackets
+    if bare.startswith("(") and bare.endswith(")"):
+        negative, s = True, bare[1:-1]
     trailing = _TRAIL_SIGN.match(s)
     if trailing:                   # the sign written after the figure, which some ledgers and many banks do
         negative, s = trailing.group("sign") == "-", trailing.group("num")
