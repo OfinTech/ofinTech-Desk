@@ -45,6 +45,10 @@ level); until then by a reference level, so the score exists from the first ledg
 | Interest cover | ≥ 3× | ≥ 1.5× |
 | Revenue from top 5 customers | ≤ 50% | ≤ 70% |
 
+Negative equity (the ledger's liabilities are more than its assets) leaves no debt to equity to judge. It counts as
+act, with a reason of its own, whether a target is set or not; a debt to equity formula the workspace changed is
+judged by its value alone. Equity of exactly zero is not scored.
+
 Every other KPI with a target counts too. Good scores 1, watch ½, act 0; the score is the average × 100. A month
 closed at a loss caps the score at 59; fewer than 30 days of cash caps it at 39. Labels: ≥ 80 strong, ≥ 60 stable,
 ≥ 40 needs attention, otherwise at risk.
