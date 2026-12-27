@@ -16,6 +16,11 @@ if TYPE_CHECKING:
     from ..app import Engine
 
 
+def router_headers(kind: str) -> dict[str, str] | None:
+    """The app's name, for the two routers that credit usage to an app. No other provider is told it."""
+    return {"X-Title": "OfinTech Desk"} if kind in ("openrouter", "trustedrouter") else None
+
+
 def provider_row(engine: Engine, ws_id: str, provider_id: str) -> dict[str, Any]:
     row = engine.db.one("SELECT * FROM llm_providers WHERE id = ? AND workspace_id = ?", (provider_id, ws_id))
     if row is None:
@@ -91,5 +96,5 @@ def _build_model(engine: Engine, ws_id: str, provider_id: str, model: str) -> Ch
         # one) was recorded as using no tokens at all. A server that refuses the field is asked once and no more.
         stream_usage=options.get("stream_usage", kind.kind != "mistral"),
         transport=transport,
-        extra_headers={"X-Title": "OfinTech Desk"} if kind.kind in ("openrouter", "trustedrouter") else None,
+        extra_headers=router_headers(kind.kind),
     )

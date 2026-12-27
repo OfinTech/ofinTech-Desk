@@ -1,5 +1,5 @@
 """Embeddings through the workspace's model providers (OpenAI-compatible ``/embeddings``: OpenAI,
-Azure OpenAI, Gemini, Mistral, Together, OpenRouter, Ollama, LM Studio, vLLM, ...).
+Azure OpenAI, Gemini, Mistral, Together, OpenRouter, TrustedRouter, Ollama, LM Studio, vLLM, ...).
 
 Embeddings are optional: without them the knowledge base still works with full-text (BM25) search;
 with them, search becomes hybrid (keyword + semantic)."""
@@ -14,7 +14,7 @@ import numpy as np
 from ..errors import NotConfigured, UpstreamError
 from ..llm.catalog import get_kind
 from ..llm.openai_compat import upstream_error
-from ..llm.registry import provider_row
+from ..llm.registry import provider_row, router_headers
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -36,6 +36,7 @@ class Embedder:
         self.base_url = row["base_url"].rstrip("/")
         self.model = model
         self.auth_header = kind.auth_header
+        self.extra_headers = router_headers(row["kind"]) or {}
         self.api_key = None
         if row["secret_id"]:
             self.api_key = engine.secrets.get(row["secret_id"], workspace_id=ws_id).get("api_key")
@@ -43,10 +44,10 @@ class Embedder:
 
     def _headers(self) -> dict[str, str]:
         if not self.api_key:
-            return {}
+            return dict(self.extra_headers)
         if self.auth_header == "api-key":
-            return {"api-key": self.api_key}
-        return {"Authorization": f"Bearer {self.api_key}"}
+            return {**self.extra_headers, "api-key": self.api_key}
+        return {**self.extra_headers, "Authorization": f"Bearer {self.api_key}"}
 
     async def embed(self, texts: list[str]) -> np.ndarray:
         out: list[list[float]] = []

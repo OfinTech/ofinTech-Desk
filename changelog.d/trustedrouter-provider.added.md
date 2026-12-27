@@ -1,2 +1,2 @@
-- **TrustedRouter as a model provider.** Settings → Models offers it next to OpenRouter, with your own key. The
-  models it lists are loaded when it is added, and any other model id can be typed.
+- **TrustedRouter as a model provider.** Settings → Models offers it next to OpenRouter, with your own key. All
+  the models it lists are loaded when it is added, for chat and for document search.

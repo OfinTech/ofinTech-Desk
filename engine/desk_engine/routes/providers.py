@@ -17,6 +17,10 @@ from ..web import Ctx, Router
 
 router = Router()
 
+# How many model ids are kept per provider. A router (OpenRouter, TrustedRouter) lists many hundreds and grows; this
+# is far above that and only stops a broken or hostile answer from filling the database.
+MAX_MODELS = 5000
+
 
 def _out(row: dict[str, Any]) -> dict[str, Any]:
     kind = CATALOG.get(row["kind"])
@@ -119,7 +123,7 @@ async def _fetch_models(ctx: Ctx, provider_id: str) -> list[str]:
     names = await model.list_models()
     current = loads(row["models"], [])
     merged = current + [n for n in names if n not in current] if current else names
-    ctx.engine.db.update("llm_providers", provider_id, {"models": dumps(merged[:500])}, workspace_id=ctx.ws_id)
+    ctx.engine.db.update("llm_providers", provider_id, {"models": dumps(merged[:MAX_MODELS])}, workspace_id=ctx.ws_id)
     return merged
 
 
@@ -183,7 +187,7 @@ async def patch_provider(ctx: Ctx) -> dict[str, Any]:
     if b.base_url:
         values["base_url"] = _check_url(ctx, row["kind"], b.base_url)
     if b.models is not None:
-        values["models"] = dumps([m.strip() for m in b.models if m.strip()][:500])
+        values["models"] = dumps([m.strip() for m in b.models if m.strip()][:MAX_MODELS])
     if get_kind(row["kind"]).protocol == "oci":
         if b.oci is not None:
             values["options"] = dumps(_oci_options(b.oci, loads(row["options"], {}), partial=True))
