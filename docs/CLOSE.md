@@ -3,6 +3,7 @@
 **Month-end close** prepares a month from the general ledger and lists what is left before it can be closed:
 
 - costs that come every month and are missing;
+- costs paid once for several months, and this month's share of them;
 - the bank against its statement;
 - what moved more than usual;
 - regular customers who were not invoiced.
@@ -55,6 +56,33 @@ The proposal is last month's amount, with the three months and their ledger line
 
 When no suitable account exists in the chart of accounts, the proposal names a generic one and warns you to enter the
 account you use before importing.
+
+**Prepayments.** A cost paid once for several months (insurance, a licence, rent in advance) is spread over them. Each
+proposal names the entry it comes from, the months it covers, the words they were read from, and the months left.
+
+| Where the cost was posted | Proposal |
+|---|---|
+| On a prepayment account: an asset whose name says so in English, Arabic, Spanish or French | The month's share: debit the cost, credit the prepayment account. |
+| Straight to a cost account, for months still to come | In the month of the invoice, the part of the later months: debit prepayments, credit the cost. Once that entry is in the ledger, the next closes propose its shares. They read the months from its description, so if a note replaced it they ask. |
+
+- **The period** is read only from two dates in the line's description with a word or a dash between them:
+  `1 Jan 2026 to 31 Dec 2026`, `01/01/2026-31/12/2026`, `Jan-Dec 2026`. A single date, an invoice number, a year alone
+  or "12 months" is not a period.
+- **When it cannot be read it is asked for**, and never assumed to be twelve months: no dates, dates that can be read
+  day first and month first, two periods, or a period that began before the ledger or was charged in part already (give
+  the months the amount still covers). A cost account is asked about only when the line says it was paid ahead
+  ("in advance", "12 months", "annual insurance"), and in the month of the invoice. An answer holds for every close of
+  the ledger; rejecting the question stops it in the other months.
+- **Shares.** Whole months get equal shares. A month covered in part counts as its days out of the days it has, so 16
+  March to 15 March is twelve months. Each share is rounded to the cent and the last month takes the rest: 1,000.00 over
+  three months is 333.33, 333.33 and 333.34. Months before the invoice are charged with it.
+- **Already posted.** A share found in the ledger, by its amount to the cent or as part of one entry for all shares of
+  the account, is not proposed. When another amount was moved on the account that month, nothing is proposed and the
+  item says why. Earlier months without a share are named; prepare those months for them.
+- **Credit notes.** A credit of the full amount ends the prepayment. After a credit of a part, nothing is proposed and
+  the item gives the amount, for a person to work out.
+- **Tax.** Only the amount on the cost or prepayment line is spread. Recoverable tax has its own line, and accounts for
+  tax paid ahead are left out.
 
 **Bank items.** Lines that are on the statement but not in the ledger are handled by their description:
 
@@ -240,4 +268,9 @@ The assistant has two tools:
   on both sides as unmatched.
 - Recurring costs are found by account. A cost posted to a different account this month shows as a missing cost and
   as a variance on the other account.
+- A prepayment is known by its account's name or by its line; a cost charged in full in an earlier month, and never
+  moved to prepayments, is not proposed in later months. A credit note on the cost account, after its later months were
+  moved, does not stop the shares. Nothing is said about a prepayment whose months are over and were never charged.
+- A line without an entry number cannot show which cost a prepayment was moved to, so shares posted that way are taken
+  for credits.
 - The checks are arithmetic on the ledger. They do not replace a review of the accounts or an audit.
