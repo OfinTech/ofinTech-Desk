@@ -24,6 +24,8 @@ from unittest import mock
 from desk_engine.agent.tools import ToolContext, registry
 from desk_engine.analysis import statements
 from desk_engine.analysis.ledger import Ledger
+from desk_engine.analysis.review import review
+from desk_engine.analysis.weekly_cash import open_items
 from desk_engine.connectors.accounting import GL_COLUMNS
 from desk_engine.data import store
 
@@ -242,11 +244,42 @@ class ThirdDecimal(unittest.TestCase):
         ties(self, r)
 
 
+class PaidOnItsDay(unittest.TestCase):
+    """An invoice of 100 raised and paid on 15 January, and one of 50 raised on 20 June and paid 10 days later. In a
+    ledger exported newest first the payment of 15 January stands above its invoice, and nothing else is different."""
+
+    ITEMS: list[Item] = [("2026-01-15", "INV-1", "Alder Joinery", 100.0), ("2026-01-15", "PAY-1", "Alder Joinery", -100.0),
+                         ("2026-06-20", "INV-2", "Alder Joinery", 50.0), ("2026-06-30", "PAY-2", "Alder Joinery", -50.0)]
+
+    def orders(self) -> list[list[Item]]:
+        return [self.ITEMS, self.ITEMS[::-1]]
+
+    def test_nothing_is_left_open_or_unapplied(self) -> None:
+        for items in self.orders():
+            for kind in KINDS:
+                r = report(kind, lines(kind, items), "2026-06")
+                row = r["rows"][0] if r["rows"] else {"buckets": [0.0] * 4, "unapplied": 0.0}
+                self.assertEqual((row["buckets"], row["unapplied"], moved(r)), ([0.0] * 4, 0.0, []), (kind, items[0]))
+
+    def test_the_days_customers_took_to_pay(self) -> None:
+        for items in self.orders():
+            card = next(c for c in review(Ledger(lines("receivables", items), {}), 2026)["cards"] if c["id"] == "collection")
+            self.assertEqual((card["days"], card["settled"], card["receipts"]), (3, 150.0, 2))      # 50 × 10 / 150
+
+    def test_the_payment_history_behind_the_thirteen_weeks(self) -> None:
+        for items in self.orders():
+            led = Ledger(lines("receivables", items), {})
+            party = open_items(led, "receivables", date(2026, 6, 30), {"PAY-1": 100.0, "PAY-2": 50.0})["Alder Joinery"]
+            self.assertEqual([(x["raised"], x["paid"]) for x in party["paid"]],
+                             [("2026-01-15", "2026-01-15"), ("2026-06-20", "2026-06-30")])
+
+
 def open_at(items: list[Item], end: str) -> tuple[dict[tuple[str, str], Decimal], dict[str, Decimal]]:
     """A second working of what is open at a date: (party, entry) -> what is left, and party -> paid in advance."""
     left: dict[tuple[str, str], Decimal] = {}
     ahead: dict[str, Decimal] = {}
-    for day, entry, party, amount in items:
+    # of one day, the documents before the payments, and by entry
+    for day, entry, party, amount in sorted(items, key=lambda x: (x[0], x[3] < 0, x[1])):
         if day > end:
             continue
         rest = Decimal(str(amount))
