@@ -647,6 +647,16 @@ def arithmetic(op: str, values: list[Any]) -> Decimal:
     return sum(xs, Decimal(0)) / len(xs)
 
 
+def _digits(x: Decimal) -> str:
+    """A value as it was given: two decimals, or all it has when it has more."""
+    return f"{x:,.2f}" if q2(x) == x else f"{x:,f}"
+
+
+def _small(x: Decimal) -> Decimal | None:
+    """A result below one that two decimals would change, to four significant figures; None when they say it all."""
+    return Decimal(f"{x:.4g}") if abs(x) < 1 and q2(x) != x else None
+
+
 @registry.tool("calc_arithmetic", "Exact arithmetic on figures you already have: " +
                "; ".join(f"{k} = {v}" for k, v in ARITHMETIC.items()) + ". Several steps in one call. Use it for every "
                "sum, difference, ratio, percentage or average you state, however simple: never do the arithmetic "
@@ -671,9 +681,11 @@ async def _arithmetic(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         shown = f"{q2(result):,.2f}" + ("%" if percent else "")
         if percent:
             shown += f" ({result.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):,.1f}% to one decimal)"
-        shown_values = ", ".join(f"{d(v):,.2f}" for v in values)
+        elif (small := _small(result)) is not None:      # a tax rate of 0.0825 is not 0.08, nor 3 in 1,200 zero
+            shown += f" ({small:f} to four significant figures)"
+        shown_values = ", ".join(_digits(d(v)) for v in values)
         lines.append(f"{step['label']}: {op}({shown_values}) = {shown}")
-        rows.append([step["label"], float(q2(result))])
+        rows.append([step["label"], float(q2(result) if percent or (small := _small(result)) is None else small)])
     return ToolOutput("\n".join(lines), [table_block(cols, rows, "Calculation")] if rows else [], rows)
 
 
