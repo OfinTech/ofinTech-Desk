@@ -147,6 +147,13 @@ class Sign(AgentCommand):
         self.assertEqual(1, code)
         self.assertIn("is not an agent's file", out)
 
+    def test_a_file_that_is_not_utf8_text_is_refused_in_a_sentence(self) -> None:
+        self.file.write_bytes(b"\xff\xfe" + json.dumps(an_agent_file()).encode("utf-16-le"))
+        for run in (self.sign, self.verify):
+            code, out = run()
+            self.assertEqual(1, code)
+            self.assertIn("is not UTF-8 text", out)
+
 
 class Verify(AgentCommand):
     def test_verified_with_the_publishers_key_given_or_held_and_only_then_exit_zero(self) -> None:
@@ -210,6 +217,15 @@ class Verify(AgentCommand):
         code, out = self.verify("--publisher-key", "not-a-key")
         self.assertEqual(1, code)
         self.assertIn("not an Ed25519 public key", out)
+
+    def test_a_publisher_key_file_in_binary_der_is_refused_in_a_sentence(self) -> None:
+        self.assertEqual(0, self.sign()[0])
+        der = self.dir / "publisher.der"
+        der.write_bytes(self.key.public_key().public_bytes(serialization.Encoding.DER,
+                                                           serialization.PublicFormat.SubjectPublicKeyInfo))
+        code, out = self.verify("--publisher-key", str(der))
+        self.assertEqual(1, code)
+        self.assertIn("is not text", out)
 
     def test_usage_is_shown_for_anything_else(self) -> None:
         for argv in (("agent",), ("agent", "verify"), ("agent", "seal", str(self.file))):

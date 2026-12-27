@@ -34,6 +34,8 @@ def _read_agent_file(path: Path) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SigningError(f"{path} cannot be read: {exc.strerror or exc}.") from None
+    except UnicodeDecodeError:
+        raise SigningError(f"{path} is not UTF-8 text, so it is not an agent's file.") from None
     try:
         document = json.loads(text)
     except ValueError:
@@ -109,6 +111,9 @@ def _publisher_key(value: str) -> str:
         text = candidate.read_text(encoding="utf-8") if candidate.is_file() else value
     except OSError as exc:
         raise SigningError(f"The publisher key file {value} cannot be read: {exc.strerror or exc}.") from None
+    except UnicodeDecodeError:
+        raise SigningError(f"The publisher key file {value} is not text. Give the public key in PEM (openssl pkey "
+                           "-pubout writes it), or its 32 bytes in base64url.") from None
     try:
         public_key(text)
     except (ValueError, TypeError):
