@@ -117,6 +117,17 @@ class Parsing(unittest.TestCase):
         self.assertEqual(len(long.rows), 5)
         self.assertIn(["Rent", "2026-02-01", 50.0], long.rows)
 
+    def test_unpivot_reads_the_headings_and_the_text_as_the_file_was_read(self) -> None:
+        raw = [["Account", "01/01/2026", "02/01/2026", "03/01/2026"], ["Rent", "100", "200", "300"]]
+        for order, days in [("MDY", ["2026-01-01", "2026-02-01", "2026-03-01"]),
+                            ("DMY", ["2026-01-01", "2026-01-02", "2026-01-03"])]:
+            t = importer.shape(importer.Table("x", raw), date_order=order)
+            self.assertEqual([r[1] for r in importer.unpivot(t, ["Account"]).rows], days, order)
+        raw = [["Account", "Jan 2026", "Feb 2026"], ["Rent", "1.250,50", "n/a"], ["Travel", "1.300,50", "2,5"]]
+        t = importer.shape(importer.Table("x", raw))
+        self.assertEqual(t.columns[2].type, "text")
+        self.assertIn(["Travel", "2026-02-01", 2.5], importer.unpivot(t, ["Account"]).rows)
+
 
 class DataApi(unittest.TestCase):
     def setUp(self) -> None:

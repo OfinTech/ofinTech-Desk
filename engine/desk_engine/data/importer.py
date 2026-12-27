@@ -190,6 +190,9 @@ class Table:
     delimiter: str = ""   # what separates the fields of a text file; "" for a workbook
     # The first number whose comma or point nothing in the file settled: as it is written, and as it was read.
     assumed: tuple[str, float] | None = None
+    # How the file was read, for what is read later: period headings, and figures in a column of text.
+    decimal_comma: bool = False
+    date_order: str = "auto"
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -456,7 +459,7 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
     assumed = None if shown else next(
         ((r[i].strip(), row[k]) for r, row in zip(body[:500], rows, strict=False) for k, i in enumerate(keep)
          if columns[k].type == "number" and isinstance(r[i], str) and _LONE_MARK.match(r[i].strip())), None)
-    return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed)
+    return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed, dc, order)
 
 
 def _header_text(v: Any) -> str:
@@ -503,7 +506,7 @@ def unpivot(table: Table, id_columns: list[str], value_name: str = "Amount",
     value_cols = [(i, c) for i, c in enumerate(table.columns) if c.name not in id_columns]
     if not value_cols:
         raise Invalid("Choose at least one column to keep and leave the period columns to unpivot.")
-    period_dates = {c.name: parse_date(c.name) for _, c in value_cols}
+    period_dates = {c.name: parse_date(c.name, table.date_order) for _, c in value_cols}
     all_dates = all(period_dates.values())
     cols = [Column(f"c{k}", table.columns[by_name[n][0]].name, table.columns[by_name[n][0]].type)
             for k, n in enumerate(id_columns)]
@@ -517,12 +520,13 @@ def unpivot(table: Table, id_columns: list[str], value_name: str = "Amount",
             if v is None:
                 continue
             if not isinstance(v, (int, float)):
-                v = parse_number(v)
+                v = parse_number(v, table.decimal_comma)
                 if v is None:
                     continue
             period = period_dates[c.name].isoformat() if all_dates else c.name
             rows.append([*ids, period, float(v)])
-    return Table(table.name, table.raw, table.header_row, cols, rows, table.delimiter, table.assumed)
+    return Table(table.name, table.raw, table.header_row, cols, rows, table.delimiter, table.assumed,
+                 table.decimal_comma, table.date_order)
 
 
 def preview(table: Table, limit: int = 20) -> dict[str, Any]:
