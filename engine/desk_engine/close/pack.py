@@ -11,7 +11,8 @@ from ..files.cells import csv_safe, set_cell
 
 JOURNAL_COLUMNS = ["Date", "Entry", "Type", "Account code", "Account", "Account class", "Debit", "Credit",
                    "Description", "Party", "Cost centre tags"]
-ENTRY_KINDS = {"accrual", "depreciation", "bank_fee", "bank_interest"}
+ENTRY_KINDS = {"accrual", "depreciation", "prepayment", "bank_fee", "bank_interest"}
+NO_LINE = {"account": "", "debit": 0.0, "credit": 0.0}    # a prepayment that waits for its period has no entry yet
 
 
 def journal_rows(view: dict[str, Any]) -> list[list[Any]]:
@@ -149,7 +150,7 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
         if it["kind"] not in ENTRY_KINDS:
             continue
         d = it["data"]
-        for j, ln in enumerate(d["lines"]):
+        for j, ln in enumerate(d["lines"] or [NO_LINE]):
             erows.append([d["title"] if j == 0 else "", it["status"] if j == 0 else "", ln.get("account_code"),
                           ln["account"], ln["debit"] or None, ln["credit"] or None,
                           (d["reason"] + (" " + d["warning"] if d.get("warning") else "")) if j == 0 else "",

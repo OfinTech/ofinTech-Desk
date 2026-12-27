@@ -12,7 +12,7 @@ const CLOSE_STATUS: Record<string, string> = { none: N("Not started"), open: N("
 const ITEM_KIND: Record<string, string> = {
   accrual: N("accruals to decide"), depreciation: N("depreciation entries to decide"), bank_fee: N("bank charges to decide"),
   bank_interest: N("interest entries to decide"), bank_unknown: N("bank items to review"), variance: N("variances to explain"),
-  unbilled: N("customers not invoiced"),
+  unbilled: N("customers not invoiced"), prepayment: N("prepayments to decide"),
 };
 const CHECK: Record<string, string> = {
   unbalanced_entries: N("Entries that do not balance"), single_line_entries: N("Single-line entries"), no_account: N("Lines without an account"),

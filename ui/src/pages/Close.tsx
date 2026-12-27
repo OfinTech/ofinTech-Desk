@@ -8,7 +8,7 @@ import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction
 import { N, lang, tr } from "../lib/i18n";
 import { LedgerChanges } from "../components/ledger-changes";
 
-const ENTRY_KINDS = ["accrual", "depreciation", "bank_fee", "bank_interest"];
+const ENTRY_KINDS = ["accrual", "depreciation", "prepayment", "bank_fee", "bank_interest"];
 /** Status words shown on items (listed so they are translated). */
 export const CLOSE_WORDS = [N("proposed"), N("approved"), N("rejected"), N("resolved"), N("open"), N("explained"),
   N("reviewed"), N("closed"), N("done"), N("check"), N("to do"), N("Explain"), N("Mark reviewed")];
@@ -242,6 +242,9 @@ function itemTitle(i: any, month: string): string {
   switch (i.kind) {
     case "accrual": return tr("Accrue {0} for {1}", { 0: acc, 1: fmtMonth(month) });
     case "depreciation": return tr("Charge {0} for {1}", { 0: acc, 1: fmtMonth(month) });
+    case "prepayment": return d.prepaid.needs === "period" ? tr("Which months does {0} of {1} cover?", { 0: d.prepaid.entry, 1: fmtDate(d.prepaid.date) })
+      : d.prepaid.step === "share" ? tr("Prepaid {0}: share for {1} ({2})", { 0: d.lines[0]?.account || d.prepaid.cost, 1: fmtMonth(month), 2: d.prepaid.entry })
+      : tr("Move the later months of {0} to prepayments ({1})", { 0: d.prepaid.cost, 1: d.prepaid.entry });
     case "bank_fee": return tr("Bank charge on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
     case "bank_interest": return tr("Interest received on {0}: {1}", { 0: fmtDate(d.date), 1: d.description || "—" });
     case "bank_unknown": return tr("On the statement, not in the ledger: {0} {1}", { 0: fmtDate(d.date), 1: d.description || "" });
@@ -305,6 +308,34 @@ function Entries({ v, entries, canEdit, cur, busy, decide, toast }: any): ReactN
   );
 }
 
+/** Where a prepayment comes from, which months it covers and how they were read, and what is proposed or asked. */
+function prepaidText(d: any, month: string, cur: string): string {
+  const p = d.prepaid;
+  const out = [tr("From {0} of {1} ({2}): {3}.", { 0: p.entry, 1: fmtDate(p.date), 2: p.party || p.account, 3: fmtMoney(p.amount, cur) })];
+  if (p.start) out.push(p.by === "person" ? tr("It covers {0} to {1}, as a person gave it.", { 0: fmtDate(p.start), 1: fmtDate(p.end) })
+    : tr("It covers {0} to {1}, read from “{2}” in the line.", { 0: fmtDate(p.start), 1: fmtDate(p.end), 2: p.words }));
+  if (p.needs === "period") out.push(tr("The line does not say clearly which months it covers. Give the first and the last day."));
+  else if (p.needs === "credited") out.push(tr("Nothing is proposed: {0} was credited on the account afterwards, so a person has to work out what is left to spread.", { 0: fmtMoney(p.other, cur) }));
+  else if (p.needs === "posted") out.push(tr("Nothing is proposed: {0} was already moved on the account this month, and nothing shows whether this is part of it.", { 0: fmtMoney(p.other, cur) }));
+  else if (p.step === "move") out.push(tr("All of it was charged in {0}. Proposed: the part of the later months. Months left: {1}.", { 0: fmtMonth(month), 1: p.months_left }));
+  else out.push(tr("Proposed: this month's share. Months left after it: {0}.", { 0: p.months_left }));
+  if (p.earlier.length) out.push(tr("The ledger has no share for: {0}.", { 0: p.earlier.map(fmtMonth).join(", ") }));
+  return out.join(" ");
+}
+
+function PeriodForm({ p, busy, onSave }: { p: any; busy: boolean; onSave: (period: { start: string; end: string }) => void }): ReactNode {
+  const [start, setStart] = useState<string>(p.start || "");
+  const [end, setEnd] = useState<string>(p.end || "");
+  useEffect(() => { setStart(p.start || ""); setEnd(p.end || ""); }, [p.start, p.end]);
+  return (
+    <form className="row wrap" style={{ alignItems: "end", marginBottom: 8 }} onSubmit={(e) => { e.preventDefault(); onSave({ start, end }); }}>
+      <Field label={tr("First day")}><input className="input small-input" type="date" required value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+      <Field label={tr("Last day")}><input className="input small-input" type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+      <button className="btn small" disabled={busy || !start || !end || (start === p.start && end === p.end)}>{tr("Use this period")}</button>
+    </form>
+  );
+}
+
 function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode {
   const d = item.data;
   const [rejecting, setRejecting] = useState(false);
@@ -315,7 +346,7 @@ function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode 
   const proposed = item.status === "proposed";
   const editable = canEdit && proposed;
   const history = d.history || [];
-  const reason = item.kind === "accrual" || item.kind === "depreciation"
+  const reason = item.kind === "prepayment" ? prepaidText(d, month, cur) : item.kind === "accrual" || item.kind === "depreciation"
     ? tr("Charged every month from {0} to {1} ({2}) and nothing in {3}. Proposed: last month's amount.",
       { 0: fmtMonth(history[0]?.month), 1: fmtMonth(history[history.length - 1]?.month), 2: history.map((h: any) => fmtMoney(h.amount, cur)).join(", "), 3: fmtMonth(month) })
     : tr("On the bank statement ({0}, {1}) and not in the ledger.", { 0: fmtDate(d.date), 1: fmtMoney(d.amount, cur) });
@@ -333,7 +364,8 @@ function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode 
     <div className={`close-item ${item.status}`}>
       <div className="spread"><strong>{itemTitle(item, month)}</strong><StatusTag s={item.status} /></div>
       <p className="small" style={{ margin: "4px 0 8px", color: "var(--ink-2)" }}>{reason}</p>
-      <table className="ledger compact">
+      {item.kind === "prepayment" && editable && <PeriodForm p={d.prepaid} busy={busy} onSave={(period) => decide(item, { period }, tr("Saved"))} />}
+      {d.lines.length > 0 && <table className="ledger compact">
         <thead><tr><th>{tr("Account")}</th><th className="num">{tr("Debit")}</th><th className="num">{tr("Credit")}</th></tr></thead>
         <tbody>{d.lines.map((ln: any, k: number) => (
           <tr key={k}>
@@ -348,12 +380,12 @@ function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode 
               value={amount} onChange={(e) => setAmount(e.target.value)} /> : fmtMoney(ln.debit, cur)) : ""}</td>
             <td className="num">{ln.credit ? (editable ? fmtMoney(Number(amount) || 0, cur) : fmtMoney(ln.credit, cur)) : ""}</td>
           </tr>))}</tbody>
-      </table>
+      </table>}
       {d.warning && <div className="notice warn xs" style={{ marginTop: 8 }}>{tr("“{0}” is not in this ledger's chart of accounts; enter the account you use before importing the journal.", { 0: d.lines[missingAccount]?.account || "" })}</div>}
       <Evidence rows={d.evidence} cur={cur} />
       <div className="row wrap" style={{ marginTop: 8 }}>
         {editable && (Object.keys(accts).length > 0 || Number(amount) !== d.amount) && <button className="btn small" disabled={busy} onClick={saveLines}>{tr("Save changes")}</button>}
-        {editable && <button className="btn small primary" disabled={busy || Object.keys(accts).length > 0 || Number(amount) !== d.amount}
+        {editable && d.lines.length > 0 && <button className="btn small primary" disabled={busy || Object.keys(accts).length > 0 || Number(amount) !== d.amount}
           onClick={() => decide(item, { status: "approved" }, tr("Approved"))}>{tr("Approve")}</button>}
         {editable && !rejecting && <button className="btn small" disabled={busy} onClick={() => setRejecting(true)}>{tr("Reject")}</button>}
         {editable && rejecting && <form className="row" onSubmit={(e) => { e.preventDefault(); if (why.trim()) { decide(item, { status: "rejected", note: why.trim() }, tr("Rejected")); setRejecting(false); } }}>
