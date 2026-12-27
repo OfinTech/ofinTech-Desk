@@ -452,7 +452,7 @@ class Agent:
         step = int(state.get("step", 0))
         seen: dict[tuple[str, str], int] = {}          # identical read calls in this run segment
         last_output: dict[tuple[str, str], ToolOutput] = {}
-        misfits: dict[str, int] = {}                   # replies in a row whose call of this tool could not be used
+        misfits: dict[str, int] = {}                   # wrong calls of a tool since its last good one, by reply
         turn_images: dict[str, list[ImageInput]] = {}
         vision_allowed = bool(getattr(model, "allow_images", True))
         vision_blocked_by_policy = not vision_allowed
@@ -669,8 +669,8 @@ class Agent:
 
     def _check_calls(self, ctx: ToolContext, calls: list[ToolCall], tools: dict[str, Tool], misfits: dict[str, int],
                      model_name: str) -> None:
-        """A call that does not fit its tool goes back to the model with the reason, once. A second reply in a row
-        that gets the same tool wrong ends the run before any of its calls is run."""
+        """A call that does not fit its tool goes back to the model with the reason, once. When its next call of that
+        tool is wrong too, whatever it called in between, the run ends before any call of that reply is run."""
         wrong = {c.name: p for c in calls if c.name in tools and (p := tools[c.name].problems(c.arguments))}
         for name in {c.name for c in calls}:
             misfits[name] = misfits.get(name, 0) + 1 if name in wrong else 0

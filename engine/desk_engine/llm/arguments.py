@@ -15,8 +15,9 @@ from typing import Any
 INVALID = "_invalid_json"       # the key under which arguments nobody could read are kept, as they were written
 
 _NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
-# a string in double or in single quotes, or a comma with nothing after it but a closing bracket
-_FORM = re.compile(r'''("(?:[^"\\]|\\.)*")|'((?:[^'\\]|\\.)*)'|,(?=\s*[}\]])''', re.S)
+# a string in double or in single quotes, or a comma with nothing after it but a closing bracket. A string that is
+# never closed is matched to the end of the text: otherwise every later quote starts another search as far as there
+_FORM = re.compile(r'''("(?:[^"\\]|\\.)*(?:"|\\?\Z)|'(?:[^'\\]|\\.)*\\?\Z)|'((?:[^'\\]|\\.)*)'|,(?=\s*[}\]])''', re.S)
 _IN_SINGLE = re.compile(r'''\\(.)|"''', re.S)
 
 

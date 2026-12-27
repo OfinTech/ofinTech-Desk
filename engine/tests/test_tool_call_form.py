@@ -3,7 +3,7 @@
 What this guards. llama3.1 puts lists and numbers in quotes in most of its calls, and a call was refused for it although
 every value was there. Now the quotes come off, single quotes and a comma before a closing bracket are read, and
 anything else (a missing argument, a call cut off half-way, "USD 1.00" for a rate) goes back to the model once with
-the reason. A second reply that gets the same tool wrong ends the run, which says that the model could not call it.
+the reason. A second wrong call of the same tool ends the run, which says that the model could not call it.
 
 The recorded calls are in fixtures/local_model_tool_calls.json, with how they were taken.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import unittest
 from pathlib import Path
 
@@ -54,6 +55,14 @@ class Form(unittest.TestCase):
         for text in ('{"amount": 1250.5, "rate": 0.', '{"amount": 1250.5', "[1, 2]", "7", "{'a': 'Bob's'}",
                      '{"values": [0.08, 1/1.08]}', '{"a":,}', "calc_vat(0.2)"):
             self.assertEqual(parse_arguments(text), ({INVALID: text}, False), text)
+
+    def test_a_long_call_that_is_cut_off_does_not_hold_the_engine(self) -> None:
+        report = 'He said "yes" to it. ' * 3500
+        for text in (json.dumps({"text": report})[:-5], json.dumps({"text": report})[:-5] + "\\",
+                     json.dumps(json.dumps({"text": report}))[:-9], "{'text': '" + "it\\'s said, " * 7000):
+            started = time.perf_counter()
+            self.assertEqual(parse_arguments(text), ({INVALID: text[:2000]}, False))
+            self.assertLess(time.perf_counter() - started, 2)
 
     def test_quotes_come_off_only_what_the_schema_says_is_no_text(self) -> None:
         def fit(kind: object, value: object) -> object:
@@ -151,6 +160,13 @@ class Run(unittest.TestCase):
         data = self.ask(call("calc_sales_tax", bad), call("calc_sales_tax", json.dumps(RATE)),
                         call("calc_sales_tax", bad), "Net 1,042.08 and tax 208.42.")
         self.assertEqual(data["run"]["status"], "done")
+
+    def test_a_good_call_of_another_tool_does_not_start_it_again(self) -> None:
+        bad = '{"amount": 1250.5}'
+        data = self.ask(call("calc_sales_tax", bad), call("calc_growth", '{"values": [1, 2]}'),
+                        call("calc_sales_tax", bad), "never asked for")
+        self.assertEqual(data["run"]["status"], "error")
+        self.assertEqual(len(self.h.llm.calls), 3)
 
     def test_a_person_approves_the_repaired_arguments(self) -> None:
         async def handler(_ctx: ToolContext, args: dict) -> ToolOutput:
