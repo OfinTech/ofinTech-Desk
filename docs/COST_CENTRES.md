@@ -109,7 +109,8 @@ cost centre is put into one of three groups:
 
 Each supplier's later debits to payables settle that supplier's bills, **oldest first**. A settlement that has a bank
 line in the same entry counts as paid. Any other settlement (a credit note or an offset) counts as *settled without
-cash*. The cost centre's part of a bill is paid in the same proportion as the bill.
+cash*. The cost centre's part of a bill is paid in the same proportion as the bill. Bills from before the cost centre's
+start date are not its cost, but payments settle them first like any other older bill.
 
 So: cost to date = paid directly + supplier bills (paid + settled without cash + still unpaid) + not cash.
 
