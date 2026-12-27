@@ -1,4 +1,4 @@
-"""Command line: ``python -m desk_engine [serve|keygen|check]``.
+"""Command line: ``python -m desk_engine [serve|keygen|check]``, and ``agent sign|verify`` for agent files.
 
 In desktop mode the desktop app starts ``serve`` with its environment and waits for the line
 ``DESK_READY <port>`` on standard output.
@@ -88,12 +88,48 @@ async def migrate_local_files(settings: object) -> int:
     return copied
 
 
+def agent_file(args: argparse.Namespace) -> None:
+    """``agent sign <file> --key <private key>`` and ``agent verify <file> [--publisher-key <key>]``. ``verify``
+    exits 0 only when the file is verified, so that a script can stop on anything else."""
+    from pathlib import Path
+
+    from .config import _trusted_publishers
+    from .errors import ConfigError
+    from .studio.signing import SigningError, sign_file, verify_file
+
+    if args.target not in {"sign", "verify"} or not args.file:
+        raise SystemExit("usage: desk_engine agent sign <file> --key <private key file>\n"
+                         "       desk_engine agent verify <file> [--publisher-key <public key>]")
+    try:
+        if args.target == "sign":
+            if not args.key:
+                raise SystemExit("usage: desk_engine agent sign <file> --key <private key file>")
+            public = sign_file(Path(args.file), Path(args.key))
+            print(f"signed {args.file}. Public key, for the operators who are to trust it: {public}")
+            return
+        try:
+            trusted = _trusted_publishers("DESK_STUDIO_TRUSTED_PUBLISHERS")
+        except ConfigError as exc:
+            raise SystemExit(str(exc)) from None
+        answer, why = verify_file(Path(args.file), trusted, args.publisher_key)
+    except SigningError as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"{answer}: {why}")
+    if answer != "verified":
+        raise SystemExit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="desk_engine", description="OfinTech Desk engine")
     parser.add_argument("command", nargs="?", default="serve",
                         choices=["serve", "keygen", "check", "backup", "restore", "backup-check", "storage-migrate",
-                                 "storage-encrypt"])
-    parser.add_argument("target", nargs="?", help="backup: destination file; restore/backup-check: the backup file")
+                                 "storage-encrypt", "agent"])
+    parser.add_argument("target", nargs="?", help="backup: destination file; restore/backup-check: the backup file; "
+                                                  "agent: sign or verify")
+    parser.add_argument("file", nargs="?", help="agent sign, agent verify: the agent file (.agent.json)")
+    parser.add_argument("--key", help="agent sign: the publisher's Ed25519 private key (PEM, no password, chmod 600)")
+    parser.add_argument("--publisher-key", help="agent verify: the publisher's Ed25519 public key (PEM or base64url, "
+                                                "or a file holding it), trusted for the publisher the file names")
     parser.add_argument("--key-file", help="backup, restore, backup-check: file holding the backup key (base64, 32 bytes); "
                                            "or set DESK_BACKUP_KEY_FILE")
     parser.add_argument("--to", help="restore: where to write the database (default: the configured database path)")
@@ -102,6 +138,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "keygen":
         print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
+        return
+    if args.command == "agent":
+        agent_file(args)
         return
     if args.command in {"backup", "restore", "backup-check"}:
         from pathlib import Path

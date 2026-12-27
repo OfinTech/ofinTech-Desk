@@ -653,31 +653,28 @@ The operator names the publishers a Desk trusts in `DESK_STUDIO_TRUSTED_PUBLISHE
 signature gives a file nothing: what it may read and do is decided where it is brought in, as for any file, and a
 file whose check failed is said to have failed and is not hidden.
 
-To sign a file with a key of your own (Python with `cryptography`; keep the private key, give operators the
-public one):
+To sign a file with a key of your own, run the engine's `agent sign` (keep the private key, give operators the
+public one it prints). The key is an Ed25519 private key in PEM without a password, in a file only you can read:
 
 ```bash
-python -c '
-import base64, json, sys
-from pathlib import Path
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-path, key_path = Path(sys.argv[1]), Path(sys.argv[2])
-if not key_path.exists():
-    pem = Ed25519PrivateKey.generate().private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    key_path.write_bytes(pem)
-    key_path.chmod(0o600)
-key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
-doc = json.loads(path.read_text(encoding="utf-8"))
-doc.pop("signature", None)
-signed = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-doc["signature"] = {"algorithm": "ed25519", "value": base64.urlsafe_b64encode(key.sign(signed)).decode()}
-path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-print("Public key:", base64.urlsafe_b64encode(key.public_key().public_bytes_raw()).decode())
-' my-agent.agent.json publisher-key.pem
+openssl genpkey -algorithm ed25519 -out publisher-key.pem && chmod 600 publisher-key.pem   # once
+python -m desk_engine agent sign my-agent.agent.json --key publisher-key.pem
 ```
+
+`agent sign` writes the `signature` into the file, replacing one it had, with the signer's `public_key` in it, and
+prints that public key. The file must name its publisher (`about.publisher`). The private key is only read and used:
+it is never printed or written, and a key file that other people on the machine can read is refused (on Windows,
+which does not keep those permissions, keep it in your own profile).
+
+To see what a Desk would answer for a file before publishing it, or for one you were sent:
+
+```bash
+python -m desk_engine agent verify my-agent.agent.json --publisher-key <public key, or a file holding it>
+```
+
+`agent verify` prints one of the four answers above and why, in a sentence. `--publisher-key` is trusted for the
+publisher the file names; without it, the publishers of `DESK_STUDIO_TRUSTED_PUBLISHERS` are. It exits 0 only for
+`verified`, so a script can stop on anything else.
 
 ## Versions
 
