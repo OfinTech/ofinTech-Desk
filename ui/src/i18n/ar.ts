@@ -1037,6 +1037,8 @@ const d: Record<string, string> = {
   "Bank and cash": "البنك والسيولة النقدية",
   "Better when": "الأفضل عندما يكون",
   "Between the target and this level the KPI shows “watch”; beyond it, “act”.": "بين المستهدف وهذا المستوى يظهر المؤشر «مراقبة»، وبعده ينبه لـ «اتخاذ إجراء».",
+  "{0}: {1} in the ledger. A forecast takes at most {2} days and uses that.": "{0}: {1} يوم في دفتر الأستاذ. تقبل التوقعات {2} يوم على الأكثر، وقد استُخدم هذا الحد.",
+  "This changes cash: {0} closes at {1}, against {2} at the ledger's days.": "يغيّر هذا النقد: ينتهي {0} عند {1}، مقابل {2} بعدد الأيام في دفتر الأستاذ.",
   "Capital spending a month": "الإنفاق الرأسمالي الشهري",
   "Cash at the end": "النقدية في نهاية الفترة",
   "Cash conversion cycle": "دورة التحويل النقدي",

@@ -44,8 +44,16 @@ A new forecast starts from the company's own history:
 - cost of sales at its share of revenue over the last 12 months;
 - tax at the effective rate over the last 12 months;
 - other lines as 3-month averages;
-- DSO, DIO and DPO at their latest values;
+- DSO, DIO and DPO at their latest values, or at 720 days, the most a forecast takes, when they are above it (see
+  below);
 - capital spending and debt repayment at their 6-month averages.
+
+**When a starting value was capped.** Days above 720 come from old unpaid balances beside a quiet quarter. Starting from
+720 brings the balance down to 720 days in the first month, so old receivables show as cash coming in (and old payables
+as cash going out). The forecast says so above its figures, and so does the assistant: the days the ledger shows, and
+the cash the first month closes on beside the cash it would close on at those days. For example, with 25,000 in cash,
+200,000 of old receivables and a profit of 5,000 a month, DSO is 1,216.7 days; the first month closes at 111,643.84,
+against 29,994.52 at the ledger's days. The note goes when a person enters other days.
 
 **Working capital and cash** follow the same conventions as the KPIs:
 

@@ -168,6 +168,10 @@ async def _forecast(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                                        for line, x in v["forecast"]["assumptions"]["lines"].items())
            + f"; DSO {v['forecast']['assumptions'].get('dso')}, DPO {v['forecast']['assumptions'].get('dpo')}, "
              f"DIO {v['forecast']['assumptions'].get('dio')}."]
+    if c := res.get("capped"):
+        out.append("In the ledger " + " and ".join(f"{k.upper()} is {days:,.1f} days" for k, days in c["days"].items())
+                   + f"; the forecast uses {c['used']}, the most it takes, so cash at the end of {c['month']} is "
+                     f"{c['cash']:,.2f} where the ledger's days would give {c['cash_at_ledger_days']:,.2f}.")
     ref = res.get("reference")
     if ref:
         out.append(f"Statistical reference ({ref['method']}): revenue {sum(ref['values']):,.2f} over the period"
