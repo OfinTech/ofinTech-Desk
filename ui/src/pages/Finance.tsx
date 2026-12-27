@@ -279,7 +279,65 @@ function Parties({ kind, month }: { kind: "receivables" | "payables"; month: str
       <p className="muted small" style={{ marginTop: 12 }}>{ar
         ? tr("Each payment settles that customer's oldest open invoices first; what is left open is aged from the invoice date. Lines without a customer name are grouped together.")
         : tr("Each payment settles that supplier's oldest open bills first; what is left open is aged from the bill date. Lines without a supplier name are grouped together.")}</p>
+      {p.rows.length > 0 && <Changes p={p} who={who} />}
     </div>
+  );
+}
+
+const AGES = ["0–30", "31–60", "61–90", "90+"];
+
+/** What changed since the month end before: each party's balance and its ages, and the documents that grew older. */
+function Changes({ p, who }: { p: any; who: string }): ReactNode {
+  const c = p.changes;
+  const t = c.totals;
+  const cur = p.currency;
+  const ar = p.kind === "receivables";
+  if (!c.since) return <section className="section">
+    <p className="muted small">{tr("This is the first month of the ledger, so there is no month before it to compare with. The opening column is nil because the ledger holds nothing earlier.")}</p>
+  </section>;
+  const name = (party: string) => party === "—" ? <span className="muted">{tr("(no name on the line)")}</span> : <bdi>{party}</bdi>;
+  // without the currency, which the balances beside it carry: the row is wide, and in Arabic the sign would stand by its letters
+  const Step = ({ v }: { v: number }) => <td className="num">{v ? <bdi dir="ltr">{v > 0 ? "+" : "−"}{fmtMoney(Math.abs(v))}</bdi> : ""}</td>;
+  return (
+    <section className="section">
+      <h2 className="h3">{tr("What changed since {0}", { 0: fmtDate(c.since) })}</h2>
+      <div className="table-wrap" style={{ maxHeight: "none" }}>
+        <table className="ledger">
+          <thead><tr><th>{who}</th><th className="num">{tr("Opening")}</th><th className="num">{ar ? tr("Invoiced") : tr("Billed")}</th><th className="num">{tr("Settled")}</th>
+            <th className="num">{tr("Closing")}</th>{AGES.map((a) => <th key={a} className="num"><bdi dir="ltr">± {a}</bdi></th>)}<th className="num"><bdi dir="ltr">±</bdi> {tr("Unapplied")}</th></tr></thead>
+          <tbody>
+            {c.rows.map((r: any) => <tr key={r.party}>
+              <td>{name(r.party)}</td>
+              <Money v={r.opening} cur={cur} muted /><Money v={r.raised} cur={cur} muted /><Money v={r.settled} cur={cur} muted /><Money v={r.closing} cur={cur} />
+              {r.buckets.map((v: number, i: number) => <Step key={i} v={v} />)}<Step v={r.unapplied} />
+            </tr>)}
+          </tbody>
+          <tfoot><tr><td>{tr("Total")}</td><Money v={t.opening} cur={cur} /><Money v={t.raised} cur={cur} /><Money v={t.settled} cur={cur} /><Money v={t.closing} cur={cur} />
+            {t.buckets.map((v: number, i: number) => <Step key={i} v={v} />)}<Step v={t.unapplied} /></tr></tfoot>
+        </table>
+      </div>
+      {c.count > c.rows.length && <p className="muted small" style={{ marginTop: 10 }}>{tr("Showing the {0} with the most movement of {1}. The totals include all of them.", { 0: c.rows.length, 1: c.count })}</p>}
+      <p className="muted small" style={{ marginTop: 12 }}>{tr("Opening plus what was raised in the month, less what was settled (payments and credit notes), is closing. The changes by age, less the change in unapplied payments, add up to closing less opening. A payment received or made in advance stays unapplied, so a later document of that party still shows its age.")}</p>
+      <h2 className="h3" style={{ marginTop: 20 }}>{ar ? tr("Invoices that moved to an older age group") : tr("Bills that moved to an older age group")}</h2>
+      {c.moved.length === 0 ? <p className="muted small">{tr("None.")}</p> : (
+        <div className="table-wrap" style={{ maxHeight: "none" }}>
+          <table className="ledger">
+            <thead><tr><th>{who}</th><th>{tr("Entry")}</th><th>{tr("Date")}</th><th className="num">{tr("Still open")}</th>
+              <th className="num">{tr("Age at {0}", { 0: fmtDate(c.since) })}</th><th className="num">{tr("Age at {0}", { 0: fmtDate(p.as_of) })}</th></tr></thead>
+            <tbody>
+              {c.moved.map((d: any) => <tr key={`${d.party} ${d.date} ${d.entry}`}>
+                <td>{name(d.party)}</td>
+                <td className="nowrap"><a href={`#/${withMonth(`overview/entry/${encodeURIComponent(d.entry)}`, p.month, { from: "ledger" })}`}><bdi>{d.entry}</bdi></a></td>
+                <td className="nowrap">{fmtDate(d.date)}</td><Money v={d.amount} cur={cur} />
+                <td className="num muted"><bdi dir="ltr">{AGES[d.from]}</bdi></td><td className="num"><bdi dir="ltr">{AGES[d.to]}</bdi></td>
+              </tr>)}
+            </tbody>
+            <tfoot><tr><td>{tr("Total")}</td><td /><td /><Money v={c.moved_total} cur={cur} /><td /><td /></tr></tfoot>
+          </table>
+        </div>
+      )}
+      {c.moved_count > c.moved.length && <p className="muted small" style={{ marginTop: 10 }}>{tr("Showing the {0} largest of {1}. The total includes all of them.", { 0: c.moved.length, 1: c.moved_count })}</p>}
+    </section>
   );
 }
 
