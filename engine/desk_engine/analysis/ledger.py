@@ -58,6 +58,13 @@ def month_of(d: str) -> str:
     return d[:7]
 
 
+def open_item_order(ln: dict[str, Any], kind: str) -> tuple[str, bool, str, int]:
+    """The order in which a party's lines raise and settle its documents. Of one day, what raises the balance comes
+    first, so an invoice is known when it is paid that day, wherever the two are in the file."""
+    raises = ln["debit"] - ln["credit"] if kind == "receivables" else ln["credit"] - ln["debit"]
+    return ln["date"], raises < 0, str(ln["entry"] or ""), ln.get("row") or 0
+
+
 def month_range(first: str, last: str) -> list[str]:
     y, m = int(first[:4]), int(first[5:7])
     out = []

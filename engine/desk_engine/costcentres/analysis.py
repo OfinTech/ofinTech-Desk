@@ -66,10 +66,16 @@ class Analysis:
         self.budget_lines = budget_lines or []
         self.others = others or []
         top = as_of.isoformat()
-        self.lines = [ln for ln in lines if ln["date"] and ln["date"] <= top and (not self.start or ln["date"] >= self.start)]
+        ledger = [ln for ln in lines if ln["date"] and ln["date"] <= top]
+        self.lines = [ln for ln in ledger if not self.start or ln["date"] >= self.start]
         self.entries: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for ln in self.lines:
             self.entries[ln["entry"]].append(ln)
+        # with the bills from before the start too: the suppliers' payments settle those first. Kept apart from the
+        # rest, because some systems number entries from 1 again every year
+        self.settling: dict[tuple[str, bool], list[dict[str, Any]]] = defaultdict(list)
+        for ln in ledger:
+            self.settling[ln["entry"], bool(self.start and ln["date"] < self.start)].append(ln)
         # match once
         self.matched: list[tuple[dict[str, Any], float, int | None, bool]] = []
         for ln in self.lines:
@@ -160,7 +166,7 @@ class Analysis:
         bills: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
         settlements: list[tuple[str, str | None, float, bool]] = []
         party_missing = 0.0
-        for entry, lines in self.entries.items():
+        for (entry, _), lines in self.settling.items():
             m = sum(net_cost(ln) * share[id(ln)] for ln in lines if id(ln) in share)
             day = min(ln["date"] for ln in lines)
             bank_out = sum(net_cost(ln) for ln in lines if ln["account_class"] == "Bank")  # negative = money out

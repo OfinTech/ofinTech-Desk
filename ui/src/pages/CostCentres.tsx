@@ -7,6 +7,7 @@ import { fmtDate, fmtMoney, fmtNumber, fmtPercent } from "../lib/format";
 import { Chart } from "../components/charts";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHead, go, useAction, useLoad } from "../components/ui";
 import { tr } from "../lib/i18n";
+import { fmtMonth } from "./Close";
 
 type Cond = { tag?: string; accounts?: string[]; parties?: string[]; keywords?: string[]; date_from?: string; date_to?: string };
 type Rules = { include: Cond[]; exclude?: Cond[] };
@@ -65,10 +66,12 @@ function LedgerUpload({ ledgers, onDone }: { ledgers: any[]; onDone: () => void 
           <input type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
       </div>
       {result && (
-        <div className={`notice small ${result.unbalanced_count ? "warn" : ""}`}>
+        <div className={`notice small ${result.unbalanced_count || result.closed_months?.length ? "warn" : ""}`}>
           {tr("{0}: {1} lines in {2} entries, {3} to {4}, now in the ledger “{5}”.", { 0: result.filename, 1: fmtNumber(result.lines, 0), 2: fmtNumber(result.entries, 0),
             3: fmtDate(result.first_date), 4: fmtDate(result.last_date), 5: result.dataset?.name })}
           {result.unbalanced_count ? <> {tr("{0} entries do not balance (debits ≠ credits): {1}. Check them in the source system.", { 0: result.unbalanced_count, 1: (result.unbalanced_entries || []).slice(0, 5).join(", ") })}</> : null}
+          {result.closed_months?.length ? <> {tr("This changed months that were already closed:")}{" "}
+            {result.closed_months.map((m: any, k: number) => <span key={m.run_id}>{k ? ", " : ""}<a href={`#/close/${m.run_id}`}>{fmtMonth(m.month)}</a></span>)}.</> : null}
         </div>
       )}
     </div>

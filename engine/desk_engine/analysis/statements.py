@@ -15,7 +15,7 @@ from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any
 
 from ..errors import Invalid
-from .ledger import Ledger
+from .ledger import Ledger, open_item_order
 from .overview import PL_LINES, fiscal_start
 from .roles import PL_ROLES, account_key
 
@@ -99,7 +99,7 @@ def _open_items(led: Ledger, kind: str, m: str) -> dict[str, _Account]:
     accounts: dict[str, _Account] = defaultdict(_Account)
     end = month_end(m).isoformat()
     in_month = False
-    for ln in sorted(led.lines, key=lambda x: (x["date"], x.get("row") or 0)):
+    for ln in sorted(led.lines, key=lambda x: open_item_order(x, kind)):
         if led.role_of(ln) != kind or ln["date"] > end:
             continue
         if not in_month and ln["date"] >= m:

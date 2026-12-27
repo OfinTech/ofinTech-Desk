@@ -100,7 +100,8 @@ assistant's `ageing_report` with `changes` set to true give the same figures:
 
 The ledger's first month has no month before it: `changes.since` is null and no change is given. Opening is nil there
 because the ledger holds nothing earlier; a balance taken from a balance sheet belongs to no party and stays in
-`difference`. A payment that found no open document stays unapplied, also when a later document is raised, so that
+`difference`. Of one day, documents are read before payments, wherever they are in the file. A payment that found no
+open document stays unapplied, also when a later document is raised, so that
 document still ages and can be listed as moved although the party owes nothing net. Amounts with a third decimal
 (dinars) are added up in full and shown to two; where rounding alone would miss the sum by a cent, that cent is put on
 the figure that was rounded furthest.

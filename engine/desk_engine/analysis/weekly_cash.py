@@ -31,7 +31,7 @@ from statistics import median
 from typing import Any
 
 from ..errors import Invalid
-from .ledger import Ledger, month_of
+from .ledger import Ledger, month_of, open_item_order
 from .roles import account_key
 
 WEEKS = 13
@@ -86,7 +86,7 @@ def open_items(led: Ledger, kind: str, as_of: date, cash: dict[str, float]) -> d
     customer takes to pay."""
     last = as_of.isoformat()
     out: dict[str, dict[str, Any]] = defaultdict(lambda: {"documents": [], "credit": 0.0, "paid": []})
-    for ln in sorted(led.lines, key=lambda x: (x["date"], x.get("row") or 0)):
+    for ln in sorted(led.lines, key=lambda x: open_item_order(x, kind)):
         if ln["date"] > last or led.role_of(ln) != kind:
             continue
         p = out[(ln.get("party") or "").strip() or NO_PARTY]
