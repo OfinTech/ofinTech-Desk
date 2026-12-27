@@ -64,7 +64,9 @@ The reply says what was read: the sheet, the number of lines and entries, the fi
 whose debits and credits differ (`unbalanced_entries`), so a broken export is noticed before cost centres are built
 on it. As a new ledger, the dataset is named `<file name> · General ledger`; with *Replace "…"* chosen, the rows of
 that ledger are replaced in place and every cost centre built on it is brought up to date, which is how a month-end
-re-export is loaded. Both are audited (`dataset.import`, `dataset.replace`).
+re-export is loaded. Both are audited (`dataset.import`, `dataset.replace`). When the new rows change a month that was
+already closed, the reply names it with the effect (`closed_months`); see
+[CLOSE.md](CLOSE.md#when-the-ledger-changes-after-the-close).
 
 ## Rules, not a ledger field
 
@@ -109,7 +111,8 @@ cost centre is put into one of three groups:
 
 Each supplier's later debits to payables settle that supplier's bills, **oldest first**. A settlement that has a bank
 line in the same entry counts as paid. Any other settlement (a credit note or an offset) counts as *settled without
-cash*. The cost centre's part of a bill is paid in the same proportion as the bill.
+cash*. The cost centre's part of a bill is paid in the same proportion as the bill. Bills from before the cost centre's
+start date are not its cost, but payments settle them first like any other older bill.
 
 So: cost to date = paid directly + supplier bills (paid + settled without cash + still unpaid) + not cash.
 

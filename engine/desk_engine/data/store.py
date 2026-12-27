@@ -59,17 +59,27 @@ def create_dataset(engine: Engine, ws_id: str, *, name: str, source: str, column
 
 
 def replace_rows(engine: Engine, ws_id: str, dataset_id: str, columns: list[dict[str, str]],
-                 rows: list[list[Any]]) -> dict[str, Any]:
+                 rows: list[list[Any]], *, replaced_by: str | None = None) -> dict[str, Any]:
+    """Replaces a dataset's rows. For a ledger with closed months, ``closed_months`` of the answer says which of them
+    that changed, and how (close/changed.py)."""
+    from ..close import changed
+
     ds = get_dataset(engine, ws_id, dataset_id)
     validate_columns(columns)
     tname = table_name(ds["id"])
+    found: list[dict[str, Any]] = []
     with engine.db.tx() as c:
+        closed = changed.closed_runs(c, ws_id, ds, columns)
+        before = changed.read(c, tname, closed) if closed else None
         c.execute(f"DROP TABLE IF EXISTS {tname}")
         _create_table(c, tname, columns)
         _insert_rows(c, tname, columns, rows)
+        if before:
+            found = changed.record(engine, c, ws_id, ds, tname, closed, before, replaced_by)
         c.execute("UPDATE datasets SET columns = ?, row_count = ?, refreshed_at = ? WHERE id = ? AND workspace_id = ?",
                   (dumps(columns), len(rows), now(), ds["id"], ws_id))
-    return get_dataset(engine, ws_id, dataset_id)
+    changed.tell(engine, ws_id, replaced_by, found)
+    return get_dataset(engine, ws_id, dataset_id) | {"closed_months": found}
 
 
 def upsert_named(engine: Engine, ws_id: str, *, name: str, source: str, source_ref: dict[str, Any],
@@ -79,7 +89,7 @@ def upsert_named(engine: Engine, ws_id: str, *, name: str, source: str, source_r
                              (ws_id, name, source))
     if existing:
         engine.db.execute("UPDATE datasets SET source_ref = ? WHERE id = ?", (dumps(source_ref), existing["id"]))
-        return replace_rows(engine, ws_id, existing["id"], columns, rows)
+        return replace_rows(engine, ws_id, existing["id"], columns, rows, replaced_by=created_by)
     return create_dataset(engine, ws_id, name=name, source=source, columns=columns, rows=rows, source_ref=source_ref,
                           created_by=created_by)
 

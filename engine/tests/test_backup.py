@@ -44,7 +44,7 @@ class EncryptedBackups(unittest.TestCase):
     def test_round_trip_keeps_every_financial_figure(self) -> None:
         target = self.dir / "b1.desk-backup"
         info = bk.write_backup(self.h.settings.db_path, target, self.key)
-        self.assertEqual(info["schema_version"], 39)   # migration 39: how long an agent's runs are kept
+        self.assertEqual(info["schema_version"], 40)   # migration 40: what an import changed in a closed month
         self.assertEqual(info["workspaces"], 1)
         self.assertEqual(info["datasets"], 1)
         restored = self.dir / "restored.sqlite3"

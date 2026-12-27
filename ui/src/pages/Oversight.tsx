@@ -12,7 +12,7 @@ const CLOSE_STATUS: Record<string, string> = { none: N("Not started"), open: N("
 const ITEM_KIND: Record<string, string> = {
   accrual: N("accruals to decide"), depreciation: N("depreciation entries to decide"), bank_fee: N("bank charges to decide"),
   bank_interest: N("interest entries to decide"), bank_unknown: N("bank items to review"), variance: N("variances to explain"),
-  unbilled: N("customers not invoiced"),
+  unbilled: N("customers not invoiced"), prepayment: N("prepayments to decide"),
 };
 const CHECK: Record<string, string> = {
   unbalanced_entries: N("Entries that do not balance"), single_line_entries: N("Single-line entries"), no_account: N("Lines without an account"),
@@ -27,6 +27,7 @@ const ANOMALY: Record<string, string> = {
 const ACTION: Record<string, string> = {
   "dataset.import": N("imported a ledger"), "close.prepare": N("prepared a close"), "close.item": N("decided a close item"),
   "close.statement": N("added a bank statement"), "close.closed": N("closed a month"), "close.reopened": N("reopened a month"),
+  "close.ledger_changed": N("changed a closed month in the ledger"),
   "account_roles.update": N("confirmed account roles"), "forecast.create": N("created a forecast"), "forecast.plan": N("made a forecast the plan"),
   "document.add": N("added a document"), "file.create": N("created a file"), "file.edit": N("edited a file"), "file.review": N("reviewed a file"),
   "memory.save": N("saved a memory"), "tool.run": N("ran a tool"), "user.login": N("signed in"), "workspace.create": N("created the workspace"),

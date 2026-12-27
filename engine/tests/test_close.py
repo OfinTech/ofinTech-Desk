@@ -16,6 +16,9 @@ from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
+from desk_engine.close.compute import Accounts
+from desk_engine.close.statement import statement_proposals
+
 from .helpers import Harness
 
 BANK = ("1000", "Bank", "Bank")
@@ -314,6 +317,21 @@ class Close(unittest.TestCase):
                 self.assertEqual((v["statement"]["first_date"], v["statement"]["last_date"], v["statement"]["file_closing"],
                                   v["statement"]["left_out"]),
                                  ("2026-09-11", "2026-09-30", {"date": "2026-09-30", "amount": 146475.0}, left_out))
+
+    def test_a_charge_or_interest_is_found_by_a_whole_word(self) -> None:
+        def kind(description: str, amount: float) -> str:
+            line = {"date": "2026-09-10", "row": 2, "description": description, "amount": amount}
+            entries, review = statement_proposals({"account": {"code": "1000", "name": "Bank"}, "statement_only": [line]},
+                                                  Accounts([], {}), "2026-09-30")
+            return (entries or review)[0]["kind"]
+        for text in ("MONTHLY SERVICE CHARGE", "Fee: transfer", "FEE123", "COMMISSIONS Q3", "Comisión de mantenimiento",
+                     "Frais de tenue", "الرسوم البنكية", "وعمولة التحويل"):
+            self.assertEqual(kind(text, -25.0), "bank_fee", text)
+        for text in ("CARD PAYMENT BLUE DOOR COFFEE", "ANIMAL FEED LTD", "MOBILE RECHARGE"):
+            self.assertEqual(kind(text, -25.0), "bank_unknown", text)
+        for text in ("INTEREST PAID GROSS", "Intérêts créditeurs", "الفوائد الدائنة"):
+            self.assertEqual(kind(text, 25.0), "bank_interest", text)
+        self.assertEqual(kind("INTERESTING BOOKS REFUND", 25.0), "bank_unknown")
 
     def test_statement_closing_balance_and_overnight_template(self) -> None:
         h, ws = self.h, self.ws
