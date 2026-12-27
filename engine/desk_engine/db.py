@@ -1180,6 +1180,19 @@ MIGRATIONS: list[str] = [
     CREATE INDEX ix_runs_age ON workflow_runs(workspace_id, finished_at) WHERE agent_id IS NOT NULL AND kept_at IS NULL;
     CREATE INDEX ix_agent_runs_thread ON agent_runs(thread_id);
     """,
+    # 40 — month-end close: what an import or a sync of the ledger changed in a month that was closed, one row for each
+    #      import and month (desk_engine/close/changed.py). Goes with its close.
+    """
+    CREATE TABLE close_changes (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL REFERENCES close_runs(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_by TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX ix_close_changes_run ON close_changes(run_id, created_at);
+    """,
 ]
 
 

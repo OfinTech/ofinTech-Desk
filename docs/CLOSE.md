@@ -216,8 +216,35 @@ An administrator can:
 
 Editors prepare, upload statements, decide entries and explain variances.
 
-Every step is audited: `close.prepare`, `close.statement`, `close.item`, `close.closed`, `close.reopened` and
-`close.delete`. Outgoing webhooks can subscribe to the `close` event group.
+Every step is audited: `close.prepare`, `close.statement`, `close.item`, `close.closed`, `close.reopened`,
+`close.ledger_changed` (next section) and `close.delete`. Outgoing webhooks can subscribe to the `close` event group.
+
+## When the ledger changes after the close
+
+A ledger that is imported, synced or pushed again replaces its lines, also those of months already closed. The Desk
+compares each closed month of that ledger with the lines it had. When something is different:
+
+- the close shows which entries were added, removed or changed, what each does to revenue, profit and cash, and the
+  ledger lines that differ; the list of closes marks the month *ledger changed since*;
+- the person who uploads a file is told at once, with links to the months;
+- `close.ledger_changed` is written to the audit log, once for each month, and sent to outgoing webhooks: the month,
+  the counts and the effect, not the entries.
+
+An import that changes nothing in a closed month says nothing. **The close keeps its figures and stays closed.** To
+take the changes in, reopen the month and refresh it from the ledger; the notice then goes, and the audit log keeps it.
+
+How it is worked out:
+
+- An entry is known by its number within the month. It is *changed* when one of its lines has another date, account,
+  account class, amount, party or description. Other tags, another type or a new name for an account with a code do not
+  count.
+- A line without an entry number is known by what it says, so another amount on it is one removed and one added.
+- *Profit* is every income and cost account, tax included. *Cash* is what moved on the cash and bank accounts in the
+  month. Both sides use the account roles as they are now (Financial analysis → Account roles).
+- A month that the new ledger does not reach is not called removed: the close says that the ledger no longer covers it.
+  A sync reads the last 24 months, so an old month drops out one day. If the month comes back later there is nothing
+  left to compare it with, and the close says that too.
+- The 200 entries with the largest effect are kept for each import and month. The totals count all of them.
 
 ## Close while you sleep
 
@@ -236,6 +263,8 @@ The assistant has two tools:
 
 ## Limits
 
+- A ledger uploaded *as a new ledger* is not compared with the one that was closed. The close pack and the assistant's
+  summary of a closed month do not mention later changes; the page does.
 - Matching is one statement line to one ledger line; a deposit that the ledger records as several receipts is shown
   on both sides as unmatched.
 - Recurring costs are found by account. A cost posted to a different account this month shows as a missing cost and

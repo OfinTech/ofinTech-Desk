@@ -51,7 +51,9 @@ class Close:
     def overview(self, ws_id: str) -> dict[str, Any]:
         ledgers = self.engine.costcentres.ledgers(ws_id)
         runs = self.engine.db.all("SELECT r.id, r.dataset_id, r.month, r.status, r.result, r.prepared_at, r.prepared_via, "
-                                  "r.closed_at, u.name AS closed_by_name FROM close_runs r LEFT JOIN users u ON "
+                                  "r.closed_at, u.name AS closed_by_name, (SELECT COUNT(*) FROM close_changes x WHERE "
+                                  "x.run_id = r.id AND x.created_at > COALESCE(r.prepared_at, 0)) AS ledger_changes "
+                                  "FROM close_runs r LEFT JOIN users u ON "
                                   "u.id = r.closed_by WHERE r.workspace_id = ? ORDER BY r.month DESC, r.created_at DESC",
                                   (ws_id,))
         names = {x["id"]: x["name"] for x in ledgers}
@@ -442,6 +444,8 @@ class Close:
 
     # -- reading -----------------------------------------------------------------------------------------------------
     def view(self, ws_id: str, run_id: str) -> dict[str, Any]:
+        from .changed import since_prepared
+
         run = self._run(ws_id, run_id)
         result = loads(run["result"], {}) or {}
         stmt = loads(run["statement"], None) if run["statement"] else None
@@ -475,6 +479,7 @@ class Close:
             "prepared_at_text": datetime.fromtimestamp(run["prepared_at"], tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
             if run["prepared_at"] else None,
             "closed_at": run["closed_at"], "closed_by_name": names.get(run["closed_by"]),
+            "ledger_changes": since_prepared(self.engine, run),
         }
 
     def summary_text(self, view: dict[str, Any]) -> str:

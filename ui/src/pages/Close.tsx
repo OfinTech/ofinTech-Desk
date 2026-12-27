@@ -6,6 +6,7 @@ import { can, useApp, wsPath } from "../lib/app";
 import { fmtDate, fmtMoney, fmtNumber, fmtRelative, formatLocale } from "../lib/format";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad, useToast } from "../components/ui";
 import { N, lang, tr } from "../lib/i18n";
+import { LedgerChanges } from "../components/ledger-changes";
 
 const ENTRY_KINDS = ["accrual", "depreciation", "bank_fee", "bank_interest"];
 /** Status words shown on items (listed so they are translated). */
@@ -100,7 +101,8 @@ function RunList(): ReactNode {
                     <td>{r.ledger_name}</td>
                     <td><Score value={r.score} /></td>
                     <td className="num">{r.open_items ?? "—"}</td>
-                    <td>{r.status === "closed" ? <span className="tag green">{tr("closed")}</span> : <span className="tag">{tr("open")}</span>}</td>
+                    <td>{r.status === "closed" ? <span className="tag green">{tr("closed")}</span> : <span className="tag">{tr("open")}</span>}
+                      {r.ledger_changes > 0 && <> <span className="tag amber">{tr("ledger changed since")}</span></>}</td>
                     <td className="small">{r.prepared_at ? fmtRelative(r.prepared_at) : "—"}{r.prepared_via === "workflow" ? <> · <span className="tag blue">{tr("overnight")}</span></> : null}</td>
                   </tr>))}</tbody>
               </table>
@@ -197,6 +199,8 @@ function RunView({ id }: { id: string }): ReactNode {
         text={r.open_items ? tr("{0} items are still open. Close {1} anyway? Nothing can be changed until it is reopened.", { 0: r.open_items, 1: fmtMonth(v.month) })
           : tr("Close {0}? Nothing can be changed until it is reopened.", { 0: fmtMonth(v.month) })}
         onYes={() => run(() => post(wsPath(ws, `/close/${id}/status`), { status: "closed" }), tr("Month closed")).then(set)} />}
+
+      <LedgerChanges changes={v.ledger_changes} cur={cur} month={fmtMonth} />
 
       <section className="close-ready">
         <div className="close-score">
