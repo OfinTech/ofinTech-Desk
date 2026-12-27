@@ -213,7 +213,7 @@ class Close:
                 counts[k] = counts.get(k, 0) + 1
         if not counts:
             return None
-        a = accts.info[max(counts, key=lambda k: counts[k])]
+        a = accts.info[max(sorted(counts), key=lambda k: counts[k])]      # as many lines each: the first by code
         return {"key": a["key"], "code": a["code"], "name": a["name"]}
 
     def _merge(self, ws_id: str, run_id: str, fresh: list[dict[str, Any]]) -> None:
