@@ -96,6 +96,7 @@ export function formatCell(v: unknown, format: string | undefined, currency?: st
     case "money": return fmtMoney(v, undefined);
     case "percent": return fmtPercent(v);
     case "number": return fmtNumber(v);
+    case "exact": return fmtNumber(v, 12);   // rounded by the engine already: 0.00375 is not 0
     case "date": return fmtDate(v);
     case "days": return `${fmtNumber(v, 1)} days`;
     case "ratio": return fmtNumber(v, 2);

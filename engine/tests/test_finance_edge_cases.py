@@ -122,14 +122,17 @@ class Tools(unittest.TestCase):
             {"label": "Tax", "operation": "multiply", "values": [1000, 0.0825]},
             {"label": "Fee rate", "operation": "divide", "values": [45, 12000]},
             {"label": "Rate", "operation": "divide", "values": [1, 1.27]},
+            {"label": "Back", "operation": "divide", "values": [1, 0.92]},
             {"label": "Half", "operation": "divide", "values": [1, 2]},
             {"label": "Third", "operation": "divide", "values": [100, 3]}]})
         self.assertEqual(out.text.splitlines(), [
             "Tax: multiply(1,000.00, 0.0825) = 82.50",
             "Fee rate: divide(45.00, 12,000.00) = 0.00 (0.00375 to four significant figures)",
             "Rate: divide(1.00, 1.27) = 0.79 (0.7874 to four significant figures)",
+            "Back: divide(1.00, 0.92) = 1.09 (1.087 to four significant figures)",
             "Half: divide(1.00, 2.00) = 0.50", "Third: divide(100.00, 3.00) = 33.33"])
-        self.assertEqual([v for _, v in out.data], [82.5, 0.00375, 0.7874, 0.5, 33.33])
+        self.assertEqual([v for _, v in out.data], [82.5, 0.00375, 0.7874, 1.087, 0.5, 33.33])
+        self.assertEqual(out.blocks[0]["columns"][1]["format"], "exact")     # the table shows them as they are
 
     def test_growth_from_a_negative_or_zero_base(self) -> None:
         o = self.run_tool("calc_growth", {"values": [-100, -50]})

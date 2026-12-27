@@ -655,8 +655,9 @@ def _digits(x: Decimal) -> str:
 
 
 def _small(x: Decimal) -> Decimal | None:
-    """A result below one that two decimals would change, to four significant figures; None when they say it all."""
-    return Decimal(f"{x:.4g}") if abs(x) < 1 and q2(x) != x else None
+    """A result below ten that two decimals would change, to four significant figures; None when they say it all.
+    From ten on, four figures are no more than the two decimals."""
+    return Decimal(f"{x:.4g}") if abs(x) < 10 and q2(x) != x else None
 
 
 @registry.tool("calc_arithmetic", "Exact arithmetic on figures you already have: " +
@@ -669,7 +670,7 @@ def _small(x: Decimal) -> Decimal | None:
                    "values": {"type": "array", "minItems": 1, "maxItems": 60, "items": NUM}},
                    "required": ["label", "operation", "values"]}}}, ["steps"]), pure=True)
 async def _arithmetic(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
-    cols = [{"key": "label", "label": "Result", "format": "text"}, {"key": "value", "label": "Value", "format": "number"}]
+    cols = [{"key": "label", "label": "Result", "format": "text"}, {"key": "value", "label": "Value", "format": "exact"}]
     rows: list[list[Any]] = []
     lines = []
     for step in a["steps"]:
@@ -683,7 +684,7 @@ async def _arithmetic(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         shown = f"{q2(result):,.2f}" + ("%" if percent else "")
         if percent:
             shown += f" ({result.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):,.1f}% to one decimal)"
-        elif (small := _small(result)) is not None:      # a tax rate of 0.0825 is not 0.08, nor 3 in 1,200 zero
+        elif (small := _small(result)) is not None:      # 3 in 1,200 is not zero, nor a rate of 1.087 1.09
             shown += f" ({small:f} to four significant figures)"
         shown_values = ", ".join(_digits(d(v)) for v in values)
         lines.append(f"{step['label']}: {op}({shown_values}) = {shown}")
