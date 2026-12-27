@@ -42,6 +42,8 @@ CATALOG: dict[str, ProviderKind] = {
                      docs="https://console.groq.com/keys"),
         ProviderKind("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1",
                      docs="https://openrouter.ai/keys"),
+        ProviderKind("trustedrouter", "TrustedRouter", "openai", "https://api.trustedrouter.com/v1",
+                     docs="https://trustedrouter.com/console/api-keys?utm_source=ofintech-desk"),
         ProviderKind("xai", "xAI", "openai", "https://api.x.ai/v1", docs="https://console.x.ai"),
         ProviderKind("together", "Together AI", "openai", "https://api.together.xyz/v1",
                      docs="https://api.together.ai/settings/api-keys"),
