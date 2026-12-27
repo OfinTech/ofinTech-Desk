@@ -12,6 +12,7 @@ import calendar
 import re
 from datetime import date
 from fractions import Fraction
+from functools import lru_cache
 
 from ..costcentres.rules import norm
 from ..data.importer import date_readings, parse_date
@@ -105,10 +106,10 @@ def longer_than_a_month(start: date, end: date) -> bool:
     return end >= date(y, m, min(start.day, calendar.monthrange(y, m)[1]))
 
 
-def spread(amount: int, start: date, end: date) -> dict[str, int]:
-    """An amount in cents over the calendar months of a period. A whole month counts as one, and a month covered in
-    part as its days out of the days it has, so that 16 March to 15 March is twelve months. Each share is rounded to
-    the cent and the last month takes what is left."""
+@lru_cache(maxsize=4096)
+def _shares(start: date, end: date) -> tuple[tuple[str, int, int], ...]:
+    """Each calendar month of a period with its part of the whole, as a numerator and a denominator. Many assets have
+    the same months, and exact fractions are slow to work out for each of them."""
     weights: dict[str, Fraction] = {}
     y, m = start.year, start.month
     while (y, m) <= (end.year, end.month):
@@ -118,9 +119,16 @@ def spread(amount: int, start: date, end: date) -> dict[str, int]:
         weights[f"{y:04d}-{m:02d}"] = Fraction(b - a + 1, days)
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     total = sum(weights.values())
+    return tuple((month, *(w / total).as_integer_ratio()) for month, w in weights.items())
+
+
+def spread(amount: int, start: date, end: date) -> dict[str, int]:
+    """An amount in cents over the calendar months of a period. A whole month counts as one, and a month covered in
+    part as its days out of the days it has, so that 16 March to 15 March is twelve months. Each share is rounded to
+    the cent and the last month takes what is left."""
     out, left = {}, amount
-    for month, w in weights.items():
-        out[month] = min(left, int(amount * w / total + Fraction(1, 2)))
+    for month, part, whole in _shares(start, end):
+        out[month] = min(left, (2 * amount * part + whole) // (2 * whole))      # half a cent goes up
         left -= out[month]
     out[month] += left
     return out
