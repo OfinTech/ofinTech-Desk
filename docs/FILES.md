@@ -49,7 +49,7 @@ KPI           ([pl:Rent:actual] + [pl:Travel:actual]) / pl.Revenue.actual
 The engine parses each expression (there is no `eval`) and compiles it to an Excel formula with the right cell
 references. It also calculates the value itself, using Excel's rules:
 
-- an empty cell counts as zero;
+- an empty cell counts as zero in arithmetic, and `SUM`, `AVERAGE`, `MIN` and `MAX` leave it out;
 - a division by zero shows blank;
 - `ROUND` rounds half away from zero at 15 significant digits.
 
