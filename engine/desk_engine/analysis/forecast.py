@@ -18,6 +18,7 @@ LINES = ["revenue", "cogs", "payroll", "opex", "depreciation", "other_income", "
 COSTS = {"cogs", "payroll", "opex", "depreciation", "other_expense", "interest", "tax"}
 METHODS = {"growth", "yoy", "pct_of", "average", "trend", "fixed", "manual"}
 D = 91.25
+MAX_DAYS = 720           # the most days of receivables, inventory or payables an assumption may be
 
 
 def add_month(m: str, n: int) -> str:
@@ -54,7 +55,8 @@ def defaults(ledger: Ledger, kpi: dict[str, float | None]) -> dict[str, Any]:
 
     def k(name: str) -> float:
         v = kpi.get(name)
-        return round(v, 1) if v is not None and v >= 0 else 0.0
+        # a quiet quarter beside old unpaid invoices can give more days than an assumption may be
+        return round(min(v, MAX_DAYS), 1) if v is not None and v >= 0 else 0.0
     return {"lines": lines, "dso": k("dso"), "dpo": k("dpo"), "dio": k("dio"),
             "capex": round(max(-_avg(icf), 0.0), 2), "debt_repayment": round(_avg(repaid), 2)}
 
@@ -76,8 +78,8 @@ def validate(a: dict[str, Any], months: int) -> dict[str, Any]:
         if x.get("n") is not None and not 1 <= int(x["n"]) <= 24:
             raise Invalid("Average and trend use 1 to 24 months.", code="bad_assumptions")
     for key in ("dso", "dpo", "dio"):
-        if not 0 <= float(a.get(key) or 0) <= 720:
-            raise Invalid(f"{key.upper()} is between 0 and 720 days.", code="bad_assumptions")
+        if not 0 <= float(a.get(key) or 0) <= MAX_DAYS:
+            raise Invalid(f"{key.upper()} is between 0 and {MAX_DAYS} days.", code="bad_assumptions")
     return a
 
 

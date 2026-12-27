@@ -44,7 +44,7 @@ A new forecast starts from the company's own history:
 - cost of sales at its share of revenue over the last 12 months;
 - tax at the effective rate over the last 12 months;
 - other lines as 3-month averages;
-- DSO, DIO and DPO at their latest values;
+- DSO, DIO and DPO at their latest values, or at 720 days, the most a forecast takes, when they are above it;
 - capital spending and debt repayment at their 6-month averages.
 
 **Working capital and cash** follow the same conventions as the KPIs:
