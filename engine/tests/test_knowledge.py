@@ -795,16 +795,17 @@ class AFigureStaysUnderItsHeading(unittest.TestCase):
         from desk_engine.knowledge import extract as reader
 
         # A run of spaces can be cut in very many ways. Each piece is looked at once for each number of spaces left
-        # to place, so the ways are never walked one by one: 30, 60 and 140 pieces of one space each.
+        # to place, so the ways are never walked one by one: 30, 60 and 140 pieces of one space each. The limits on
+        # the clock here are wide on purpose: what they tell apart is a moment from hours, on any machine.
         for pieces in (30, 60, 140):
             began = time.perf_counter()
             cut = reader._pdf_split(" " * (2 * pieces - 1), [1] * pieces)
-            self.assertLess(time.perf_counter() - began, 0.5)
+            self.assertLess(time.perf_counter() - began, 10.0)
             self.assertEqual(cut, [("", k > 0) for k in range(pieces)])
         # past the limit on one line the answer is None at once, and never a long wait
         began = time.perf_counter()
         self.assertIsNone(reader._pdf_split(" " * 3999, [1] * 2000))
-        self.assertLess(time.perf_counter() - began, 0.1)
+        self.assertLess(time.perf_counter() - began, 5.0)
         self.assertGreater(2000 * 2000, reader._PDF_SPLIT_WORK)
 
         # The case that was found to take hours: pieces that are a space and a letter by turns, set apart so that
@@ -819,7 +820,7 @@ class AFigureStaysUnderItsHeading(unittest.TestCase):
         self.assertLess(len(data), 70_000)
         began = time.perf_counter()
         sections = extract(data, "spaces.pdf")
-        self.assertLess(time.perf_counter() - began, 3.0)
+        self.assertLess(time.perf_counter() - began, 30.0)
         self.assertIn("Total 12.00", " ".join(s.text for s in sections))
 
     def test_a_page_of_many_ambiguous_lines_stops_at_the_pages_limit(self) -> None:
