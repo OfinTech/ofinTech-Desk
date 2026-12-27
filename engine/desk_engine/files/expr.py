@@ -10,8 +10,8 @@ word such as ``total``) points at one cell of any table; the row is ``total`` or
 column. Functions: ABS, ROUND, MIN, MAX, SUM, AVERAGE. Operators: + - * / and parentheses.
 
 Each expression is parsed once and then either compiled to an Excel formula (cell references are supplied by the
-caller) or evaluated in Python with the same blank-as-zero and divide-by-zero rules Excel applies, so the values
-shown in the app equal what Excel calculates. No Python ``eval`` is involved.
+caller) or evaluated in Python with Excel's rules (a blank is zero in arithmetic, SUM, AVERAGE, MIN and MAX leave
+blank cells out, a division by zero is an error), so the values shown in the app equal what Excel calculates. No Python ``eval`` is involved.
 """
 
 from __future__ import annotations
@@ -202,7 +202,8 @@ def walk(node: Any) -> list[Any]:
 
 
 def has_division(node: Any) -> bool:
-    return any(isinstance(n, Bin) and n.op == "/" for n in walk(node))
+    """AVERAGE divides too: by the number of cells that have a figure, which can be none."""
+    return any((isinstance(n, Bin) and n.op == "/") or (isinstance(n, Call) and n.name == "AVERAGE") for n in walk(node))
 
 
 # --- Excel -------------------------------------------------------------------------------------------------
@@ -274,6 +275,10 @@ def _num(v: Any) -> float:
 def evaluate(node: Any, value: Callable[[Any], Any]) -> float | None:
     """Returns the number Excel would show, or None where Excel shows an error (wrapped in IFERROR → blank)."""
 
+    def empty(n: Any) -> bool:
+        v = value(n)
+        return v is None or isinstance(v, str)
+
     def go(n: Any) -> float:
         if isinstance(n, Num):
             return n.value
@@ -300,9 +305,13 @@ def evaluate(node: Any, value: Callable[[Any], Any]) -> float | None:
             return a / b
         if isinstance(n, Call):
             if n.name in {"SUM", "AVERAGE", "MIN", "MAX"}:
-                vals = [go(a) for a in n.args]
+                vals = [go(a) for a in n.args if not (isinstance(a, (Col, Ref)) and empty(a))]
                 if n.name == "SUM":
                     return sum(vals)
+                if not vals:
+                    if n.name == "AVERAGE":
+                        raise _Err("#DIV/0!")
+                    return 0.0
                 if n.name == "AVERAGE":
                     return sum(vals) / len(vals)
                 return min(vals) if n.name == "MIN" else max(vals)
