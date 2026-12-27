@@ -763,14 +763,18 @@ class AFigureStaysUnderItsHeading(unittest.TestCase):
         from desk_engine.knowledge.extract import _pdf_font_widths, _pdf_width
 
         for amount in ("171,482.49", "9.00", "1,225,000.00"):                     # within a twentieth of Helvetica's own
-            self.assertAlmostEqual(_pdf_width(amount, 7, None), helvetica(amount, 7), delta=helvetica(amount, 7) / 20)
-        self.assertLess(_pdf_width("ill", 10, None), _pdf_width("WWW", 10, None) / 2)
+            self.assertAlmostEqual(_pdf_width(amount, 7), helvetica(amount, 7), delta=helvetica(amount, 7) / 20)
+        self.assertLess(_pdf_width("ill", 10), _pdf_width("WWW", 10) / 2)
         stated = _pdf_font_widths({"/FirstChar": 48, "/Widths": _Widths([600] * 10)})
-        self.assertEqual(stated, (48, [600.0] * 10))
         self.assertAlmostEqual(_pdf_width("2026", 10, stated), 24.0)             # the font's own widths, where it gives them
         self.assertAlmostEqual(_pdf_width("20.26", 10, stated), 24.0 + 2.78)     # and the usual one for a letter it leaves out
-        self.assertIsNone(_pdf_font_widths({"/FirstChar": 48}))
-        self.assertIsNone(_pdf_font_widths({"/FirstChar": "x", "/Widths": _Widths([600])}))
+        self.assertAlmostEqual(_pdf_width("é", 10, stated), 5.0)                 # and for one that is no plain letter
+        for states_none in ({"/FirstChar": 48}, {"/FirstChar": "x", "/Widths": _Widths([600])}, {}):
+            self.assertAlmostEqual(_pdf_width("2026", 10, _pdf_font_widths(states_none)), _pdf_width("2026", 10))
+        # a width of nothing is one the font left out, and a number past the plain letters is the font's own business
+        odd = _pdf_font_widths({"/FirstChar": 48, "/Widths": _Widths([0] * 10 + [900] * 200)})
+        self.assertAlmostEqual(_pdf_width("2026", 10, odd), _pdf_width("2026", 10))
+        self.assertAlmostEqual(_pdf_width("é", 10, odd), 5.0)
 
     def test_a_line_is_cut_into_its_pieces_or_not_at_all(self) -> None:
         from desk_engine.knowledge.extract import _pdf_split
@@ -782,4 +786,53 @@ class AFigureStaysUnderItsHeading(unittest.TestCase):
         self.assertIsNone(_pdf_split("Date  Debit", [4, 5]))                                      # more between them than one
         self.assertIsNone(_pdf_split("Date Debit", [4, 4]))
         self.assertIsNone(_pdf_split("Date", [4, 5]))
+        # a space drawn as a piece of its own beside one the reader put in: which is which changes no piece
+        self.assertEqual(_pdf_split("a  b", [1, 1, 1]), [("a", False), ("", True), ("b", True)])
+
+    def test_cutting_a_line_takes_bounded_work_however_it_is_written(self) -> None:
+        import time
+
+        from desk_engine.knowledge import extract as reader
+
+        # A run of spaces can be cut in very many ways. Each piece is looked at once for each number of spaces left
+        # to place, so the ways are never walked one by one: 30, 60 and 140 pieces of one space each.
+        for pieces in (30, 60, 140):
+            began = time.perf_counter()
+            cut = reader._pdf_split(" " * (2 * pieces - 1), [1] * pieces)
+            self.assertLess(time.perf_counter() - began, 0.5)
+            self.assertEqual(cut, [("", k > 0) for k in range(pieces)])
+        # past the limit on one line the answer is None at once, and never a long wait
+        began = time.perf_counter()
+        self.assertIsNone(reader._pdf_split(" " * 3999, [1] * 2000))
+        self.assertLess(time.perf_counter() - began, 0.1)
+        self.assertGreater(2000 * 2000, reader._PDF_SPLIT_WORK)
+
+        # The case that was found to take hours: pieces that are a space and a letter by turns, set apart so that
+        # the page's reader puts a space between them. 40 such pieces took a second and 56 did not finish; here
+        # are 40 lines of 56, in a file of under 70 KB.
+        ops, y = ["BT", "/F1 9 Tf"], 780.0
+        for _ in range(40):
+            ops += [f"1 0 0 1 {50 + 10 * n} {y} Tm ({'x' if n % 2 else ' '}) Tj" for n in range(56)]
+            y -= 12
+        ops += ["1 0 0 1 50 40 Tm (Total 12.00) Tj", "ET"]
+        data = page_pdf("\n".join(ops))
+        self.assertLess(len(data), 70_000)
+        began = time.perf_counter()
+        sections = extract(data, "spaces.pdf")
+        self.assertLess(time.perf_counter() - began, 3.0)
+        self.assertIn("Total 12.00", " ".join(s.text for s in sections))
+
+    def test_a_page_of_many_ambiguous_lines_stops_at_the_pages_limit(self) -> None:
+        from desk_engine.knowledge import extract as reader
+
+        # every line here costs its full share; the page's limit ends the cutting, and the text is still read
+        ops, y = ["BT", "/F1 6 Tf"], 785.0
+        for _ in range(120):
+            ops += [f"1 0 0 1 {30 + 6 * n} {y:.1f} Tm ( ) Tj" for n in range(90)]
+            y -= 6.5
+        ops += ["1 0 0 1 30 4 Tm (Closing balance 730.50) Tj", "ET"]
+        sections = extract(page_pdf("\n".join(ops)), "many-spaces.pdf")
+        self.assertEqual([s.table for s in sections], [False])
+        self.assertIn("730.50", sections[0].text)
+        self.assertLess(reader._PDF_SPLIT_WORK, reader._PDF_PAGE_WORK)
 

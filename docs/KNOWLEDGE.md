@@ -66,9 +66,12 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
   than no table, so the page stays the plain text it was whenever the places do not settle it: a column with no
   heading, cells that run over several lines, a page that is turned, two columns of prose, text the reader cannot
   place piece by piece, and Arabic tables written in reading order. A scanned PDF has no places and is read by OCR
-  as text. Measured before and after this change, on `main` at `f3943e1`, with PDFs made with reportlab in Helvetica
-  9pt, best of seven on a two-core Linux machine with pypdf 6.21.4: 50 pages of 40 table rows take 0.396 s where
-  they took 0.296 s, and 50 pages of 40 lines of prose 0.197 s where they took 0.166 s.
+  as text. Putting a line's text back with the pieces it was drawn as takes a bounded amount of work for a line
+  and for a page, however the page is written; past it the page is plain text. Measured before and after this
+  change, on `main` at `e299e11` with pypdf 7.4.1 (the version the build pins), on PDFs made with reportlab in
+  Helvetica 9pt, best of 30 runs, three rounds, on a two-core Linux machine: 50 pages of 40 table rows take 0.268 to
+  0.269 s where they took 0.211 to 0.222 s, and 50 pages of 40 lines of prose 0.125 to 0.128 s where they took 0.113
+  to 0.115 s.
 - **Reranking (optional).** A workspace can point its search at a rerank endpoint (Cohere, Jina, vLLM and similar,
   `POST <base>/rerank`), set with `PUT /api/w/{ws}/knowledge/reranker`. The endpoint scores the top candidates
   against the question and they are ordered by that score. Without one, search is as before. If the call fails or
