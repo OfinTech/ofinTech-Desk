@@ -32,7 +32,7 @@ CATALOG: list[dict[str, Any]] = [
     {"id": "net_margin", "name": "Net profit margin", "category": "growth_profitability",
      "formula": "SUMN(net_profit, 3) / SUMN(revenue, 3)", "unit": "percent", "direction": "up"},
     {"id": "roe", "name": "Return on equity", "category": "growth_profitability",
-     "formula": "SUMN(net_profit, 12) / AVGBAL(equity)", "unit": "percent", "direction": "up"},
+     "formula": "SUMN(net_profit, 12) / IFPOS(AVGBAL(equity))", "unit": "percent", "direction": "up"},
     {"id": "roa", "name": "Return on assets", "category": "growth_profitability",
      "formula": "SUMN(net_profit, 12) / AVGBAL(total_assets)", "unit": "percent", "direction": "up"},
     {"id": "roce", "name": "Return on capital employed", "category": "growth_profitability",
@@ -67,9 +67,9 @@ CATALOG: list[dict[str, Any]] = [
      "direction": "up"},
     # leverage
     {"id": "debt_to_equity", "name": "Debt to equity", "category": "leverage",
-     "formula": "debt / equity", "unit": "ratio", "direction": "down"},
+     "formula": "debt / IFPOS(equity)", "unit": "ratio", "direction": "down"},
     {"id": "net_debt_to_ebitda", "name": "Net debt to EBITDA", "category": "leverage",
-     "formula": "net_debt / SUMN(ebitda, 12)", "unit": "ratio", "direction": "down"},
+     "formula": "net_debt / IFPOS(SUMN(ebitda, 12))", "unit": "ratio", "direction": "down"},
     {"id": "interest_cover", "name": "Interest cover", "category": "leverage",
      "formula": "SUMN(operating_profit, 12) / SUMN(interest, 12)", "unit": "ratio", "direction": "up"},
     {"id": "dscr", "name": "Debt service coverage (DSCR)", "category": "leverage",
@@ -230,8 +230,26 @@ class Evaluator:
             return inner
         return 0
 
+    def negative_base(self, node: Any, i: int, seen: tuple[str, ...] = ()) -> bool:
+        """Whether an amount the formula counts only when positive, or one of a KPI it uses, is negative (in cents)."""
+        from .formula import Fn, Name, Op
+
+        if isinstance(node, Name):
+            if node.n in self.nodes and node.n not in MEASURES and node.n not in seen:
+                return self.negative_base(self.nodes[node.n], i, (*seen, node.n))
+            return False
+        if isinstance(node, Op):
+            return self.negative_base(node.a, i, seen) or self.negative_base(node.b, i, seen)
+        if isinstance(node, Fn):
+            if node.f == "IFPOS":
+                v = evaluate(node.args[0], self.ledger.months, i, self.value)
+                return v is not None and round(v, 2) < 0
+            return any(self.negative_base(a, i, seen) for a in node.args)
+        return False
+
     def missing(self, kid: str, i: int) -> str:
-        """Why a KPI has no value: no documents, no plan, no customer names, too little history, or a zero divisor."""
+        """Why a KPI has no value: no documents, no plan, no customer names, too little history, or a divisor that is
+        negative or zero."""
         node = self.nodes.get(kid)
         if node is None:
             return "formula"
@@ -247,7 +265,7 @@ class Evaluator:
             return "history"
         if "burn" in used and "IFPOS" in repr(node):
             return "not_burning"
-        return "zero"
+        return "negative_base" if self.negative_base(node, i) else "zero"
 
     def explain(self, kid: str, month: str | None = None) -> dict[str, Any]:
         k = self.defs.get(kid)

@@ -120,7 +120,7 @@ KPI formulas use these monthly measures:
 | 3 | EBITDA margin (`ebitda_margin`) | `SUMN(ebitda, 3) / SUMN(revenue, 3)` | percent | higher |
 | 4 | Operating margin (`operating_margin`) | `SUMN(operating_profit, 3) / SUMN(revenue, 3)` | percent | higher |
 | 5 | Net profit margin (`net_margin`) | `SUMN(net_profit, 3) / SUMN(revenue, 3)` | percent | higher |
-| 6 | Return on equity (`roe`) | `SUMN(net_profit, 12) / AVGBAL(equity)` | percent | higher |
+| 6 | Return on equity (`roe`) | `SUMN(net_profit, 12) / IFPOS(AVGBAL(equity))` | percent | higher |
 | 7 | Return on assets (`roa`) | `SUMN(net_profit, 12) / AVGBAL(total_assets)` | percent | higher |
 | 8 | Return on capital employed (`roce`) | `SUMN(operating_profit, 12) / AVGBAL(total_assets - current_liabilities)` | percent | higher |
 | | **Liquidity** | | | |
@@ -138,8 +138,8 @@ KPI formulas use these monthly measures:
 | 19 | Payables more than 30 days overdue (`ap_overdue`) | `ap_overdue_pct` | percent | lower |
 | 20 | Collection rate (`collection_rate`) | `SUMN(collections, 3) / (PREV(receivables, 3) + SUMN(invoiced, 3))` | percent | higher |
 | | **Leverage** | | | |
-| 21 | Debt to equity (`debt_to_equity`) | `debt / equity` | ratio | lower |
-| 22 | Net debt to EBITDA (`net_debt_to_ebitda`) | `net_debt / SUMN(ebitda, 12)` | ratio | lower |
+| 21 | Debt to equity (`debt_to_equity`) | `debt / IFPOS(equity)` | ratio | lower |
+| 22 | Net debt to EBITDA (`net_debt_to_ebitda`) | `net_debt / IFPOS(SUMN(ebitda, 12))` | ratio | lower |
 | 23 | Interest cover (`interest_cover`) | `SUMN(operating_profit, 12) / SUMN(interest, 12)` | ratio | higher |
 | 24 | Debt service coverage (DSCR) (`dscr`) | `SUMN(ocf, 12) / (SUMN(debt_repaid, 12) + SUMN(interest, 12))` | ratio | higher |
 | 25 | Equity ratio (`equity_ratio`) | `equity / total_assets` | percent | higher |
@@ -180,7 +180,10 @@ Notes on some of the formulas:
 It is parsed into a tree and evaluated by walking it, with no `eval`.
 
 **When a KPI has no value.** A value that needs months before the ledger starts, or that would divide by zero, is
-left empty with the reason, instead of being shown as a misleading number.
+left empty with the reason, instead of being shown as a misleading number. So are return on equity, debt to equity
+and net debt to EBITDA when the equity or the EBITDA they divide by is zero or negative: debt of 200,000 on equity of
+−200,000 is −1.0, which would pass for less debt than any target allows. On the overview, negative equity counts
+against the health score ([OVERVIEW.md](OVERVIEW.md#the-health-score)).
 
 **Status.** An administrator (the finance lead) sets a **target** and a **warning level** for each KPI. The card then
 shows:

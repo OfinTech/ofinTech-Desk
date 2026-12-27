@@ -30,6 +30,7 @@ const KPI_NAMES: Record<string, string> = {
 const MISSING: Record<string, string> = {
   history: N("Needs more months of ledger history."), no_documents: N("Needs invoices and bills synced from a connection."),
   no_plan: N("Needs an approved forecast marked as the plan."), not_burning: N("Cash is not being burned: operating and investing cash flow is positive."), no_customers: N("The ledger's revenue lines do not name customers."),
+  negative_base: N("Not meaningful this month (what it is divided by is negative)."),
   zero: N("Not meaningful this month (a zero in the formula)."), formula: N("The formula cannot be read."),
 };
 const ROLE_NAMES: Record<string, string> = {

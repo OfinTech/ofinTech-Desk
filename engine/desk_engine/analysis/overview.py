@@ -184,11 +184,16 @@ class Overview:
         """A 0–100 score with its reasons and a one-word label.
 
         Each signal is judged by the finance lead's target when one is set, otherwise by a reference threshold
-        (``HEALTH_SIGNALS``), so the score exists from the first ledger and tightens as targets are set."""
+        (``HEALTH_SIGNALS``), so the score exists from the first ledger and tightens as targets are set. Negative
+        equity leaves no debt to equity to judge; it counts as "act", with a reason of its own."""
         weights = {"good": 1.0, "watch": 0.5, "act": 0.0}
         signals: list[dict[str, Any]] = []
         for kid, up, good, watch in HEALTH_SIGNALS:
             c = by_id.get(kid)
+            if kid == "debt_to_equity" and c and c.get("missing") == "negative_base" and not c.get("changed"):
+                signals.append({"kpi": kid, "status": "act", "value": None,
+                                "basis": "reference" if c.get("target") is None else "target"})
+                continue
             if not c or c.get("value") is None:
                 continue
             v = c["value"]
@@ -217,8 +222,10 @@ class Overview:
             score = min(score if score is not None else 39, 39)
         if headline["ocf"].get("value") is not None and headline["ocf"]["value"] < 0:
             reasons.append({"kind": "cash_out_month"})
+        if any(x["value"] is None for x in signals):
+            reasons.append({"kind": "negative_equity"})
         for x in signals:
-            if x["status"] == "act":
+            if x["status"] == "act" and x["value"] is not None:
                 reasons.append({"kind": "kpi_act", "kpi": x["kpi"]})
         label = None if score is None else next(name for floor, name in HEALTH_LABELS if score >= floor)
         return {"score": score, "label": label, "kpis_scored": len(signals),

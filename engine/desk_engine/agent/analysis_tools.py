@@ -102,6 +102,8 @@ async def _kpis(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         notes.append(f"Warning: the ledger does not balance (difference {r['balance']['difference']:,.2f}).")
     if r["opening"].get("source") == "balance_sheet" and r["opening"].get("unmatched_accounts"):
         notes.append(f"{r['opening']['unmatched_accounts']} balance-sheet accounts had no opening balance.")
+    if below := [k["name"] for k in cards if k["missing"] == "negative_base"]:
+        notes.append(f"No value because what it is divided by is negative, not because data is missing: {', '.join(below)}.")
     return ToolOutput("\n".join(notes) + "\n" + table_text(cols, rows, 40), [table_block(cols, rows, "KPIs")], r)
 
 
