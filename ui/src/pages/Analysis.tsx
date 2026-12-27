@@ -481,6 +481,12 @@ function ForecastView({ id }: { id: string }): ReactNode {
       {confirm && <Confirm text={tr("Delete this forecast?")} onClose={() => setConfirm(false)} onYes={() => run(() => del(wsPath(ws, `/forecasts/${id}`))).then(() => go("analysis/forecasts"))} />}
       <ErrorBox error={previewError} />
       {s.cash_negative_from && <div className="notice error">{tr("Cash goes below zero in {0}; the lowest point is {1} in {2}.", { 0: s.cash_negative_from, 1: fmtMoney(s.lowest_cash, cur), 2: s.lowest_cash_month })}</div>}
+      {res.capped && <div className="notice warn">
+        {Object.entries(res.capped.days as Record<string, number>).map(([k, days]) => <div key={k}>{tr("{0}: {1} in the ledger. A forecast takes at most {2} days and uses that.", {
+          0: tr(KPI_NAMES[k]), 1: fmtNumber(days, 1), 2: res.capped.used })}</div>)}
+        <div>{tr("This changes cash: {0} closes at {1}, against {2} at the ledger's days.", {
+          0: res.capped.month, 1: fmtMoney(res.capped.cash, cur), 2: fmtMoney(res.capped.cash_at_ledger_days, cur) })}</div>
+      </div>}
       <div className="kpis">
         <div className="kpi"><div className="label">{tr("Revenue")}</div><div className="value">{fmtMoney(s.revenue, cur)}</div></div>
         <div className="kpi"><div className="label">{tr("Net profit")}</div><div className={`value ${s.net_profit < 0 ? "neg" : ""}`}>{fmtMoney(s.net_profit, cur)}</div></div>

@@ -16,14 +16,19 @@ look further. A case that breaks a property gets a test in ``KnownCounterExample
 
 from __future__ import annotations
 
+import asyncio
 import unittest
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import patch
 
+from desk_engine.agent.tools import ToolContext, registry
 from desk_engine.analysis.forecast import COSTS, LINES, MAX_DAYS, add_month, default_start, defaults, project
 from desk_engine.analysis.kpis import Evaluator, definitions
 from desk_engine.analysis.ledger import Ledger
+from desk_engine.errors import Invalid
 
+from .helpers import Harness
 from .test_ledger_properties import CENT, Lines, every, ledger_of, ledgers, st
 
 MONEY = st.integers(0, 10_000_000).map(lambda cents: cents / 100)
@@ -106,7 +111,13 @@ class EveryForecast(unittest.TestCase):
 
     @every(ledgers())
     def test_the_assumptions_a_new_forecast_starts_from_are_accepted(self, lines: Lines) -> None:
-        project(*started(lines), months=12)
+        led, a, start = started(lines)
+        said = project(led, a, start, 12)["capped"]
+        self.assertEqual(said is None, "capped" not in a)
+        if said:      # the cash it gives for the ledger's days is what a forecast that took them would close on
+            with patch("desk_engine.analysis.forecast.MAX_DAYS", 10 ** 12):
+                whole = project(led, {**a, **said["days"], "capped": {}}, start, 1)
+            self.assertCents(said["cash_at_ledger_days"], whole["balances"]["cash"][0], figures=3)
 
 
 def started(lines: Lines) -> tuple[Ledger, dict[str, Any], str]:
@@ -124,6 +135,48 @@ class KnownCounterExamples(unittest.TestCase):
                                           ("2026-06-15", [("1000", 5_000_00, None), ("4000", -5_000_00, None)])))
         self.assertEqual(a["dso"], MAX_DAYS)
         self.assertEqual(project(led, a, start, 12)["opening"]["receivables"], 100_000.0)
+
+
+class WhatWasCapped(unittest.TestCase):
+    """Cash 25,000, old receivables of 200,000 and a profit of 5,000 a month. DSO is 200,000 × 91.25 / 15,000 = 1,216.7
+    days. At 720, receivables come down to 15,000 × 720 / 91.25 = 118,356.16, and the 81,643.84 is shown as cash."""
+
+    LEDGER = ledger_of(("2025-09-15", [("1100", 200_000_00, None), ("4000", -200_000_00, None)]),
+                       *((f"2026-{m:02}-15", [("1000", 5_000_00, None), ("4000", -5_000_00, None)]) for m in range(1, 6)))
+
+    def test_the_forecast_says_the_real_days_and_what_they_do_to_cash(self) -> None:
+        led, a, start = started(self.LEDGER)
+        self.assertEqual((a["dso"], a["capped"]), (MAX_DAYS, {"dso": 1216.7}))
+        self.assertEqual(project(led, a, start, 12)["capped"], {
+            "days": {"dso": 1216.7}, "used": MAX_DAYS, "month": "2026-06", "cash": 111_643.84, "cash_at_ledger_days": 29_994.52})
+        # days a person has chosen are not capped, and nothing is said of them
+        self.assertIsNone(project(led, a | {"dso": 300}, start, 12)["capped"])
+
+    def test_what_was_capped_cannot_be_anything_else(self) -> None:
+        led, a, start = started(self.LEDGER)
+        for wrong in ({"dso": 700}, {"dso": "1216.7"}, {"revenue": 900}, {"dso": float("nan")}, ["dso"]):
+            with self.assertRaises(Invalid, msg=str(wrong)):
+                project(led, a | {"capped": wrong}, start, 12)
+
+    def test_the_draft_its_copy_and_the_assistant_say_it(self) -> None:
+        h = Harness()
+        self.addCleanup(h.close)
+        ws = h.setup_workspace(with_model=False)
+        up = h.api("POST", f"/api/w/{ws}/imports", files={"file": ("gl.csv", self.LEDGER.csv().encode())})
+        h.api("POST", f"/api/w/{ws}/imports/{up['upload_id']}/commit", json={"name": "General ledger", "sheet": None, "header_row": 0})
+        f = h.api("POST", f"/api/w/{ws}/forecasts", json={"name": "Old debts"})
+        copied = h.api("POST", f"/api/w/{ws}/forecasts/{f['id']}/copy", json={"scenario": "Downside"})
+        for fid in (f["id"], copied["id"]):
+            self.assertEqual(h.api("GET", f"/api/w/{ws}/forecasts/{fid}")["result"]["capped"]["days"], {"dso": 1216.7})
+        db = h.engine.db
+        user = db.one("SELECT user_id FROM members WHERE workspace_id = ?", (ws,))["user_id"]
+        ctx = ToolContext(h.engine, dict(db.one("SELECT * FROM workspaces WHERE id = ?", (ws,))), user)
+
+        async def ask() -> str:
+            tools = await registry.for_context(ctx)
+            return (await tools["forecast_report"].handler(ctx, {"forecast": f["id"]})).text
+        self.assertIn("In the ledger DSO is 1,216.7 days; the forecast uses 720, the most it takes, so cash at the end of "
+                      "2026-06 is 111,643.84 where the ledger's days would give 29,994.52.", asyncio.run(ask()))
 
 
 if __name__ == "__main__":
