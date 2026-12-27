@@ -13,6 +13,7 @@ import io
 import re
 from typing import Any
 
+from ..data.importer import guess_decimal_comma, parse_number
 from ..errors import Invalid
 from ..files.limits import check_office_zip
 from .rules import norm
@@ -29,6 +30,9 @@ CODE_WORDS = ["code", "account code", "account no", "acct", "gl code", "رمز",
 TOTAL_WORDS = ["total", "grand total", "subtotal", "sub-total", "sub total", "الاجمالي", "اجمالي", "المجموع",
                "مجموع", "الإجمالي", "إجمالي", "suma", "total general", "sous-total", "somme"]
 MAX_LINES = 500
+# A figure with whatever is written around it: a currency, a unit, brackets or a sign. The point of "Rs. 500" belongs
+# to the word before it.
+_FIGURE = re.compile(r"(?P<before>\D*?)(?P<num>(?:(?<![^\W\d_])\.)?\d(?:[\d\s.,'’٫٬،]*\d)?)(?P<after>\D*)")
 
 
 def _is(text: str, words: list[str]) -> bool:
@@ -47,21 +51,25 @@ def _is_total(label: str) -> bool:
     return any(t == norm(w) or t.startswith(norm(w) + " ") or t.startswith(norm(w) + ":") for w in TOTAL_WORDS)
 
 
-def _num(v: Any) -> float | None:
+def _num(v: Any, decimal_comma: bool = False) -> float | None:
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    if isinstance(v, str):
-        s = v.strip().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")).replace(",", "").replace(" ", "")
-        neg = s.startswith("(") and s.endswith(")")
-        s = s.strip("()")
-        s = re.sub(r"^[^\d\-.]+|[^\d.]+$", "", s)  # currency symbols and codes around the number
-        try:
-            return -float(s) if neg else float(s)
-        except ValueError:
-            return None
-    return None
+    m = _FIGURE.fullmatch(v.strip()) if isinstance(v, str) else None
+    value = parse_number(m["num"], decimal_comma) if m else None
+    if m is None or value is None:
+        return None
+    before, after = m["before"].strip(), m["after"].strip()
+    negative = ("(" in before and ")" in after) or before.startswith(("-", "−")) or before.endswith(("-", "−")) or \
+        after.startswith(("-", "−"))
+    return -value if negative else value
+
+
+def _decimal_comma(cells: list[Any]) -> bool:
+    """Whether the amounts written as text have a decimal comma: one answer for the column, as for an import."""
+    found = [_FIGURE.fullmatch(v.strip()) for v in cells if isinstance(v, str)]
+    return guess_decimal_comma([[m["num"] for m in found if m]])[0]
 
 
 def _text(v: Any) -> str:
@@ -114,6 +122,7 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
     totals: list[dict[str, Any]] = []
     warnings: list[str] = []
     blank = 0
+    comma = _decimal_comma([row[amount_col] for row in rows[head + 1:] if amount_col < len(row)])
     for r in range(head + 1, len(rows)):
         row = rows[r]
         cell = lambda c: row[c] if c is not None and c < len(row) else None  # noqa: E731
@@ -126,7 +135,7 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
                 break
             continue
         blank = 0
-        value = _num(raw)
+        value = _num(raw, comma)
         if value is None:
             if formulas and ref in formulas:
                 warnings.append(f"{ref} has a formula with no saved result; open the file in Excel, save it and "
