@@ -11,11 +11,13 @@ from __future__ import annotations
 import csv
 import io
 import unittest
+from collections.abc import Callable
 from datetime import date
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
+from desk_engine.close import compute
 from desk_engine.close.compute import Accounts
 from desk_engine.close.statement import statement_proposals
 
@@ -317,6 +319,28 @@ class Close(unittest.TestCase):
                 self.assertEqual((v["statement"]["first_date"], v["statement"]["last_date"], v["statement"]["file_closing"],
                                   v["statement"]["left_out"]),
                                  ("2026-09-11", "2026-09-30", {"date": "2026-09-30", "amount": 146475.0}, left_out))
+
+    def test_entry_numbers_that_start_again_each_month_change_nothing(self) -> None:
+        keys = ("date", "entry", "type", "account_code", "account", "account_class", "debit", "credit", "description", "party")
+
+        def close(number: Callable[[str, str], str]) -> tuple:
+            lines = [dict(zip(keys, [r[0].isoformat(), number(r[0].isoformat(), r[1]), *r[2:6], r[6] or 0.0, r[7] or 0.0,
+                                     *r[8:10]], strict=True)) for r in ROWS]
+            out = compute.prepare(lines, {}, "2026-09")
+            return ([(p["key"], p["amount"], [ln["account"] for ln in p["lines"]], len(p["evidence"])) for p in out["proposals"]],
+                    [(u["key"], u["amount"]) for u in out["unbilled"]])
+
+        as_given = close(lambda _day, ref: ref)
+        self.assertEqual(as_given[1], [("unbilled:customer b", 10000.0)])
+        in_month: dict[str, list[str]] = {}
+
+        def from_one(day: str, ref: str) -> str:
+            seen = in_month.setdefault(day[:7], [])
+            if ref not in seen:
+                seen.append(ref)
+            return str(seen.index(ref) + 1)
+
+        self.assertEqual(close(from_one), as_given)
 
     def test_a_charge_or_interest_is_found_by_a_whole_word(self) -> None:
         def kind(description: str, amount: float) -> str:
