@@ -427,12 +427,14 @@ def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, 
               account: dict[str, Any], book_balance: float, closing_balance: float | None) -> dict[str, Any]:
     """Match the month's statement lines to the month's ledger lines on the bank account and reconcile."""
     stmt = [x for x in statement["lines"] if x["date"][:7] == month]
+    # by what the lines say and not by their place in the files, so that the order of either file changes nothing
     book = [{"id": f"l{ln['row']}", "date": ln["date"], "amount": r2(ln["debit"] - ln["credit"]), "entry": ln["entry"],
              "description": ln.get("description") or "", "party": ln.get("party")}
             for ln in ledger_lines if ln["date"][:7] == month and abs(ln["debit"] - ln["credit"]) > 0.005]
+    book.sort(key=lambda b: (b["date"], b["amount"], str(b["entry"] or ""), b["description"], b["party"] or ""))
     free = {b["id"]: b for b in book}
     matched = []
-    for s, best in _match(sorted(stmt, key=lambda x: x["date"]), book):
+    for s, best in _match(sorted(stmt, key=lambda x: (x["date"], x["amount"], x["description"] or "")), book):
         del free[best["id"]]
         matched.append({"statement": s, "ledger": best})
     matched_ids = {m["statement"]["id"] for m in matched}
