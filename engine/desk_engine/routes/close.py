@@ -124,6 +124,37 @@ async def decide(ctx: Ctx) -> dict[str, Any]:
                                    ctx.request.path_params["iid"], body)
 
 
+class AssetClass(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+    method: Literal["straight_line", "none"]
+    life_months: int | None = Field(default=None, ge=1, le=1200)
+    residual_pct: float | None = Field(default=None, ge=0, le=100)     # of the cost
+    starts: Literal["day", "month", "next"] | None = None              # the month of purchase: by days, in full, not at all
+
+
+class AssetBought(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+    date: date | None                                                  # null takes the answer back
+
+
+class AssetCredit(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+    line: str | None = Field(max_length=500)
+
+
+class AssetsIn(BaseModel):
+    classes: list[AssetClass] = Field(default=[], max_length=200)
+    bought: list[AssetBought] = Field(default=[], max_length=500)
+    taken_from: list[AssetCredit] = Field(default=[], max_length=500)
+
+
+@router.put("/api/w/{ws}/close/{rid}/assets", role="editor", body=AssetsIn)
+async def set_assets(ctx: Ctx) -> dict[str, Any]:
+    """What the ledger does not say about its fixed assets; see docs/CLOSE.md, "Fixed assets"."""
+    return await asyncio.to_thread(ctx.engine.close.set_assets, ctx.ws_id, ctx.user_id, ctx.request.path_params["rid"],
+                                   ctx.body.model_dump())
+
+
 class StatusIn(BaseModel):
     status: Literal["open", "closed"]
     note: str | None = Field(default=None, max_length=1000)

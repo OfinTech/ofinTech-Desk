@@ -303,7 +303,7 @@ def _copy_settings(engine: Engine, box: Box, workspace: dict[str, Any], last: st
     """What the figures depend on beside the rows: which ledger is read, what each account is, how each KPI is
     defined, and the month-end closes a reader standing on ``last`` could have had."""
     ws_id = workspace["id"]
-    for table in ("analysis_settings", "account_roles", "kpi_settings"):
+    for table in ("analysis_settings", "account_roles", "kpi_settings", "asset_choices"):
         _copy_rows(engine, box, table, "workspace_id = ?", (ws_id,))
     by_then = _end_of_day(last, workspace.get("timezone"))
     kept = 0

@@ -27,7 +27,7 @@ const ANOMALY: Record<string, string> = {
 const ACTION: Record<string, string> = {
   "dataset.import": N("imported a ledger"), "close.prepare": N("prepared a close"), "close.item": N("decided a close item"),
   "close.statement": N("added a bank statement"), "close.closed": N("closed a month"), "close.reopened": N("reopened a month"),
-  "close.ledger_changed": N("changed a closed month in the ledger"),
+  "close.assets": N("said how fixed assets are depreciated"), "close.ledger_changed": N("changed a closed month in the ledger"),
   "account_roles.update": N("confirmed account roles"), "forecast.create": N("created a forecast"), "forecast.plan": N("made a forecast the plan"),
   "document.add": N("added a document"), "file.create": N("created a file"), "file.edit": N("edited a file"), "file.review": N("reviewed a file"),
   "memory.save": N("saved a memory"), "tool.run": N("ran a tool"), "user.login": N("signed in"), "workspace.create": N("created the workspace"),

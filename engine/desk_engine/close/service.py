@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from ..analysis.roles import account_key
 from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Invalid, NotFound
-from . import compute
+from . import assets, compute
 from .pack import ENTRY_KINDS
 from .period import MAX_YEARS
 from .statement import read_statement, reconcile, statement_proposals, turned
@@ -145,8 +145,11 @@ class Close:
                 fresh.extend(entries)
                 fresh.extend(review)
         self._merge(ws_id, run["id"], fresh)
+        before = assets.before_ledger(lines, self.engine.analysis._companion(ws_id, ds, "Balance sheet") or [])
+        register = assets.register(lines, compute.Accounts([*lines, *before], chosen), month,
+                                   self._asset_choices(ws_id, ds["id"]), before)
         result = {"health": res["health"], "materiality": res["materiality"], "month_end": res["month_end"],
-                  "cash_accounts": res["cash_accounts"], "bank": bank,
+                  "cash_accounts": res["cash_accounts"], "bank": bank, "assets": register,
                   "ledger": {"id": ds["id"], "name": ds["name"], "refreshed_at": ds["refreshed_at"]}}
         result["readiness"] = self._readiness(run["id"], result)
         self.engine.db.update("close_runs", run["id"], {
@@ -167,6 +170,66 @@ class Close:
             elif p.get("needs") == "period" and r["status"] == "rejected" and r["run_id"] != run["id"]:
                 out[r["key"]] = None
         return out
+
+    # -- fixed assets ------------------------------------------------------------------------------------------------
+    def _asset_choices(self, ws_id: str, dataset_id: str) -> dict[str, dict[str, Any]]:
+        """What people said about the ledger's fixed assets, with who said it and when."""
+        out: dict[str, dict[str, Any]] = {"class": {}, "bought": {}, "of": {}}
+        for r in self.engine.db.all("SELECT a.kind, a.key, a.data, a.updated_at, u.name AS by_name FROM asset_choices a "
+                                    "LEFT JOIN users u ON u.id = a.set_by WHERE a.workspace_id = ? AND a.dataset_id = ?",
+                                    (ws_id, dataset_id)):
+            out[r["kind"]][r["key"]] = loads(r["data"], {}) | {"by": r["by_name"], "at": r["updated_at"]}
+        return out
+
+    def set_assets(self, ws_id: str, user_id: str, run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The method and life of a class, the day an asset was bought, the line a credit belongs to: given by a person,
+        kept for every close of the ledger. The register is worked out again; no entry is proposed from it."""
+        run = self._open_run(ws_id, run_id)
+        reg = (loads(run["result"], {}) or {}).get("assets") or {"classes": [], "rows": [], "credits": []}
+        names = {c["key"]: c["name"] for c in reg["classes"]}
+        rows, credits = ({x["key"]: x for x in reg[k]} for k in ("rows", "credits"))
+        given: list[tuple[str, str, dict[str, Any] | None]] = []
+        said: list[dict[str, Any]] = []
+        for c in body.get("classes") or []:
+            if c["key"] not in names:
+                raise Invalid("That account is not a fixed asset in this ledger.")
+            setting = {"method": c["method"]}
+            if c["method"] != "none":
+                setting |= {k: c.get(k) for k in ("life_months", "residual_pct", "starts")}
+                if None in setting.values():
+                    raise Invalid("Give the life, the residual value (0 if there is none) and the first month.", code="asset_setting")
+            given.append(("class", c["key"], setting))
+            said.append({"class": names[c["key"]]} | setting)
+        for b in body.get("bought") or []:
+            row = rows.get(b["key"])
+            if not row or not row["opening"]:
+                raise Invalid("Only an asset in an opening balance has a day of purchase to give.")
+            day = b["date"]
+            if day and not (1900 <= day.year and day.isoformat() <= row["date"]):
+                raise Invalid(f"It was bought on or before {row['date']}, the day of the opening balance.", code="bad_date")
+            given.append(("bought", b["key"], {"date": day.isoformat()} if day else None))
+            said.append({"class": row["class"], "entry": row["entry"], "bought": day and day.isoformat()})
+        for t in body.get("taken_from") or []:
+            credit = credits.get(t["key"])
+            if not credit or (t["line"] and t["line"] not in {f["key"] for f in credit["fits"]}):
+                raise Invalid("That credit cannot be taken from that line.")
+            given.append(("of", t["key"], {"line": t["line"]} if t["line"] else None))
+            said.append({"class": credit["class"], "entry": credit["entry"],
+                         "taken_from": t["line"] and rows[t["line"]]["entry"] if t["line"] in rows else None})
+        ts = now()
+        with self.engine.db.tx() as c:
+            for kind, key, data in given:
+                if data is None:
+                    c.execute("DELETE FROM asset_choices WHERE workspace_id = ? AND dataset_id = ? AND kind = ? AND key = ?",
+                              (ws_id, run["dataset_id"], kind, key))
+                    continue
+                c.execute("INSERT INTO asset_choices (workspace_id, dataset_id, kind, key, data, set_by, updated_at) VALUES "
+                          "(?,?,?,?,?,?,?) ON CONFLICT(workspace_id, dataset_id, kind, key) DO UPDATE SET data = excluded.data, "
+                          "set_by = excluded.set_by, updated_at = excluded.updated_at",
+                          (ws_id, run["dataset_id"], kind, key, dumps(data), user_id, ts))
+        self.engine.audit(ws_id, user_id, "close.assets", run_id, {"month": run["month"], "set": said})
+        self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
+        return self.view(ws_id, run_id)
 
     def _reconcile(self, lines: list[dict[str, Any]], accts: compute.Accounts, res: dict[str, Any],
                    stmt: dict[str, Any], month: str, parsed: dict[str, Any]) -> dict[str, Any] | None:
@@ -503,6 +566,7 @@ class Close:
             "ledger": result.get("ledger") or {"id": run["dataset_id"], "name": ""},
             "materiality": result.get("materiality"), "health": result.get("health"),
             "cash_accounts": result.get("cash_accounts") or [], "bank": result.get("bank"),
+            "assets": result.get("assets"),
             "readiness": result.get("readiness") or {"score": 0, "checks": [], "open_items": 0},
             "statement": {"filename": stmt["filename"], "uploaded_at": stmt["uploaded_at"],
                           "uploaded_by_name": names.get(stmt["uploaded_by"]), "account_key": stmt.get("account_key"),

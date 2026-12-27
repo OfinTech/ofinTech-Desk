@@ -1193,6 +1193,21 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX ix_close_changes_run ON close_changes(run_id, created_at);
     """,
+    # 41 — month-end close: what people said about the fixed assets of a ledger (desk_engine/close/assets.py). ``kind`` is
+    #      class (method, life, residual value, first month; by account), bought (the day an asset in an opening balance
+    #      was bought; by register line) or of (the line a credit belongs to; by credit).
+    """
+    CREATE TABLE asset_choices (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        dataset_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        data TEXT NOT NULL,
+        set_by TEXT,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (workspace_id, dataset_id, kind, key)
+    );
+    """,
 ]
 
 

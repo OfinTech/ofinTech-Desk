@@ -6,6 +6,7 @@ import { can, useApp, wsPath } from "../lib/app";
 import { fmtDate, fmtMoney, fmtNumber, fmtRelative, formatLocale } from "../lib/format";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad, useToast } from "../components/ui";
 import { N, lang, tr } from "../lib/i18n";
+import { AssetRegister } from "../components/asset-register";
 import { LedgerChanges } from "../components/ledger-changes";
 
 const ENTRY_KINDS = ["accrual", "depreciation", "prepayment", "bank_fee", "bank_interest"];
@@ -221,6 +222,8 @@ function RunView({ id }: { id: string }): ReactNode {
       </section>
 
       <Entries v={v} entries={entries} canEdit={canEdit} cur={cur} busy={busy} decide={decide} toast={toast} />
+      <AssetRegister a={v.assets} month={fmtMonth} Evidence={Evidence} cur={cur} busy={busy} canEdit={canEdit}
+        save={(body) => run(() => put(wsPath(ws, `/close/${id}/assets`), body), tr("Saved")).then(set)} />
       <Bank v={v} canEdit={canEdit} cur={cur} onChange={set} />
       <Variances v={v} items={variances} canEdit={canEdit} cur={cur} busy={busy} decide={decide} />
       {review.length > 0 && <Review v={v} items={review} canEdit={canEdit} cur={cur} busy={busy} decide={decide} />}
