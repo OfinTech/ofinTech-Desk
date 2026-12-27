@@ -618,6 +618,33 @@ def run_steps(pg, base, out, xlsx):
     pg.goto(f"{base}/#/close")
     pg.wait_for_selector("td:has-text('September 2026')")
     pg.screenshot(path=str(out / "close-list.png"))
+    # the month closed, then the ledger uploaded again with a credit note and a bill dated in it
+    from unittest.mock import patch
+    from tests import test_close
+
+    pg.locator("tr.clickable:has-text('September 2026')").click()
+    pg.get_by_role("button", name="Close the month").click()
+    pg.locator(".modal-foot .btn.danger").click()
+    pg.wait_for_selector(".tag:has-text('closed by')")
+    with patch.object(test_close, "ROWS", list(test_close.ROWS)):
+        test_close.entry("2026-09-28", "CN-1", "Customer A", (test_close.SALES, 5000, 0, "Credit for September"),
+                         (test_close.AR, 0, 5000, "Credit for September"))
+        test_close.entry("2026-09-30", "BILL-9", "Fixers", (("6200", "Repairs", "Expense"), 3000, 0, "Door repair"),
+                         (test_close.AP, 0, 3000, "Door repair"))
+        (out / "Close GL again.xlsx").write_bytes(close_ledger())
+    pg.goto(f"{base}/#/costcentres")
+    pg.get_by_role("button", name="Import ledger").click()
+    pg.get_by_label("Ledger to replace").select_option(gl)
+    pg.set_input_files("label:has-text('Upload ledger file') input[type=file]", str(out / "Close GL again.xlsx"))
+    pg.wait_for_selector("text=This changed months that were already closed:")
+    pg.locator(".notice a:has-text('September 2026')").click()
+    said = pg.locator(".notice:has-text('The ledger has changed since this month was prepared')")
+    said.wait_for()
+    assert "Entries added: 2, removed: 0, changed: 0." in said.inner_text(), said.inner_text()
+    assert said.locator("tbody tr:has-text('CN-1')").count() and said.locator("tbody tr:has-text('BILL-9')").count()
+    pg.screenshot(path=str(out / "close-changed.png"))
+    pg.goto(f"{base}/#/close")
+    pg.wait_for_selector("tr:has-text('September 2026') .tag:has-text('ledger changed since')")
     # Arabic (right to left), Spanish and French
     pg.goto(f"{base}/#/settings/account")
     pg.get_by_role("button", name="العربية").click()
