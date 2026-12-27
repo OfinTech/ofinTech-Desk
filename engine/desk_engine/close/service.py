@@ -136,6 +136,8 @@ class Close:
         bank = None
         cash_keys = {a["key"] for a in res["cash_accounts"]}
         for part in tabs or ([stmt] if stmt else []):
+            if part.get("excluded"):
+                continue
             parsed = part["parsed"]
             # Never default several sheets to the busiest account, including after a ledger refresh.
             if tabs and part.get("account_key") not in cash_keys:
@@ -394,7 +396,8 @@ class Close:
         return self.view(ws_id, run_id)
 
     def set_statement_options(self, ws_id: str, user_id: str, run_id: str, *, account_key_: str | None,
-                              closing_balance: float | None, sheet: str | None = None) -> dict[str, Any]:
+                              closing_balance: float | None, sheet: str | None = None,
+                              excluded: bool | None = None) -> dict[str, Any]:
         run = self._open_run(ws_id, run_id)
         stmt = loads(run["statement"], None) if run["statement"] else None
         if not stmt:
@@ -404,16 +407,27 @@ class Close:
             target = next((t for t in tabs if t["parsed"]["sheet"] == sheet), None)
             if not target:
                 raise Invalid("Choose a statement sheet in this workbook.")
-            if account_key_:
+            if excluded is not None:
+                if account_key_ is not None or closing_balance is not None:
+                    raise Invalid("Include the sheet before choosing an account or balance.")
+                if excluded and not any(t is not target and not t.get("excluded") for t in tabs):
+                    raise Invalid("Keep at least one statement sheet for this month.")
+                target["excluded"] = excluded
+                if excluded:
+                    target["account_key"] = None
+            elif target.get("excluded"):
+                raise Invalid("Include this sheet before choosing an account or balance.")
+            elif account_key_:
                 accounts = (loads(run["result"], {}) or {}).get("cash_accounts", [])
                 if not any(a["key"] == account_key_ for a in accounts):
                     raise Invalid("Choose a bank account in this ledger.")
                 if any(t is not target and t.get("account_key") == account_key_ for t in tabs):
                     raise Invalid("Another sheet already uses this bank account.")
-        elif sheet is not None:
+        elif sheet is not None or excluded is not None:
             raise Invalid("This statement has no account tabs.")
-        target["account_key"] = account_key_
-        target["closing_balance"] = closing_balance
+        if excluded is None:
+            target["account_key"] = account_key_
+            target["closing_balance"] = closing_balance
         self.engine.db.update("close_runs", run_id, {"statement": dumps(stmt), "updated_at": now()})
         run["statement"] = dumps(stmt)
         self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
@@ -562,7 +576,8 @@ class Close:
             "cash_accounts": result.get("cash_accounts") or [], "bank": result.get("bank"),
             "readiness": result.get("readiness") or {"score": 0, "checks": [], "open_items": 0},
             "statement": summary(stmt) if stmt and not tabs else None,
-            "statement_tabs": [summary(t) | {"bank": result.get("banks", {}).get(t["parsed"]["sheet"])} for t in tabs],
+            "statement_tabs": [summary(t) | {"bank": result.get("banks", {}).get(t["parsed"]["sheet"]),
+                                             "excluded": t.get("excluded", False)} for t in tabs],
             "skipped_sheets": (stmt or {}).get("skipped_sheets", []),
             "items": [{k: i[k] for k in ("id", "kind", "status", "note", "data", "decided_at")}
                       | {"decided_by_name": i["decided_by_name"]} for i in items],

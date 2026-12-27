@@ -163,7 +163,7 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
             link(entries_ws.cell(row=i, column=9), item_id)
 
     # bank reconciliation
-    tabs = view.get("statement_tabs") or []
+    tabs = [t for t in view.get("statement_tabs") or [] if not t.get("excluded")]
     for index, tab in enumerate(tabs or [view]):
         if index:
             bank_ws = wb.create_sheet(f"Bank reconciliation {index + 1}", 2 + index)

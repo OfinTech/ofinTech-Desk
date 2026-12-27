@@ -14,6 +14,7 @@ Nothing here changes data.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 from ..db import loads
@@ -30,6 +31,25 @@ SUSPENSE_WORDS = ("suspense", "clearing", "uncategori", "unallocated", "unapplie
 
 def _r(v: float | None) -> float | None:
     return None if v is None else round(v, 2)
+
+
+def _bank_figures(result: dict[str, Any]) -> dict[str, Any]:
+    """Roll up assigned sheets without letting a shortfall at one bank hide a surplus at another."""
+    if not (banks := result.get("banks")):
+        return result.get("bank") or {}
+    assigned = {sheet: b for sheet, b in banks.items() if b}
+    figures: dict[str, Any] = {"unassigned": len(banks) - len(assigned)}
+    for key in ("matched", "statement_lines"):
+        figures[key] = sum(b[key] for b in assigned.values())
+    differences = [b["difference"] for b in assigned.values() if b.get("difference") is not None]
+    if len(differences) == len(banks):
+        figures["difference"] = differences[0] if len(banks) == 1 else _r(sum(abs(d) for d in differences))
+    for key in ("statement_only", "ledger_only"):
+        figures[key + "_count"] = sum(len(b[key]) for b in assigned.values())
+        figures[key + "_total"] = _r(sum(b[key + "_total"] for b in assigned.values()))
+        items = (item | {"sheet": sheet} for sheet, b in assigned.items() for item in b[key])
+        figures[key] = list(islice(items, 20))
+    return figures
 
 
 class Operations:
@@ -218,11 +238,13 @@ class Operations:
                 continue
             res = loads(r["result"], {}) or {}
             ready = res.get("readiness") or {}
-            bank = res.get("bank") or {}
+            bank = _bank_figures(res)
             by_month[r["month"]] = {"run_id": r["id"], "month": r["month"], "status": r["status"], "score": ready.get("score"),
                                     "open_items": ready.get("open_items"), "statement": bool(r["statement"]),
                                     "matched": bank.get("matched"), "statement_lines": bank.get("statement_lines"),
-                                    "statement_only": len(bank.get("statement_only") or []), "ledger_only": len(bank.get("ledger_only") or []),
+                                    "statement_only": bank.get("statement_only_count", len(bank.get("statement_only") or [])),
+                                    "ledger_only": bank.get("ledger_only_count", len(bank.get("ledger_only") or [])),
+                                    "unassigned": bank.get("unassigned", 0),
                                     "unexplained": bank.get("difference"), "closed_at": r["closed_at"], "closed_by": r["closed_by"],
                                     "prepared_at": r["prepared_at"]}
         progress = []
@@ -235,9 +257,10 @@ class Operations:
         unmatched: dict[str, Any] | None = None
         for r in runs:
             res = loads(r["result"], {}) or {}
-            bank = res.get("bank") or {}
+            bank = _bank_figures(res)
             if bank.get("statement_lines"):
-                unmatched = {"run_id": r["id"], "month": r["month"], "statement_only": (bank.get("statement_only") or [])[:20],
+                unmatched = {"run_id": r["id"], "month": r["month"], "unassigned": bank.get("unassigned", 0),
+                             "statement_only": (bank.get("statement_only") or [])[:20],
                              "ledger_only": (bank.get("ledger_only") or [])[:20], "statement_only_total": bank.get("statement_only_total"),
                              "ledger_only_total": bank.get("ledger_only_total"), "matched": bank.get("matched"),
                              "statement_lines": bank.get("statement_lines"), "unexplained": bank.get("difference")}

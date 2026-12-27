@@ -411,13 +411,15 @@ function Bank({ v, canEdit, cur, onChange }: any): ReactNode {
   const tabs: any[] = v.statement_tabs || [];
   const active = tabs.find((tab) => tab.sheet === sheet) || tabs[0];
   const view = active ? { ...v, statement: active, bank: active.bank } : v;
-  return <BankSheet key={JSON.stringify([v.id, active?.sheet, view.statement?.uploaded_at])}
+  return <BankSheet key={JSON.stringify([v.id, active?.sheet, active?.excluded, view.statement?.uploaded_at])}
     v={view} canEdit={canEdit} cur={cur} onChange={onChange} tabs={tabs} setSheet={setSheet} />;
 }
 
 function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNode {
   const multi = tabs.length > 0;
   const sheet = multi ? v.statement.sheet : undefined;
+  const excluded = multi && v.statement.excluded;
+  const canLeaveOut = tabs.some((t: any) => t.sheet !== sheet && !t.excluded);
   const taken = new Set(tabs.filter((t: any) => t.sheet !== sheet).map((t: any) => t.account_key));
   const { ws } = useApp();
   const { busy, run } = useAction();
@@ -436,13 +438,16 @@ function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNod
     onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { sheet, account_key: account || null,
       closing_balance: closing === "" ? null : Number(closing) }), tr("Saved")));
   }
+  async function toggleSheet() {
+    onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { sheet, excluded: !excluded }), tr("Saved")));
+  }
   const accounts: any[] = v.cash_accounts || [];
   return (
     <section className="cc-section">
       <h2 className="h3">{tr("Bank against the statement")}</h2>
       {multi && <Field label={tr("Statement sheet")}>
         <select value={sheet} className="select" disabled={busy} onChange={(e) => setSheet(e.target.value)}>
-          {tabs.map((t: any) => <option key={t.sheet} value={t.sheet}>{t.sheet} · {t.bank?.account.name || tr("No account selected")}</option>)}
+          {tabs.map((t: any) => <option key={t.sheet} value={t.sheet}>{t.sheet} · {t.excluded ? tr("Left out of this close") : t.bank?.account.name || tr("No account selected")}</option>)}
         </select>
       </Field>}
       {v.skipped_sheets?.length > 0 && <p className="small muted">
@@ -453,12 +458,15 @@ function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNod
       {canEdit && (
         <div className="row wrap" style={{ alignItems: "end", marginBottom: 12 }}>
           {(multi || accounts.length > 1) && <Field label={tr("Bank account")}>
-            <select className="select" value={account} onChange={(e) => setAccount(e.target.value)}>
+            <select className="select" disabled={busy || excluded} value={account} onChange={(e) => setAccount(e.target.value)}>
               <option value="">{multi ? tr("No account selected") : tr("The busiest bank account")}</option>
               {accounts.map((a) => <option key={a.key} value={a.key} disabled={taken.has(a.key)}>{a.code ? `${a.code} ` : ""}{a.name}</option>)}</select></Field>}
           <Field label={tr("Closing balance on the statement")} hint={v.statement?.file_closing ? tr("From the file: {0}", { 0: fmtMoney(v.statement.file_closing.amount, cur) }) : tr("Optional when the file has a balance column")}>
-            <input className="input" style={{ width: 180 }} inputMode="decimal" value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
-          {v.statement && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
+            <input className="input" style={{ width: 180 }} inputMode="decimal" disabled={busy || excluded} value={closing} onChange={(e) => setClosing(e.target.value)} /></Field>
+          {v.statement && !excluded && <button className="btn" disabled={busy} onClick={saveOptions}>{tr("Apply")}</button>}
+          {multi && (excluded || canLeaveOut) && <button className="btn" disabled={busy} onClick={toggleSheet}>
+            {excluded ? tr("Include this sheet") : tr("Leave out this sheet")}
+          </button>}
           <label className={`btn ${v.statement ? "" : "primary"} ${busy ? "disabled" : ""}`}><Icon name="upload" />{v.statement ? tr("Replace statement") : tr("Upload statement")}
             <input type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940,.940" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>

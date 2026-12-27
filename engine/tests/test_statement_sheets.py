@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -11,6 +12,8 @@ from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 
+from desk_engine.agent import close_tools
+from desk_engine.agent.tools import ToolContext
 from desk_engine.close import statement
 from desk_engine.connectors.accounting import GL_COLUMNS
 
@@ -100,15 +103,88 @@ class StatementSheets(unittest.TestCase):
             self.assertEqual(part["closing"], expected["closing"])
             self.assertEqual(part["unread"]["count"], 0)
 
-    def test_close_keeps_each_sheet_with_its_own_account_and_balance(self) -> None:
+    def _upload(self, data: bytes) -> tuple[Harness, str, dict[str, str], dict]:
         h = Harness()
         self.addCleanup(h.close)
-        base = f"/api/w/{h.setup_workspace()}"
+        base = f"/api/w/{h.setup_workspace(with_model=False)}"
         up = h.api("POST", f"{base}/cost-centres/ledger/upload", files={"file": ("books.xlsx", ledger())})
         view = h.api("POST", f"{base}/close", json={"month": "2026-09", "dataset_id": up["dataset"]["id"]})
         url = f"{base}/close/{view['id']}"
         accounts = {a["name"]: a["key"] for a in view["cash_accounts"]}
-        view = h.api("POST", url + "/statement", files={"file": ("accounts.xlsx", workbook())})
+        view = h.api("POST", url + "/statement", files={"file": ("accounts.xlsx", data)})
+        return h, url, accounts, view
+
+    def test_oversight_and_assistant_cover_each_bank(self) -> None:
+        h, url, accounts, _ = self._upload(workbook())
+        for name, balance in [("Main", 96), ("Reserve", 244), ("Operations", 395)]:
+            h.api("PUT", url + "/statement", json={
+                "sheet": name, "account_key": accounts[name], "closing_balance": balance})
+        overview = h.api("GET", f"/api/w/{h.ws}/oversight")
+        month = overview["reconciliation"][0]
+        unmatched = overview["unmatched"]
+        for row in (month, unmatched):
+            self.assertEqual((row["matched"], row["statement_lines"], row["unexplained"]), (3, 6, 2))
+        self.assertEqual((month["statement_only"], month["ledger_only"]), (3, 0))
+        self.assertEqual(unmatched["statement_only_total"], -15)
+        self.assertCountEqual([s["sheet"] for s in unmatched["statement_only"]], TABS)
+        ctx = ToolContext(h.engine, {"id": h.ws}, "u")
+        text = asyncio.run(close_tools._status(ctx, {})).text
+        self.assertEqual(text.count("1 of 2 statement lines matched"), 3)
+        for difference in ("1.00", "-1.00", "0.00"):
+            self.assertIn(f"unexplained difference {difference}.", text)
+
+    def test_excluded_fees_stay_out_of_the_journal_and_readiness(self) -> None:
+        h, url, accounts, _ = self._upload(workbook())
+        for name in TABS:
+            view = h.api("PUT", url + "/statement", json={"sheet": name, "account_key": accounts[name]})
+        for item in view["items"]:
+            if item["kind"] == "bank_fee":
+                h.api("PATCH", f"{url}/items/{item['id']}", json={"status": "approved"})
+        view = h.api("PUT", url + "/statement", json={"sheet": "Main", "excluded": True})
+        self.assertEqual(view["journal"], {"entries": 2, "total": 10})
+        self.assertEqual(sum(t["bank"] is not None for t in view["statement_tabs"]), 2)
+        h.api("PUT", url + "/statement", json={"sheet": "Main", "account_key": accounts["Main"]}, expect=422)
+        h.api("PUT", url + "/statement", json={"sheet": "Main", "excluded": False})
+        view = h.api("PUT", url + "/statement", json={"sheet": "Main", "account_key": accounts["Main"]})
+        self.assertEqual(view["journal"], {"entries": 3, "total": 15})
+
+    def test_leave_another_month_out_and_release_its_account(self) -> None:
+        book = Workbook()
+        book.remove(book.active)
+        for month, name in ((8, "August"), (9, "September")):
+            sheet = book.create_sheet(name)
+            sheet.append(["Date", "Description", "Amount", "Balance"])
+            sheet.append([date(2026, month, 8), "Deposit", 100, 100])
+        h, url, accounts, _ = self._upload(save(book))
+        path = url + "/statement"
+        h.api("PUT", path, json={"sheet": "August", "account_key": accounts["Main"]})
+        current = {"sheet": "September", "account_key": accounts["Main"]}
+        h.api("PUT", path, json=current, expect=422)
+        h.api("PUT", path, json=current | {"excluded": True}, expect=422)
+        h.api("PUT", path, json={"sheet": "August", "excluded": True})
+        view = h.api("PUT", path, json=current)
+        check = next(c for c in view["readiness"]["checks"] if c["key"] == "bank")
+        self.assertEqual((check["status"], check["data"]["total"]), ("ok", 1))
+        august = view["statement_tabs"][0]
+        self.assertTrue(august["excluded"])
+        self.assertIsNone(august["bank"])
+        self.assertIsNone(august["account_key"])
+        month = h.api("GET", f"/api/w/{h.ws}/oversight")["reconciliation"][0]
+        self.assertEqual((month["matched"], month["statement_lines"], month["unexplained"]), (1, 1, 0))
+        pack = load_workbook(io.BytesIO(h.client.get(url + "/pack.xlsx").content))
+        self.assertEqual([n for n in pack.sheetnames if n.startswith("Bank")], ["Bank reconciliation"])
+        self.assertIn("September", pack["Bank reconciliation"]["B2"].value)
+        h.api("PUT", path, json={"sheet": "September", "excluded": True}, expect=422)
+        h.api("PUT", path, json={"sheet": "August", "excluded": "false"}, expect=422)
+        view = h.api("PUT", path, json={"sheet": "August", "excluded": False})
+        check = next(c for c in view["readiness"]["checks"] if c["key"] == "bank")
+        self.assertEqual((check["status"], check["data"]["unassigned"]), ("todo", 1))
+        h.api("PUT", path, json={"sheet": "August", "account_key": accounts["Main"]}, expect=422)
+        month = h.api("GET", f"/api/w/{h.ws}/oversight")["reconciliation"][0]
+        self.assertIsNone(month["unexplained"])
+
+    def test_close_keeps_each_sheet_with_its_own_account_and_balance(self) -> None:
+        h, url, accounts, view = self._upload(workbook())
         self.assertEqual(view["skipped_sheets"], ["Summary"])
         self.assertEqual([s["sheet"] for s in view["statement_tabs"]], list(TABS))
         self.assertTrue(all(s["bank"] is None for s in view["statement_tabs"]))
@@ -153,3 +229,4 @@ class StatementSheets(unittest.TestCase):
         self.assertEqual(view["statement"]["sheet"], "Main")
         self.assertEqual(view["bank"]["difference"], 0)
         h.api("PUT", url + "/statement", json={"sheet": "Reserve"}, expect=422)
+        h.api("PUT", url + "/statement", json={"excluded": True}, expect=422)
