@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -156,6 +158,20 @@ class Matcher:
         if not best or any(x.match(line) for x in self.exclude):
             return 0.0, None, False
         return best, which, self.include[which][1].tag_value is not None if which is not None else False
+
+
+EntryKey = tuple[str, str]      # the number, and the month where the number alone is not enough
+
+
+def entry_key(lines: list[dict[str, Any]]) -> Callable[[dict[str, Any]], EntryKey]:
+    """What tells the entry a line belongs to. Some books number their entries from 1 again every month, so a number
+    found in several months is an entry in each of them when each month's lines balance by themselves. Where they do
+    not, it is one entry with lines on both sides of a month end, and stays whole."""
+    parts: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for ln in lines:
+        parts[ln["entry"]][ln["date"][:7]] += ln["debit"] - ln["credit"]
+    again = {e for e, months in parts.items() if len(months) > 1 and all(abs(v) < 0.005 for v in months.values())}
+    return lambda ln: (ln["entry"], ln["date"][:7] if ln["entry"] in again else "")
 
 
 def prepare(line: dict[str, Any]) -> dict[str, Any]:

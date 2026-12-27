@@ -269,7 +269,7 @@ class PaidOnItsDay(unittest.TestCase):
     def test_the_payment_history_behind_the_thirteen_weeks(self) -> None:
         for items in self.orders():
             led = Ledger(lines("receivables", items), {})
-            party = open_items(led, "receivables", date(2026, 6, 30), {"PAY-1": 100.0, "PAY-2": 50.0})["Alder Joinery"]
+            party = open_items(led, "receivables", date(2026, 6, 30), {("PAY-1", ""): 100.0, ("PAY-2", ""): 50.0})["Alder Joinery"]
             self.assertEqual([(x["raised"], x["paid"]) for x in party["paid"]],
                              [("2026-01-15", "2026-01-15"), ("2026-06-20", "2026-06-30")])
 

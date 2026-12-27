@@ -18,7 +18,7 @@ from typing import Any
 
 from ..costcentres.rules import norm
 from ..errors import Invalid
-from .ledger import Ledger
+from .ledger import EntryKey, Ledger
 from .overview import PL_LINES
 from .roles import BALANCE_ROLES, INCOME_ROLES, PL_ROLES, WORDS, account_key
 
@@ -115,10 +115,10 @@ def match_accounts(accounts: dict[str, dict[str, Any]], asked: str) -> list[str]
     return []
 
 
-def _entries(led: Ledger) -> dict[str, list[dict[str, Any]]]:
-    out: dict[str, list[dict[str, Any]]] = defaultdict(list)
+def _entries(led: Ledger) -> dict[EntryKey, list[dict[str, Any]]]:
+    out: dict[EntryKey, list[dict[str, Any]]] = defaultdict(list)
     for ln in led.lines:
-        out[ln["entry"]].append(ln)
+        out[led.entry_of(ln)].append(ln)
     return out
 
 
@@ -188,7 +188,7 @@ def account_activity(led: Ledger, key: str, first: str, last: str, party: str | 
             continue
         if want and want not in plain(ln.get("party")):
             continue
-        whole = entries[ln["entry"]]
+        whole = entries[led.entry_of(ln)]
         p, r = (0.0, 0.0) if is_cash else _bank_share(led, whole, ln)
         paid, received = paid + p, received + r
         months[ln["date"][:7]][0] += ln["debit"]
@@ -220,12 +220,12 @@ def find_entries(led: Ledger, first: str, last: str, entry: str | None = None,
     if not (entry or search):
         raise Invalid("Give an entry number or words to search for.", code="nothing_asked")
     entries = _entries(led)
-    found: list[tuple[str, list[dict[str, Any]]]] = []
+    found: list[tuple[EntryKey, list[dict[str, Any]]]] = []
     if entry:
         want = str(entry).strip().lower()
-        found = [(e, ls) for e, ls in entries.items() if e.lower() == want]
+        found = [(e, ls) for e, ls in entries.items() if e[0].lower() == want]
         if not found:
-            found = [(e, ls) for e, ls in entries.items() if want in e.lower()]
+            found = [(e, ls) for e, ls in entries.items() if want in e[0].lower()]
     else:
         q = plain(search)
         blobs = {e: plain(" ".join(str(x) for ln in ls for x in (
@@ -242,7 +242,7 @@ def find_entries(led: Ledger, first: str, last: str, entry: str | None = None,
     out = []
     for e, ls in found:
         parties = [ln["party"] for ln in ls if ln.get("party")]
-        out.append({"entry": e, "date": min(ln["date"] for ln in ls),
+        out.append({"entry": e[0], "date": min(ln["date"] for ln in ls),
                     "type": next((ln["type"] for ln in ls if ln.get("type")), ""),
                     "party": max(set(parties), key=parties.count) if parties else "",
                     "lines": [{"account": led.names.get(account_key(ln["account_code"], ln["account"]), ln["account"]),

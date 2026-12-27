@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..db import loads
 from ..errors import Invalid
-from .ledger import Ledger
+from .ledger import EntryKey, Ledger, entry_key
 from .roles import BALANCE_ROLES, INCOME_ROLES, PL_ROLES, account_key
 from .service import today as service_today
 
@@ -52,13 +52,13 @@ class Operations:
         m = led.months[i] if month else None
         needle = (q or "").strip().lower()
         pn = (party or "").strip().lower()
-        groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        groups: dict[EntryKey, list[dict[str, Any]]] = defaultdict(list)
         for ln in led.lines:
             if m and ln["date"][:7] != m:
                 continue
-            groups[ln["entry"]].append(ln)
+            groups[led.entry_of(ln)].append(ln)
         out = []
-        for entry, lines in groups.items():
+        for (entry, _), lines in groups.items():
             if account and not any(account_key(x["account_code"], x["account"]) == account for x in lines):
                 continue
             if pn and not any(pn in (x.get("party") or "").lower() for x in lines):
@@ -144,13 +144,14 @@ class Operations:
         def add(kind: str, level: str, items: list[dict[str, Any]], count: int | None = None) -> None:
             checks.append({"kind": kind, "level": level, "count": count if count is not None else len(items), "samples": items[:8]})
 
-        sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
+        key = entry_key(lines)
+        sums: dict[EntryKey, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
         for ln in lines:
-            s = sums[ln["entry"]]
+            s = sums[key(ln)]
             s[0] += ln["debit"]; s[1] += ln["credit"]; s[2] += 1
-        unbalanced = [{"entry": e, "debit": _r(d), "credit": _r(c), "difference": _r(d - c)} for e, (d, c, _) in sums.items() if abs(d - c) > 0.01]
+        unbalanced = [{"entry": e, "debit": _r(d), "credit": _r(c), "difference": _r(d - c)} for (e, _), (d, c, _) in sums.items() if abs(d - c) > 0.01]
         add("unbalanced_entries", "high", sorted(unbalanced, key=lambda x: -abs(x["difference"])))
-        add("single_line_entries", "medium", [{"entry": e, "debit": _r(d), "credit": _r(c)} for e, (d, c, n) in sums.items() if n == 1])
+        add("single_line_entries", "medium", [{"entry": e, "debit": _r(d), "credit": _r(c)} for (e, _), (d, c, n) in sums.items() if n == 1])
         add("no_account", "high", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if not ln["account"]])
         add("no_date", "high", [{"entry": ln["entry"], "row": ln.get("row")} for ln in raw if not ln["date"]])
         add("future_date", "medium", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if ln["date"] > today])
