@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import unittest
 
+from desk_engine.workflows.engine import timeline
 from tests.helpers import Harness
 
 from .test_user_files import template_docx
@@ -57,6 +58,16 @@ class WorkflowMore(unittest.TestCase):
         # a manual workflow cannot get a webhook secret
         manual = self.create([{"id": "t", "name": "T", "type": "notify", "message": "m"}])
         h.api("POST", f"/api/w/{ws}/workflows/{manual['id']}/webhook", expect=422)
+
+    def test_a_step_done_in_no_time_has_a_duration_of_zero(self) -> None:
+        def ms(*log: dict) -> int | None:
+            run = {"log": [{"step": "a"} | e for e in log], "context": {}, "status": "done", "step_index": 1}
+            return timeline({"steps": [{"id": "a", "type": "file"}]}, run)[0]["ms"]
+
+        self.assertEqual(ms({"at": 5.0, "status": "ok", "ms": 0}), 0)
+        self.assertEqual(ms({"at": 5.0, "status": "ok", "ms": 12}), 12)
+        self.assertEqual(ms({"at": 5.0, "status": "info"}, {"at": 7.0, "status": "ok", "ms": 0}), 2000)
+        self.assertIsNone(ms({"at": 5.0, "status": "ok"}))
 
     def test_file_steps_retries_and_timeline(self) -> None:
         h, ws = self.h, self.ws
