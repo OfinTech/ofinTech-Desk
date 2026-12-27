@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..costcentres.rules import norm
 from ..errors import Invalid
-from .ledger import Ledger
+from .ledger import Ledger, open_item_order
 from .roles import INCOME_ROLES, PL_ROLES, account_key
 from .runway import cash_runway
 
@@ -250,7 +250,7 @@ def _days_to_pay(led: Ledger, role_of: Any, first: str, last: str) -> dict[str, 
     names: dict[str, str] = {}
     receipts = lines = 0
     owed = [ln for ln in led.lines if ln["date"] <= last and role_of(ln)[1] == "receivables"]
-    for ln in sorted(owed, key=lambda x: (x["date"], x.get("row") or 0)):
+    for ln in sorted(owed, key=lambda x: open_item_order(x, "receivables")):
         in_year = ln["date"] >= first
         lines += in_year
         raw = (ln.get("party") or "").strip()
