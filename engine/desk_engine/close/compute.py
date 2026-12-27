@@ -129,10 +129,10 @@ def missing_recurring(lines: list[dict[str, Any]], accts: Accounts, month: str) 
     first = min((ln["date"][:7] for ln in lines), default=month)
     if history[0] < first:
         return []
-    by_entry: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_entry: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)      # some books number each month from 1
     for ln in lines:
         if ln["date"][:7] in history:
-            by_entry[ln["entry"]].append(ln)
+            by_entry[ln["date"], ln["entry"]].append(ln)
     accrual_acc = accts.find(ACCRUAL_WORDS, classes={"Liability"})
     out = []
     for key, a in accts.info.items():
@@ -406,10 +406,10 @@ def _prepayment_item(s: dict[str, Any], month: str, amount: int, cost: dict[str,
 def not_invoiced(lines: list[dict[str, Any]], accts: Accounts, month: str) -> list[dict[str, Any]]:
     """Customers invoiced in each of the last three months and not in this one."""
     history = prev_months(month, LOOKBACK)
-    entries: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    entries: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for ln in lines:
         if ln["date"][:7] in history or ln["date"][:7] == month:
-            entries[ln["entry"]].append(ln)
+            entries[ln["date"], ln["entry"]].append(ln)
     by_party: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     last_ref: dict[str, dict[str, Any]] = {}
     for ent in entries.values():

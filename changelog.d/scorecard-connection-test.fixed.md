@@ -1,0 +1,1 @@
+- The scorecard test now counts database connections from the first call with the same pool size on every runner. This avoids a false failure when Windows starts another worker late.

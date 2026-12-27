@@ -241,7 +241,7 @@ function ChartTable({ categories, series, format, currency }: { categories: stri
 
 export function DataTable({ columns, rows, currency, maxHeight }: { columns: Column[]; rows: unknown[][]; currency?: string;
   maxHeight?: number }): ReactNode {
-  const numeric = columns.map((c, i) => ["money", "number", "percent", "ratio", "days"].includes(c.format || "") ||
+  const numeric = columns.map((c, i) => ["money", "number", "exact", "percent", "ratio", "days"].includes(c.format || "") ||
     (rows.length > 0 && rows.every((r) => r[i] === null || typeof r[i] === "number")));
   return (
     <div className="table-wrap" style={maxHeight ? { maxHeight } : undefined}>

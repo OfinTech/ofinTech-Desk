@@ -194,15 +194,15 @@ class Table:
 # --- reading -----------------------------------------------------------------------------------
 
 
-def read_workbook(data: bytes, filename: str) -> list[Table]:
+def read_workbook(data: bytes, filename: str, *, include_empty: bool = False) -> list[Table]:
     lower = filename.lower()
     if lower.endswith((".csv", ".txt", ".tsv")):
         raw, delimiter = _read_csv(data)
         return [Table(name=filename.rsplit(".", 1)[0], raw=raw, delimiter=delimiter)]
     if lower.endswith((".xlsx", ".xlsm")):
-        return _read_xlsx(data)
+        return _read_xlsx(data, include_empty=include_empty)
     if lower.endswith(".xls"):
-        return _read_xls(data)
+        return _read_xls(data, include_empty=include_empty)
     raise Invalid("Upload an .xlsx, .xlsm, .xls or .csv file.", code="unsupported_file")
 
 
@@ -231,7 +231,7 @@ def _read_csv(data: bytes) -> tuple[list[list[Any]], str]:
     return rows, dialect.delimiter
 
 
-def _read_xlsx(data: bytes) -> list[Table]:
+def _read_xlsx(data: bytes, *, include_empty: bool = False) -> list[Table]:
     from openpyxl import load_workbook
 
     check_office_zip(data, what="workbook")
@@ -246,28 +246,28 @@ def _read_xlsx(data: bytes) -> list[Table]:
             if i > MAX_ROWS:
                 break
             raw.append(list(row[:MAX_COLS]))
-        _add_sheet(tables, ws.title, raw)
+        _add_sheet(tables, ws.title, raw, include_empty=include_empty)
     wb.close()
-    if not tables:
+    if not any(table.raw for table in tables):
         raise Invalid("The workbook has no data.", code="empty_file")
     return tables
 
 
-def _read_xls(data: bytes) -> list[Table]:
+def _read_xls(data: bytes, *, include_empty: bool = False) -> list[Table]:
     from .xls import read_sheets
 
     tables: list[Table] = []
     for name, raw in read_sheets(data, MAX_COLS):       # a sheet of an .xls has at most 65,536 rows
-        _add_sheet(tables, name, raw)
-    if not tables:
+        _add_sheet(tables, name, raw, include_empty=include_empty)
+    if not any(table.raw for table in tables):
         raise Invalid("The workbook has no data.", code="empty_file")
     return tables
 
 
-def _add_sheet(tables: list[Table], name: str, raw: list[list[Any]]) -> None:
+def _add_sheet(tables: list[Table], name: str, raw: list[list[Any]], *, include_empty: bool = False) -> None:
     while raw and all(v in (None, "") for v in raw[-1]):
         raw.pop()
-    if raw:
+    if raw or include_empty:
         tables.append(Table(name=name, raw=raw))
 
 

@@ -19,8 +19,9 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..db import dumps, loads, new_id, now
-from ..metrics import tool_label
+from ..metrics import model_label, tool_label
 from ..errors import AppError, Conflict, NotFound
+from ..llm.arguments import fit_arguments
 from ..llm.base import ChatMessage, ImageInput, ToolCall, Usage
 from ..llm.registry import build_model, resolve_choice
 from ..skills.loader import enabled_index, get_enabled_skill
@@ -84,7 +85,8 @@ def retry_delay(attempt: int, retry_after: float | None) -> float:
 
 # How a run ended; stored in the run's state as ``outcome`` (the status column keeps its existing values)
 OUTCOME_FOR_CODE = {"llm_timeout": "timed_out", "too_many_steps": "failed", "answer_incomplete": "incomplete",
-                    "answer_empty": "failed", "repeated_calls": "failed", "agent_stopped": "stopped"}
+                    "answer_empty": "failed", "repeated_calls": "failed", "tool_call_unusable": "failed",
+                    "agent_stopped": "stopped"}
 
 
 # --- figure check -----------------------------------------------------------------------------
@@ -450,6 +452,7 @@ class Agent:
         step = int(state.get("step", 0))
         seen: dict[tuple[str, str], int] = {}          # identical read calls in this run segment
         last_output: dict[tuple[str, str], ToolOutput] = {}
+        misfits: dict[str, int] = {}                   # wrong calls of a tool since its last good one, by reply
         turn_images: dict[str, list[ImageInput]] = {}
         vision_allowed = bool(getattr(model, "allow_images", True))
         vision_blocked_by_policy = not vision_allowed
@@ -502,6 +505,7 @@ class Agent:
             usage.add(result.usage)
             engine.record_usage(workspace["id"], provider_id, model_name, result.usage, "chat")
             self._observe_call(messages, past, result)
+            self._repair_calls(result.tool_calls, tools, model_name)      # before anything stores or runs them
             payload: dict[str, Any] = {"run_id": run["id"], "model": model_name, "provider_id": provider_id,
                                        "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments}
                                                       for c in result.tool_calls],
@@ -596,6 +600,7 @@ class Agent:
                 # The model may have taken a minute to answer. An agent that was paused meanwhile, or whose owner
                 # can no longer act, calls nothing of what it has just asked for.
                 self._agent_may_go_on(workspace["id"], agent_scope)
+            self._check_calls(ctx, result.tool_calls, tools, misfits, model_name)
             pending: list[dict[str, Any]] = []
             for call in result.tool_calls:
                 tool = tools.get(call.name)
@@ -651,6 +656,35 @@ class Agent:
 
         raise AppError(f"Stopped after {MAX_STEPS} steps without a final answer. Try a narrower request.",
                        code="too_many_steps")
+
+    def _repair_calls(self, calls: list[ToolCall], tools: dict[str, Tool], model_name: str) -> None:
+        """Puts the form of the arguments right where the tool's schema leaves no doubt. What is stored, shown to an
+        approver and run is the repaired call."""
+        for call in calls:
+            if call.name in tools:
+                call.arguments, fitted = fit_arguments(tools[call.name].parameters, call.arguments)
+                call.repaired = call.repaired or fitted
+            if call.repaired:
+                self.engine.metrics.inc("desk_tool_call_form_total", model=model_label(model_name), result="repaired")
+
+    def _check_calls(self, ctx: ToolContext, calls: list[ToolCall], tools: dict[str, Tool], misfits: dict[str, int],
+                     model_name: str) -> None:
+        """A call that does not fit its tool goes back to the model with the reason, once. When its next call of that
+        tool is wrong too, whatever it called in between, the run ends before any call of that reply is run."""
+        wrong = {c.name: p for c in calls if c.name in tools and (p := tools[c.name].problems(c.arguments))}
+        for name in {c.name for c in calls}:
+            misfits[name] = misfits.get(name, 0) + 1 if name in wrong else 0
+        for name, problems in wrong.items():
+            again = misfits[name] == 1
+            self.engine.metrics.inc("desk_tool_call_form_total", model=model_label(model_name),
+                                    result="asked_again" if again else "gave_up")
+            if again:
+                continue
+            for call in calls:      # every call gets a result: the model APIs require one when the thread goes on
+                self._tool_message(ctx, call, ToolOutput("Not run: the turn was stopped."), "error")
+            raise AppError(f"The model {model_name} could not call the tool {name}, also after it was told what was "
+                           f"wrong: {' '.join(problems[:3])} Nothing was stored as an answer. Try again, or choose "
+                           "another model.", code="tool_call_unusable")
 
     async def _call_model(self, model: Any, messages: list[ChatMessage], specs: list[Any], thread_id: str, msg_id: str,
                           model_name: str) -> tuple[Any, dict[str, Any]]:

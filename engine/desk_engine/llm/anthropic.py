@@ -9,6 +9,7 @@ from typing import Any
 import httpx2 as httpx
 
 from ..errors import UpstreamError
+from .arguments import parse_arguments
 from .base import ChatMessage, LLMResult, StreamEvent, ToolCall, ToolSpec, Usage
 from .openai_compat import _is_vision_refusal, incomplete_error, safe_tool_name, transport_error, upstream_error
 
@@ -179,12 +180,9 @@ class AnthropicModel:
             b = blocks[index]
             if b.get("type") != "tool_use":
                 continue
-            try:
-                args = json.loads(b["json"] or "{}")
-            except json.JSONDecodeError:
-                args = {"_invalid_json": b["json"][:2000]}
+            args, repaired = parse_arguments(b["json"])
             calls.append(ToolCall(b.get("id") or f"toolu_{index}", name_map.get(b.get("name") or "", b.get("name") or ""),
-                                  args))
+                                  args, repaired))
         # one vocabulary for the loop: tool_use -> tool_calls, max_tokens -> length (cut by the output limit)
         finish = {"tool_use": "tool_calls", "max_tokens": "length", "end_turn": "stop"}.get(finish, finish)
         yield StreamEvent("done", result=LLMResult("".join(text_parts), calls, usage, finish))

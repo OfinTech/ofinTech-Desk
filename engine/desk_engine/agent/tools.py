@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import AppError, Invalid
+from ..llm.arguments import INVALID
 from ..llm.base import ImageInput, ToolSpec
 
 if TYPE_CHECKING:
@@ -205,6 +206,12 @@ class Tool:
         except Exception:  # pragma: no cover - the guard is the control; the record is evidence of it
             log.exception("could not record a refused tool call (%s, %s)", self.name, reason)
 
+    def problems(self, args: Any) -> list[str]:
+        """Why these arguments cannot be used, in sentences; empty when they fit the tool."""
+        if not isinstance(args, dict) or INVALID in args:
+            return ["The arguments were not valid JSON."]
+        return validate_args(self.parameters, args)
+
     async def run(self, ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         # checked again at the call, whatever path reached it (agent, workflow step, MCP server, approval)
         from ..egress import SEALED_MESSAGE, is_payment_tool, tool_sends_out, workspace_sealed
@@ -215,13 +222,13 @@ class Tool:
         if tool_sends_out(self) and workspace_sealed(ctx.engine, ctx.workspace):
             self._refused(ctx, "sealed")
             return ToolOutput(SEALED_MESSAGE)
-        if "_invalid_json" in args or not isinstance(args, dict):
-            return ToolOutput("The arguments were not valid JSON. Call the tool again with a JSON object.")
+        if not isinstance(args, dict) or INVALID in args:
+            return ToolOutput(f"Error: {self.problems(args)[0]} Call the tool again with a JSON object.")
         if self.min_role != "viewer" and not ctx.may(self.min_role):
             self._refused(ctx, "role")
             return ToolOutput(f"Refused: {self.name} needs the {self.min_role} role in this workspace; the user is a "
                               f"{ctx.role}. Tell the user what you would have done and who can do it.")
-        problems = validate_args(self.parameters, args)
+        problems = self.problems(args)
         if problems:
             return ToolOutput("Error: the arguments do not match the tool's schema. " + " ".join(problems[:6]))
         try:
