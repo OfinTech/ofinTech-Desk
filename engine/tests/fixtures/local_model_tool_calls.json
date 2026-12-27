@@ -1,0 +1,149 @@
+{
+ "about": "Tool calls recorded on 27 December 2026 from two models served by Ollama 0.40.16 with temperature 0.8, the engine's own calculator tools, invented questions, at most 500 tokens an answer (one call was cut off there). `stream`: the arguments as they arrived over /v1/chat/completions. `written`: the arguments as the model wrote them (/api/generate, raw), before Ollama reads and rewrites them; a server that hands them on unread sends these. `repairable`, added by hand: every value is there and only the form is wrong.",
+ "calls": [
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Loan schedule: 250,000 at 6.5% a year over 36 monthly payments.",
+   "tool": "calc_loan_schedule",
+   "arguments": "{\"amount\":250000,\"interest_rate\":6.5,\"monthly_payments\":36}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Variance against budget: Revenue actual 120,500 budget 110,000; Rent actual 9,000 budget 8,500; Payroll actual 64,200 budget 66,000.",
+   "tool": "calc_variance",
+   "arguments": "{\"budget\":100000,\"revenue\":120500,\"rent\":9000,\"payroll\":64200}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Convert 1200, 340.5 and 99 from USD to GBP at 0.79.",
+   "tool": "calc_currency_convert",
+   "arguments": "{\"amounts\":[1200,340.5,99],\"rate\":\"0.79\",\"from_currency\":\"USD\",\"to_currency\":\"GBP\"}",
+   "repairable": true
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Loan schedule: 250,000 at 6.5% a year over 36 monthly payments.",
+   "tool": "calc_loan_schedule",
+   "arguments": "{\"amount\":250000,\"rate\":6.5,\"months\":36}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Variance against budget: Revenue actual 120,500 budget 110,000; Rent actual 9,000 budget 8,500; Payroll actual 64,200 budget 66,000.",
+   "tool": "calc_variance",
+   "arguments": "{\"values\":{\"Budget\":110000,\"Payroll\":64200,\"Rent\":9000,\"Revenue\":120500}}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Depreciate a machine that cost 48,000 over 5 years, double declining, salvage 3,000.",
+   "tool": "calc_currency_convert",
+   "arguments": "{\"amounts\":[48000],\"rate\":\"USD 1.00\",\"from_currency\":\"EUR\",\"to_currency\":\"USD\"}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "stream",
+   "asked": "Variance against budget: Revenue actual 120,500 budget 110,000; Rent actual 9,000 budget 8,500; Payroll actual 64,200 budget 66,000.",
+   "tool": "calc_variance",
+   "arguments": "{\"unit\":\"percent\",\"actual\":120500,\"budget\":110000,\"actual_2\":64200,\"budget_2\":66000}",
+   "repairable": false
+  },
+  {
+   "model": "qwen2.5:0.5b",
+   "taken_from": "written",
+   "asked": "XIRR of -10000 on 2026-01-01, 2750 on 2026-03-01, 4250 on 2026-10-30 and 3250 on 2027-02-15?",
+   "tool": "calc_xnpv_xirr",
+   "arguments": "{\"cashflows\": [-10000, 2750, 4250, 3250, 3250, -10000, 2026, 2750, 4250, 3250, 3250, 2027, 2750, 4250, 3250, 3250, 2026, 3250, 4250, 3250, 2027, 3250, 2026, 4250, 3250, 3250, 2026, 2750, 4250, 3250, 3250, 2027, 3250, 4250, 3250, 3250, 2026, 3250, 4250, 3250, 3250, 2027, 3250, 4250, 3250, 3250, 2026, 3250, 4250, 3250, 3250, 2026, 3250, 4250, 3250, 3250, 2027, 4250, 3250, 3250, 2026, 4250, 3250, 3250, 2027, 4250, 3250, 3250, 2026, 4250, 3250, 3250, 2027, -10000, 2026, 4250, 3250, 3250, 2026, 4",
+   "repairable": false
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "What is the NPV of -100000, 30000, 40000, 50000, 20000 at 8%?",
+   "tool": "calc_npv_irr",
+   "arguments": "{\"cashflows\": \"[-100000, 30000, 40000, 50000, 20000]\", \"discount_rate\": \"0.08\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "XIRR of -10000 on 2026-01-01, 2750 on 2026-03-01, 4250 on 2026-10-30 and 3250 on 2027-02-15?",
+   "tool": "calc_xnpv_xirr",
+   "arguments": "{\"cashflows\": \"[-10000, 2750, 4250, 3250]\", \"dates\": [\"2026-01-01\", \"2026-03-01\", \"2026-10-30\", \"2027-02-15\"], \"discount_rate\": \"0\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "Variance against budget: Revenue actual 120,500 budget 110,000; Rent actual 9,000 budget 8,500; Payroll actual 64,200 budget 66,000.",
+   "tool": "calc_variance",
+   "arguments": "{\"lines\": \"[{\\\"name\\\": \\\"Revenue\\\", \\\"actual\\\": 120500, \\\"budget\\\": 110000, \\\"higher_is_better\\\": true}, {\\\"name\\\": \\\"Rent\\\", \\\"actual\\\": 9000, \\\"budget\\\": 8500, \\\"higher_is_better\\\": true}, {\\\"name\\\": \\\"Payroll\\\", \\\"actual\\\": 64200, \\\"budget\\\": 66000, \\\"higher_is_better\\\": false}]\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "CAGR of 100, 120, 150, 210 over 3 years?",
+   "tool": "calc_growth",
+   "arguments": "{\"values\": \"[100, 120, 150, 210]\", \"years\": \"3\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "Convert 1200, 340.5 and 99 from USD to GBP at 0.79.",
+   "tool": "calc_currency_convert",
+   "arguments": "{\"amounts\": \"[1200, 340.5, 99]\", \"rate\": \"0.79\", \"from_currency\": \"USD\", \"to_currency\": \"GBP\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "Add 1200.50, 300 and 45.25 and call it 'Cash in \"petty\" box'; then 300 as a percent of 1200.",
+   "tool": "calc_arithmetic",
+   "arguments": "{\"steps\": \"[{\\\"label\\\": \\\"Cash in \\\\\\\"petty\\\\\\\" box\\\", \\\"operation\\\": \\\"add\\\", \\\"values\\\": [1200.5, 300, 45.25]},{\\\"label\\\": \\\"Cash in \\\\\\\"petty\\\\\\\" box\\\", \\\"operation\\\": \\\"percent_of\\\", \\\"values\\\": [300, 1200]}]\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "What is 20% VAT?",
+   "tool": "calc_sales_tax",
+   "arguments": "{\"amount_includes_tax\": \"false\", \"amount\": \"1\", \"rate\": \"0.2\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "What is the NPV of -100000, 30000, 40000, 50000, 20000 at 8%?",
+   "tool": "calc_npv_irr",
+   "arguments": "{\"cashflows\": \"[0, 100000, 30000, 40000, 50000, 20000]\", \"discount_rate\": \"0.08\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "XIRR of -10000 on 2026-01-01, 2750 on 2026-03-01, 4250 on 2026-10-30 and 3250 on 2027-02-15?",
+   "tool": "calc_xnpv_xirr",
+   "arguments": "{\"cashflows\": \"[-10000, 2750, 4250, 3250]\", \"dates\": \"['2026-01-01', '2026-03-01', '2026-10-30', '2027-02-15']\", \"discount_rate\": \"0\"}",
+   "repairable": true
+  },
+  {
+   "model": "llama3.1:latest",
+   "taken_from": "written",
+   "asked": "Variance against budget: Revenue actual 120,500 budget 110,000; Rent actual 9,000 budget 8,500; Payroll actual 64,200 budget 66,000.",
+   "tool": "calc_variance",
+   "arguments": "{\"lines\": \"[{\\\"actual\\\": 120500, \\\"budget\\\": 110000, \\\"higher_is_better\\\": true, \\\"name\\\": \\\"Revenue\\\"}, {\\\"actual\\\": 9000, \\\"budget\\\": 8500, \\\"higher_is_better\\\": false, \\\"name\\\": \\\"Rent\\\"}, {\\\"actual\\\": 64200, \\\"budget\\\": 66000, \\\"higher_is_better\\\": false, \\\"name\\\": \\\"Payroll\\\"}]\"}",
+   "repairable": true
+  }
+ ]
+}

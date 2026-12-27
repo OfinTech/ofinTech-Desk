@@ -14,6 +14,7 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    repaired: bool = False      # the form of the arguments was put right (llm/arguments.py); not stored
 
 
 @dataclass
