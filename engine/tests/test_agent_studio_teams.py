@@ -38,6 +38,7 @@ from unittest import mock
 import httpx2 as httpx
 from pydantic import ValidationError
 
+from desk_engine.db import now
 from desk_engine.studio import figures, schedule, teams
 from desk_engine.studio.config import MAX_NEEDS, MAX_RETRIES, MAX_TEAM_STEPS, AgentConfig, TeamPlan, When
 
@@ -235,7 +236,7 @@ class Plans(People):
         said = "\n".join(str(m.get("content") or "") for m in body["messages"] if m.get("role") == "user")
         mark = next((m for m in self.scripts if m in said), None)
         self.heard.append((mark, said, body))
-        self.heard_at.append(time.time())
+        self.heard_at.append(now())                      # the engine's clock, which started_at is read from too
         script = self.scripts.get(mark or "")
         return self.answer(request, script.pop(0) if script else "Done.")
 
