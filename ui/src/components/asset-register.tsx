@@ -1,9 +1,10 @@
 // The fixed assets of a ledger in the month-end close: each class with its method and life, the depreciation charged
 // against the register, and the register line by line. What the ledger does not say is asked for here; a difference is
 // shown and proposes nothing.
-import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { Fragment, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { fmtDate, fmtMoney, fmtNumber } from "../lib/format";
-import { N, tr } from "../lib/i18n";
+import { N, dir, tr } from "../lib/i18n";
+import { iso } from "../lib/reviewSpec";
 import { Field } from "./ui";
 
 type Save = (body: any) => Promise<any>;
@@ -24,6 +25,16 @@ function State({ s }: { s: string }): ReactNode {
 
 function money(v: number | null | undefined, cur: string): string {
   return v == null ? "—" : fmtMoney(v, cur);
+}
+
+/** An entry number, a date and names in one line, each kept in one piece whatever the direction of the page. */
+function Named({ parts }: { parts: (string | null | undefined)[] }): ReactNode {
+  return <div>{parts.filter(Boolean).map((p, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{p}</bdi></Fragment>)}</div>;
+}
+
+/** The register's figure and the ledger's, in the order the heading has them in the reader's language. */
+function Pair({ a, b, cur }: { a: number | null; b: number | null; cur: string }): ReactNode {
+  return <bdi dir={dir()}><bdi>{money(a, cur)}</bdi> / <bdi>{money(b, cur)}</bdi></bdi>;
 }
 
 function Diff({ v, cur }: { v: number | null; cur: string }): ReactNode {
@@ -73,7 +84,7 @@ function Classes({ a, cur, busy, canEdit, save }: Shared & { a: any }): ReactNod
           <tr key={c.key}><td>{c.code ? `${c.code} ` : ""}{c.name}</td>
             <td>{open === c.key ? <ClassForm c={c} busy={busy} onClose={() => setOpen(null)} onSave={(x) => save({ classes: [x] }).then((r) => r && setOpen(null))} /> : <>
               {settingText(c.setting)}
-              {c.setting && <span className="xs muted"> · {tr("set by {0}, {1}", { 0: c.setting.by || "—", 1: fmtDate(c.setting.at) })}</span>}
+              {c.setting && <span className="xs muted"> · {tr("set by {0}, {1}", { 0: iso(c.setting.by || "—"), 1: iso(fmtDate(c.setting.at)) })}</span>}
               {canEdit && <> <button className="btn small" disabled={busy} onClick={() => setOpen(c.key)}>{c.setting ? tr("Change") : tr("Set")}</button></>}</>}</td>
             <td className="num">{money(c.register, cur)}</td><td className="num">{money(c.ledger, cur)}</td><td className="num"><Diff v={c.difference} cur={cur} /></td></tr>))}</tbody>
       </table>
@@ -96,19 +107,19 @@ function Check({ c, cur, month, Evidence }: { c: any; cur: string; month: (m?: s
       <td className="num"><Diff v={diff} cur={cur} /></td><td>{state && <State s={state} />}</td></tr>);
   return (
     <div className={`close-item ${now?.state === "agrees" ? "reviewed" : ""}`}>
-      <strong>{c.classes.join(", ") || tr("No class")}</strong>
-      <span className="small muted"> · {c.accounts.length ? c.accounts.map((x: any) => `${x.code ? `${x.code} ` : ""}${x.name}`).join(", ") : tr("no accumulated depreciation account of its own")}</span>
+      <strong><bdi>{c.classes.join(", ") || tr("No class")}</bdi></strong>
+      <span className="small muted"> · <bdi>{c.accounts.length ? c.accounts.map((x: any) => `${x.code ? `${x.code} ` : ""}${x.name}`).join(", ") : tr("no accumulated depreciation account of its own")}</bdi></span>
       {missing.length > 0 && <p className="small" style={{ margin: "4px 0" }}>{missing.join(" ")}</p>}
-      <table className="ledger compact">
+      <div className="table-wrap" style={{ maxHeight: "none" }}><table className="ledger compact">
         <thead><tr><th>{tr("Depreciation")}</th><th className="num">{tr("Worked out")}</th><th className="num">{tr("In the ledger")}</th><th className="num">{tr("Difference")}</th><th /></tr></thead>
         <tbody>
           {now ? row(tr("Charged in {0}", { 0: month(now.month) }), now.expected, now.charged, now.difference, now.state) : null}
           {row(tr("Accumulated at the month end"), c.to_date.expected, c.to_date.ledger, c.to_date.difference)}
         </tbody>
-      </table>
+      </table></div>
       {earlier.length > 0 && <details className="evidence"><summary className="small">{off.length
         ? tr("Earlier months, {0} with a difference", { 0: off.length }) : tr("Earlier months")}</summary>
-        <table className="ledger compact"><tbody>{[...earlier].reverse().map((m: any) => row(month(m.month), m.expected, m.charged, m.difference, m.state))}</tbody></table></details>}
+        <div className="table-wrap" style={{ maxHeight: "none" }}><table className="ledger compact"><tbody>{[...earlier].reverse().map((m: any) => row(month(m.month), m.expected, m.charged, m.difference, m.state))}</tbody></table></div></details>}
       <Evidence rows={c.evidence} cur={cur} />
     </div>
   );
@@ -117,7 +128,7 @@ function Check({ c, cur, month, Evidence }: { c: any; cur: string; month: (m?: s
 function Bought({ r, busy, canEdit, save }: { r: any; busy: boolean; canEdit: boolean; save: Save }): ReactNode {
   const [day, setDay] = useState<string>("");
   if (!r.opening) return fmtDate(r.bought);
-  if (r.bought) return <>{fmtDate(r.bought)}<div className="xs muted">{tr("given by {0}", { 0: r.given?.by || "—" })}</div>
+  if (r.bought) return <>{fmtDate(r.bought)}<div className="xs muted">{tr("given by {0}", { 0: iso(r.given?.by || "—") })}</div>
     {canEdit && <button className="btn small ghost" disabled={busy} onClick={() => save({ bought: [{ key: r.key, date: null }] })}>{tr("Undo")}</button>}</>;
   if (!canEdit) return <span className="muted">{tr("not known")}</span>;
   return (
@@ -129,14 +140,14 @@ function Bought({ r, busy, canEdit, save }: { r: any; busy: boolean; canEdit: bo
 }
 
 function Taken({ x, cur, busy, canEdit, save }: Shared & { x: any }): ReactNode {
-  if (x.line) return <>{tr("From {0}", { 0: x.line_entry || tr("before the ledger") })}{x.given && <>
-    <div className="xs muted">{tr("given by {0}", { 0: x.given.by || "—" })}</div>
+  if (x.line) return <>{tr("From {0}", { 0: iso(x.line_entry || tr("before the ledger")) })}{x.given && <>
+    <div className="xs muted">{tr("given by {0}", { 0: iso(x.given.by || "—") })}</div>
     {canEdit && <button className="btn small ghost" disabled={busy} onClick={() => save({ taken_from: [{ key: x.key, line: null }] })}>{tr("Undo")}</button>}</>}</>;
   if (!canEdit || !x.fits.length) return <span className="muted">{tr("not known")}</span>;
   return (
     <select className="select small-input" value="" disabled={busy} aria-label={tr("Which asset was it?")} onChange={(e) => e.target.value && save({ taken_from: [{ key: x.key, line: e.target.value }] })}>
       <option value="">{tr("Which asset was it?")}</option>
-      {x.fits.map((f: any) => <option key={f.key} value={f.key}>{[f.entry || tr("before the ledger"), fmtDate(f.date), f.description, fmtMoney(f.left, cur)].filter(Boolean).join(" · ")}</option>)}
+      {x.fits.map((f: any) => <option key={f.key} value={f.key}>{[f.entry || tr("before the ledger"), fmtDate(f.date), f.description, fmtMoney(f.left, cur)].filter(Boolean).map(iso).join(" · ")}</option>)}
     </select>
   );
 }
@@ -149,11 +160,11 @@ export function AssetRegister({ a, month, Evidence, ...shared }: Shared & { a: a
     <section className="cc-section asset-register">
       <h2 className="h3">{tr("Fixed assets")}</h2>
       <p className="small muted" style={{ maxWidth: "75ch" }}>{tr("A register rebuilt from what was posted to the fixed-asset accounts, and the depreciation charged against it. A person sets the method and life of each class. A difference is shown here and is not proposed as an entry.")}</p>
-      {!a.has_opening && <p className="notice small">{tr("No opening balance of fixed assets was found. An asset bought before {0} is not in this register, and its depreciation shows as charged too high.", { 0: fmtDate(a.first_date) })}</p>}
+      {!a.has_opening && <p className="notice small">{tr("No opening balance of fixed assets was found. An asset bought before {0} is not in this register, and its depreciation shows as charged too high.", { 0: iso(fmtDate(a.first_date)) })}</p>}
       {a.classes.length > 0 && <Classes a={a} {...shared} />}
       <h3 className="small" style={{ margin: "16px 0 0" }}>{tr("Depreciation charged against the register")}</h3>
       {a.checks.map((c: any, k: number) => <Check key={k} c={c} cur={cur} month={month} Evidence={Evidence} />)}
-      {elsewhere !== 0 && <p className="small">{tr("This month the depreciation cost accounts hold {0} and the accounts compared here {1}. The difference, {2}, is for something this register does not hold.", { 0: fmtMoney(a.cost_accounts, cur), 1: fmtMoney(a.compared, cur), 2: fmtMoney(elsewhere, cur) })}</p>}
+      {elsewhere !== 0 && <p className="small">{tr("This month the depreciation cost accounts hold {0} and the accounts compared here {1}. The difference, {2}, is for something this register does not hold.", { 0: iso(fmtMoney(a.cost_accounts, cur)), 1: iso(fmtMoney(a.compared, cur)), 2: iso(fmtMoney(elsewhere, cur)) })}</p>}
       {a.rows.length > 0 && <>
         <h3 className="small" style={{ margin: "16px 0 6px" }}>{tr("Bought")}</h3>
         <div className="table-wrap" style={{ maxHeight: 520 }}>
@@ -161,8 +172,8 @@ export function AssetRegister({ a, month, Evidence, ...shared }: Shared & { a: a
             <thead><tr><th>{tr("Entry")}</th><th>{tr("Day of purchase")}</th><th className="num">{tr("Cost")}</th><th className="num">{tr("Still held")}</th>
               <th className="num">{tr("This month")}</th><th className="num">{tr("Accumulated")}</th><th className="num">{tr("Book value")}</th></tr></thead>
             <tbody>{a.rows.map((r: any) => (
-              <tr key={r.key}><td>{r.entry || tr("before the ledger")} · {r.class}{r.description ? <> · {r.description}</> : null}{r.party ? <> · {r.party}</> : null}
-                {r.end && <div className="xs muted">{tr("Depreciated from {0} to {1}", { 0: fmtDate(r.start), 1: fmtDate(r.end) })}</div>}
+              <tr key={r.key}><td><Named parts={[r.entry || tr("before the ledger"), r.class, r.description, r.party]} />
+                {r.end && <div className="xs muted">{tr("Depreciated from {0} to {1}", { 0: iso(fmtDate(r.start)), 1: iso(fmtDate(r.end)) })}</div>}
                 {r.entry && <Evidence rows={r.evidence} cur={cur} />}</td>
                 <td><Bought r={r} busy={busy} canEdit={canEdit} save={save} /></td>
                 <td className="num">{money(r.cost, cur)}</td><td className="num">{money(r.left, cur)}</td>
@@ -178,9 +189,9 @@ export function AssetRegister({ a, month, Evidence, ...shared }: Shared & { a: a
             <thead><tr><th>{tr("Entry")}</th><th>{tr("Asset")}</th><th className="num">{tr("Cost")}</th><th className="num">{tr("Received")}</th>
               <th className="num">{tr("Depreciation: register / ledger")}</th><th className="num">{tr("Gain or loss: register / ledger")}</th></tr></thead>
             <tbody>{a.credits.map((x: any) => (
-              <tr key={x.key}><td>{x.entry || tr("before the ledger")} · {fmtDate(x.date)} · {x.class}{x.description ? <> · {x.description}</> : null}{x.entry && <Evidence rows={x.evidence} cur={cur} />}</td>
+              <tr key={x.key}><td><Named parts={[x.entry || tr("before the ledger"), fmtDate(x.date), x.class, x.description]} />{x.entry && <Evidence rows={x.evidence} cur={cur} />}</td>
                 <td><Taken x={x} {...shared} /></td><td className="num">{money(x.amount, cur)}</td><td className="num">{money(x.received, cur)}</td>
-                <td className="num">{money(x.to_date, cur)} / {money(x.removed, cur)}</td><td className="num">{money(x.gain_register, cur)} / {money(x.gain, cur)}</td></tr>))}</tbody>
+                <td className="num"><Pair a={x.to_date} b={x.removed} cur={cur} /></td><td className="num"><Pair a={x.gain_register} b={x.gain} cur={cur} /></td></tr>))}</tbody>
           </table>
         </div>
       </>}

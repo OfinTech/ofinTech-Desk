@@ -43,7 +43,7 @@ function compact(v: number): string {
 }
 /** Keeps a figure or a name in one piece inside a sentence of the other direction (Unicode first-strong isolate):
  *  without it "96K · 73%" or a Latin company name is taken apart and reordered in an Arabic line. */
-function iso(s: string): string {
+export function iso(s: string): string {
   return `\u2068${s}\u2069`;
 }
 

@@ -250,6 +250,7 @@ class Sales(unittest.TestCase):
         sale = entry("2026-01-05", "SALE-0", (BANK, 36000.0), (VEH, -36000.0))
         late = entry("2026-02-01", "VAN-2", (VEH, 36000.0), (BANK, -36000.0))
         self.assertIsNone(reg(sale + late, "2026-02")["credits"][0]["line"])
+        self.assertIsNone(reg(sale + late, "2026-02", of={line("SALE-0", VEH, -36000): line("VAN-2", VEH, 36000)})["credits"][0]["line"])
 
 
 class Opening(unittest.TestCase):

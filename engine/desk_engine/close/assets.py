@@ -217,16 +217,19 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
         return None
 
     # which line each credit takes from: the one a person named, or the only one of its amount
+    alike: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        alike[r["account"], r["cents"]].append(r)
     for named in (True, False):
         for x in credits:
             given = taken_from.get(x["key"])
             if x["row"] or bool(given) != named:
                 continue
-            fits = [r for r in rows if r["account"] == x["account"] and r["date"] <= x["date"] and r["left"] >= x["cents"]]
             if named:
-                found = [r for r in fits if r["key"] == given["line"]]
+                found = [r for r in rows if r["key"] == given["line"] and r["account"] == x["account"]
+                         and r["date"] <= x["date"] and r["left"] >= x["cents"]]
             else:
-                found = [r for r in fits if r["cents"] == x["cents"] and not r["parts"]]
+                found = [r for r in alike[x["account"], x["cents"]] if r["date"] <= x["date"] and not r["parts"]]
                 if len(found) > 1 and len({r["bought"] for r in found} | {None}) != 2:
                     found = []          # bought on different days, or on days nobody gave
             if found:
