@@ -50,8 +50,17 @@ TOTAL_WORDS = ["total", "totals", "المجموع", "الاجمالي", "اجم�
 BALANCE_WORDS = ["balance", "running balance", "running bal", "closing balance", "الرصيد", "saldo", "solde"]
 
 FEE_WORDS = [norm(w) for w in ("fee", "fees", "charge", "charges", "commission", "service charge", "bank charge",
-                               "رسوم", "عمولة", "عمولات", "comision", "comisiones", "frais", "commission")]
+                               "رسوم", "عمولة", "عمولات", "comision", "comisiones", "frais", "commissions")]
 INTEREST_WORDS = [norm(w) for w in ("interest", "فوائد", "فائدة", "intereses", "interets")]
+
+
+def _named(words: list[str]) -> re.Pattern[str]:
+    """Any of the words, whole: "fee" is in "coffee" and "charge" in "recharge". Only Latin letters end a word here,
+    because the Arabic article and "and" are written onto it."""
+    return re.compile("(?<![a-z])(?:" + "|".join(map(re.escape, words)) + ")(?![a-z])")
+
+
+FEE, INTEREST = _named(FEE_WORDS), _named(INTEREST_WORDS)
 BANK_CHARGE_ACCOUNT = [norm(w) for w in ("bank charge", "bank charges", "bank fee", "bank fees", "رسوم بنكية",
                                          "عمولات بنكية", "مصاريف بنكية", "comisiones bancarias", "gastos bancarios",
                                          "frais bancaires")]
@@ -474,11 +483,11 @@ def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str) -> tupl
     int_acc = accts.find(INTEREST_INCOME_ACCOUNT, classes={"Income", "Other income"})
     entries, review = [], []
     for s in rec["statement_only"]:
-        text = f" {norm(s['description'])} "
+        text = norm(s["description"])
         amt = abs(s["amount"])
         evidence = [{"date": s["date"], "entry": f"statement row {s['row']}", "description": s["description"],
                      "debit": 0.0, "credit": 0.0, "amount": s["amount"]}]
-        if s["amount"] < 0 and any(w in text for w in FEE_WORDS):
+        if s["amount"] < 0 and FEE.search(text):
             acc = fee_acc or {"code": None, "name": "Bank charges", "class": "Expense"}
             entries.append({"key": f"bank_fee:{s['date']}:{s['amount']}:{norm(s['description'])[:40]}",
                             "kind": "bank_fee", "amount": r2(amt), "date": s["date"], "description": s["description"],
@@ -490,7 +499,7 @@ def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str) -> tupl
                             "warning": None if fee_acc else "“Bank charges” is not in this ledger's chart of accounts; "
                                                             "choose the account you use before importing the journal.",
                             "evidence": evidence})
-        elif s["amount"] > 0 and any(w in text for w in INTEREST_WORDS):
+        elif s["amount"] > 0 and INTEREST.search(text):
             acc = int_acc or {"code": None, "name": "Interest income", "class": "Other income"}
             entries.append({"key": f"bank_interest:{s['date']}:{s['amount']}:{norm(s['description'])[:40]}",
                             "kind": "bank_interest", "amount": r2(amt), "date": s["date"], "description": s["description"],
