@@ -41,8 +41,11 @@ def irr(cashflows: list[float], guess: float = 0.1) -> float | None:
     for _ in range(100):
         if r <= -0.999999:
             break
-        value = f(r)
-        deriv = sum(-t * cf / (1 + r) ** (t + 1) for t, cf in enumerate(cashflows))
+        try:
+            value = f(r)
+            deriv = sum(-t * cf / (1 + r) ** (t + 1) for t, cf in enumerate(cashflows))
+        except (OverflowError, ZeroDivisionError):      # a long series at a rate this step went too far to
+            break
         if deriv == 0:
             break
         nxt = r - value / deriv
@@ -404,7 +407,8 @@ async def _xnpv(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if a.get("discount_rate") is not None and (bad := _rate_problem(a["discount_rate"], "discount_rate")):
         return ToolOutput(bad)
     data: dict[str, Any]
-    if sign_changes(cfs) > 1:
+    # how often the sign changes is a matter of the dates, whatever order the cash flows are given in
+    if sign_changes([cf for _, cf in sorted(zip(dates, cfs, strict=True))]) > 1:
         times = [(d_ - dates[0]).days / 365.0 for d_ in dates]
         roots = all_roots(lambda r: _npv_robust(r, cfs, times))
         if len(roots) > 1:
