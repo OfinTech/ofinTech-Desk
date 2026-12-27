@@ -141,6 +141,8 @@ def _clean_table(block: dict[str, Any]) -> dict[str, Any]:
         col = {"key": str(c["key"])[:200], "label": str(c.get("label", c["key"]))[:200]}
         if c.get("format") in {"text", "number", "money", "percent", "date"}:
             col["format"] = c["format"]
+        elif c.get("format") == "exact":        # the app's own; the components show a number
+            col["format"] = "number"
         columns.append(col)
     rows = []
     for r in block.get("rows", [])[:500]:
