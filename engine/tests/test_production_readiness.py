@@ -401,6 +401,21 @@ class OffloadResources(unittest.TestCase):
         before = len(h.engine.db._all)
         h.client.portal.call(calls, 60)
         self.assertLessEqual(len(h.engine.db._all) - before, 12)
+    
+    def test_a_tool_has_one_thread_for_the_work_it_hands_on(self) -> None:
+        """With more, every thread of the pool would gather threads of its own, each with its own connection."""
+        import threading
+
+        from desk_engine.agent.tools import _run_on_worker_loop
+
+        def work() -> int:
+            time.sleep(0.05)
+            return threading.get_ident()
+
+        async def tool():
+            return await asyncio.gather(*(asyncio.to_thread(work) for _ in range(3)))
+        used = asyncio.run(asyncio.to_thread(_run_on_worker_loop, tool))
+        self.assertEqual(len(set(used)), 1)
 
 
 class ConnectionsOfEndedThreads(unittest.TestCase):

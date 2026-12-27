@@ -551,7 +551,8 @@ class SavingTheSetting(Remembering):
             self.call(who, "PUT", f"/agents/{aid}", status, json={"config": cfg(output={"recipients": "me"}, memory={"use": False})})
         self.assertEqual(self.call("editor", "GET", f"/agents/{aid}", 200)["current_version"], 2)
         # what the memory page holds is not the agent's to change: no route of the Studio writes a memory
-        studio = (ENGINE / "routes" / "studio.py").read_text() + (ENGINE / "studio" / "memory.py").read_text()
+        studio = (ENGINE / "routes" / "studio.py").read_text(encoding="utf-8") \
+            + (ENGINE / "studio" / "memory.py").read_text(encoding="utf-8")
         for writes in ("INSERT INTO memories", "UPDATE memories", "DELETE FROM memories", "memory.add(", "memory.propose(",
                        "memory.decide(", "memory.edit(", "memory.delete(", 'insert("memories"', 'update("memories"'):
             self.assertNotIn(writes, studio)
@@ -565,12 +566,12 @@ class WhatIsNotThere(unittest.TestCase):
         for path in sorted(ENGINE.rglob("*.py")):
             if path.name == "learning.py":
                 continue
-            tree = ast.parse(path.read_text())
+            tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 names = [a.name for a in node.names] if isinstance(node, ast.Import | ast.ImportFrom) else []
                 module = node.module or "" if isinstance(node, ast.ImportFrom) else ""
                 self.assertFalse("learning" in names or module.endswith("learning"), path)
-        own = ast.parse((ENGINE / "studio" / "learning.py").read_text())
+        own = ast.parse((ENGINE / "studio" / "learning.py").read_text(encoding="utf-8"))
         imported = {node.module for node in ast.walk(own) if isinstance(node, ast.ImportFrom)} \
             | {a.name for node in ast.walk(own) if isinstance(node, ast.Import) for a in node.names}
         self.assertEqual(imported, {"__future__", "dataclasses", "typing"})
@@ -601,11 +602,11 @@ class WhatIsNotThere(unittest.TestCase):
         # every address the engine asks of a model provider, read from the clients themselves
         asked: set[str] = set()
         for path in [*sorted((ENGINE / "llm").glob("*.py")), ENGINE / "knowledge" / "embed.py"]:
-            asked |= set(re.findall(r"\{self\.base_url\}/([A-Za-z_{}/]+)", path.read_text()))
+            asked |= set(re.findall(r"\{self\.base_url\}/([A-Za-z_{}/]+)", path.read_text(encoding="utf-8")))
         self.assertEqual(asked, {"models", "chat/completions", "messages", "{API_VERSION}/actions/chat", "embeddings"})
         # and nothing in the engine names a way of training or tuning one, or of leaving files with a provider
         for path in sorted(ENGINE.rglob("*.py")):
-            text = path.read_text().lower()
+            text = path.read_text(encoding="utf-8").lower()
             for word in ("fine_tun", "fine-tun", "finetun", "training_file", "/batches", "purpose=\"fine"):
                 self.assertNotIn(word, text, path)
 

@@ -18,6 +18,7 @@ import json
 import logging
 import threading
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -256,10 +257,12 @@ def _run_on_worker_loop(make: Callable[[], Awaitable[ToolOutput]]) -> ToolOutput
     """Runs a tool in this worker thread on the thread's own event loop, kept for the thread's life. A fresh loop
     per call (asyncio.run) would also start a fresh executor for any work the tool hands to a thread, and every new
     thread opens its own SQLite connection: 60 calls, 60 connections. The pool's threads are few and reused, and so
-    are their loops and connections."""
+    are their loops and connections. The loop's executor has one thread: with the default size each worker thread
+    would gather threads of its own on a busy machine, and a connection for each of them."""
     loop = getattr(_worker, "loop", None)
     if loop is None or loop.is_closed():
         loop = asyncio.new_event_loop()
+        loop.set_default_executor(ThreadPoolExecutor(1))
         _worker.loop = loop
     return loop.run_until_complete(make())
 

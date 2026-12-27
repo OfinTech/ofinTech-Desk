@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unittest
+from contextlib import closing
 from typing import Any
 
 from desk_engine.textnorm import index_text
@@ -127,7 +128,7 @@ class TenantIsolation(unittest.TestCase):
             try:
                 # A separate connection with foreign keys off: SQLite ignores the pragma inside an open
                 # transaction, and the engine's own connection must not be left with its guarantees relaxed.
-                with sqlite3.connect(h.settings.db_path) as raw:
+                with closing(sqlite3.connect(h.settings.db_path)) as raw, raw:
                     raw.execute("PRAGMA foreign_keys=OFF")
                     # the function the engine registers on its own connections (db.py), which the triggers of
                     # migration 34 call: without it an insert into memories fails and memories goes unchecked

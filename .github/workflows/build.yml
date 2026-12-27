@@ -141,6 +141,34 @@ jobs:
           npx tsc --noEmit -p tsconfig.json
           npm test
 
+  test-windows:
+    # The same engine tests on Windows, where the desktop app runs too: from November it could not start there and
+    # no job showed it. On the schedule of the installers, so the daily run leaves it alone.
+    if: github.event_name != 'schedule'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: Engine tests, with the skipped ones counted in the summary
+        working-directory: engine
+        shell: bash
+        run: |
+          pip install -r requirements-dev.txt
+          set +e
+          python -X faulthandler -m unittest discover -v -s tests -t . 2>&1 | tee tests.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### Engine tests on Windows"
+            echo
+            grep -E '^(Ran [0-9]+ tests|OK|FAILED)' tests.log
+            echo
+            grep -F '... skipped ' tests.log | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+
   sdk:
     # The embedded-agent SDK has its own tests (registry, rendering, no raw HTML, no outside calls) that no job ran.
     # It has no lockfile yet, so this installs from package.json; generate one and switch to `npm ci` later.
