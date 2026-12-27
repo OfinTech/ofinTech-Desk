@@ -8,6 +8,7 @@ executive overview to the cent. Nothing here changes data.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import pairwise
 from statistics import mean, pstdev
@@ -28,6 +29,8 @@ BS_SECTIONS: list[tuple[str, list[str]]] = [
     ("non_current_liabilities", ["long_term_debt", "other_non_current_liabilities"]),
 ]
 AGE_BUCKETS = [(0, 30), (31, 60), (61, 90), (91, None)]
+UNIT = 1_000_000            # the open items are added up in whole millionths, so nothing is lost between their sums
+OPEN = 5_000                # half a cent: a document with no more than this left is not an open one
 DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
@@ -48,6 +51,87 @@ def month_end(m: str) -> date:
     y, mo = int(m[:4]), int(m[5:7])
     nxt = date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
     return nxt - timedelta(days=1)
+
+
+def _bucket(day: str, end: date) -> int:
+    """The age bucket of a document at a date."""
+    age = (end - date.fromisoformat(day)).days
+    return next(n for n, (_, hi) in enumerate(AGE_BUCKETS) if hi is None or age <= hi)
+
+
+def _cents(units: int) -> int:
+    return round(round(units / UNIT, 2) * 100)
+
+
+def _add_up(parts: list[int], total: int) -> list[int]:
+    """The parts in cents, adding up to ``total`` cents. Amounts with a third decimal, each rounded by itself, can miss
+    the rounded total by a cent; that cent goes to the part whose own rounding went furthest the other way."""
+    out = [_cents(p) for p in parts]
+    while gap := total - sum(out):
+        step = 1 if gap > 0 else -1
+        n = max((n for n, p in enumerate(parts) if p), key=lambda n: step * (parts[n] - out[n] * UNIT // 100))
+        out[n] += step
+    return out
+
+
+@dataclass
+class _Account:
+    """One party's open items at a month end, and what they were at the month end before."""
+    docs: list[list[Any]] = field(default_factory=list)     # [date, entry, open now, open at the month end before]
+    unapplied: int = 0                                      # settlements that found no open document
+    unapplied_before: int = 0
+    raised: int = 0                                         # in the month
+    settled: int = 0
+
+    def aged(self, end: date, before: bool = False) -> tuple[int, list[int]]:
+        """The balance in cents, and the four buckets and the unapplied payments (as a minus) that add up to it."""
+        parts = [0, 0, 0, 0, -(self.unapplied_before if before else self.unapplied)]
+        for d in self.docs:
+            if left := d[3 if before else 2]:
+                parts[_bucket(d[0], end)] += left
+        balance = _cents(sum(parts))
+        return balance, _add_up(parts, balance)
+
+
+def _open_items(led: Ledger, kind: str, m: str) -> dict[str, _Account]:
+    """The ledger replayed once to the end of a month: each settlement goes to the party's oldest open documents. The
+    state at the month end before is kept on the way, so both dates come from the same pass."""
+    accounts: dict[str, _Account] = defaultdict(_Account)
+    end = month_end(m).isoformat()
+    in_month = False
+    for ln in sorted(led.lines, key=lambda x: (x["date"], x.get("row") or 0)):
+        if led.role_of(ln) != kind or ln["date"] > end:
+            continue
+        if not in_month and ln["date"] >= m:
+            in_month = True
+            _keep(accounts)
+        a = accounts[(ln.get("party") or "").strip() or "—"]
+        debit, credit = round(ln["debit"] * UNIT), round(ln["credit"] * UNIT)
+        raised, paid = (debit, credit) if kind == "receivables" else (credit, debit)
+        if in_month:
+            a.raised += raised
+            a.settled += paid
+        # some systems reverse an entry with a minus on the same side: that is the other side by another name
+        up, left = max(raised, 0) + max(-paid, 0), max(paid, 0) + max(-raised, 0)
+        if up:
+            a.docs.append([ln["date"], ln["entry"], up, 0])
+        for d in a.docs:
+            if not left:
+                break
+            take = min(d[2], left)
+            d[2] -= take
+            left -= take
+        a.unapplied += left
+    if not in_month:
+        _keep(accounts)
+    return accounts
+
+
+def _keep(accounts: dict[str, _Account]) -> None:
+    for a in accounts.values():
+        a.unapplied_before = a.unapplied
+        for d in a.docs:
+            d[3] = d[2]
 
 
 def _standing(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -326,54 +410,31 @@ class Statements:
         months = led.months
         m = months[i]
         end = month_end(m)
-        end_s = end.isoformat()
-        start_m = m
-        # open items per party: FIFO allocation of settlements against the documents that raised the balance
-        docs: dict[str, list[list[Any]]] = defaultdict(list)      # party -> [[date, entry, remaining]]
-        settled: dict[str, float] = defaultdict(float)             # party -> settlements not matched to a document
-        month_raised: dict[str, float] = defaultdict(float)
-        month_settled: dict[str, float] = defaultdict(float)
-        opening: dict[str, float] = defaultdict(float)
-        for ln in sorted(led.lines, key=lambda x: (x["date"], x.get("row") or 0)):
-            if led.role_of(ln) != kind or ln["date"] > end_s:
+        since = month_end(months[i - 1]) if i else None            # the ledger's first month has none before it
+        rows, changes, moved = [], [], []
+        for party, a in _open_items(led, kind, m).items():
+            closing, now = a.aged(end)
+            opening, then = a.aged(since, before=True) if since else (0, [0] * 5)
+            if not any(now) and not a.raised and not a.settled:
                 continue
-            party = (ln.get("party") or "").strip() or "—"
-            raised = ln["debit"] if kind == "receivables" else ln["credit"]
-            paid = ln["credit"] if kind == "receivables" else ln["debit"]
-            if ln["date"] < start_m:
-                opening[party] += raised - paid
-            else:
-                month_raised[party] += raised
-                month_settled[party] += paid
-            if raised > 0:
-                docs[party].append([ln["date"], ln["entry"], raised])
-            if paid > 0:
-                left = paid
-                for d in docs[party]:
-                    if left <= 0.005:
-                        break
-                    take = min(d[2], left)
-                    d[2] -= take
-                    left -= take
-                if left > 0.005:
-                    settled[party] += left
-        rows = []
-        for party in set(docs) | set(settled) | set(opening):
-            open_docs = [d for d in docs.get(party, []) if d[2] > 0.005]
-            buckets = [0.0, 0.0, 0.0, 0.0]
-            oldest = None
-            for d in open_docs:
-                age = (end - date.fromisoformat(d[0])).days
-                idx = next(n for n, (lo, hi) in enumerate(AGE_BUCKETS) if hi is None or age <= hi)
-                buckets[idx] += d[2]
-                oldest = d[0] if oldest is None or d[0] < oldest else oldest
-            closing = sum(buckets) - settled.get(party, 0.0)
-            if abs(closing) < 0.005 and month_raised[party] == 0 and month_settled[party] == 0:
+            raised, less = _add_up([a.raised, -a.settled], closing - opening)
+            open_docs = [d for d in a.docs if d[2] > OPEN]
+            row = {"party": party, "opening": opening / 100, "raised": raised / 100, "settled": -less / 100,
+                   "closing": closing / 100}
+            rows.append({**row, "buckets": [b / 100 for b in now[:4]], "unapplied": -now[4] / 100,
+                         "overdue_30": sum(now[1:4]) / 100, "oldest": min((d[0] for d in open_docs), default=None),
+                         "open_documents": len(open_docs)})
+            if since is None:
                 continue
-            rows.append({"party": party, "opening": _r(opening[party]), "raised": _r(month_raised[party]),
-                         "settled": _r(month_settled[party]), "closing": _r(closing),
-                         "buckets": [_r(b) for b in buckets], "unapplied": _r(settled.get(party, 0.0)),
-                         "overdue_30": _r(sum(buckets[1:])), "oldest": oldest, "open_documents": len(open_docs)})
+            # what is open now was open then too, unless it is of this month, and that is at most 30 days old
+            older: dict[tuple[str, str], list[int]] = {}           # (date, entry) -> [open now, bucket then, bucket now]
+            for day, entry, left, _ in a.docs:
+                if left > OPEN and (was := _bucket(day, since)) < (is_now := _bucket(day, end)):
+                    older.setdefault((day, entry), [0, was, is_now])[0] += left
+            moved += [{"party": party, "entry": entry, "date": day, "amount": _cents(left) / 100, "from": was, "to": is_now}
+                      for (day, entry), (left, was, is_now) in older.items()]
+            step = [x - y for x, y in zip(now, then, strict=True)]
+            changes.append({**row, "buckets": [x / 100 for x in step[:4]], "unapplied": -step[4] / 100})
         rows.sort(key=lambda r: -abs(r["closing"] or 0))
         total = sum(r["closing"] or 0 for r in rows)
         totals = {"closing": _r(total), "buckets": [_r(sum(r["buckets"][n] or 0 for r in rows)) for n in range(4)],
@@ -381,10 +442,27 @@ class Statements:
                   "raised": _r(sum(r["raised"] or 0 for r in rows)), "settled": _r(sum(r["settled"] or 0 for r in rows))}
         ledger_balance = led.value(kind, m) or 0.0
         return {"month": m, "months": months, "kind": kind, "currency": workspace.get("base_currency"),
-                "provenance": self.engine.overview._provenance(meta), "as_of": end_s,
+                "provenance": self.engine.overview._provenance(meta), "as_of": end.isoformat(),
                 "ledger_balance": _r(ledger_balance), "difference": _r(ledger_balance - total),
                 "with_party": sum(1 for r in rows if r["party"] != "—"), "rows": rows[:limit], "count": len(rows), "totals": totals,
+                "changes": self._changes(since, changes, moved, limit),
                 "buckets": [{"from": lo, "to": hi} for lo, hi in AGE_BUCKETS]}
+
+    @staticmethod
+    def _changes(since: date | None, rows: list[dict[str, Any]], moved: list[dict[str, Any]], limit: int) -> dict[str, Any]:
+        """What changed since the month end before, over every party; the lists are cut to ``limit``, the totals are not.
+
+        The parties with the most invoiced and settled come first, then those whose balance only grew older: one that
+        paid everything has no balance left to be sorted by."""
+        def total(key: str) -> float:
+            return round(sum(r[key] for r in rows), 2)
+
+        rows.sort(key=lambda r: (-(abs(r["raised"]) + abs(r["settled"])), -sum(abs(b) for b in r["buckets"])))
+        moved.sort(key=lambda d: (-d["amount"], d["date"]))
+        return {"since": since.isoformat() if since else None, "rows": rows[:limit], "count": len(rows),
+                "totals": {**{k: total(k) for k in ("opening", "raised", "settled", "closing", "unapplied")},
+                           "buckets": [round(sum(r["buckets"][n] for r in rows), 2) for n in range(4)]} if since else None,
+                "moved": moved[:limit], "moved_count": len(moved), "moved_total": round(sum(d["amount"] for d in moved), 2)}
 
     # -- anomalies ----------------------------------------------------------------------------------------------------------
     def anomalies(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:

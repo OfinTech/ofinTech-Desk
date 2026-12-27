@@ -75,8 +75,31 @@ overview and the KPI scorecard:
 |---|---|---|
 | Statements | Profit and loss by month (twelve months and year to date, the plan in grey when one is approved, margins under each subtotal); balance sheet at month end (current and non-current assets and liabilities, equity as assets less liabilities, working capital, net debt); cash flow by month (opening, operating, investing, financing, net change, closing, free cash flow, money in and out). Every line opens the accounts behind it. | `GET …/overview/statements?month=&periods=` |
 | Budget vs actual | Each profit and loss line against the approved plan for the month and the year to date, variances marked favourable or not (income over plan, cost under plan), and the accounts that drove the largest cost overruns. | `GET …/overview/budget?month=` |
-| Receivables / Payables | Balances by customer or supplier at the month end, opening, invoiced or billed, settled, closing, aged 0–30, 31–60, 61–90 and 90+ days from the document date (each settlement is applied to that party's oldest open documents first), the oldest open document, and a check against the ledger balance. | `GET …/overview/parties/{receivables|payables}?month=` |
+| Receivables / Payables | Balances by customer or supplier at the month end, opening, invoiced or billed, settled, closing, aged 0–30, 31–60, 61–90 and 90+ days from the document date (each settlement is applied to that party's oldest open documents first), the oldest open document, and a check against the ledger balance. Below it, what changed since the month end before (see [below](#what-changed-since-the-month-end-before)). | `GET …/overview/parties/{receivables|payables}?month=` |
 | Anomalies | Postings in the month that break the pattern of the previous months, above a materiality of 1% of average monthly revenue (at least 500): an unusual amount against the six-month average, a regular posting that is missing, a first posting to an account, the same account, party and amount posted twice within a week (a posting and its reversal are taken away first, so a bill entered to the wrong account and reversed is not one), and one supplier paid the same amount twice within a week: two entries that each take money out of the bank against a payable, the second in the month asked about. | `GET …/overview/anomalies?month=` |
+
+### What changed since the month end before
+
+The Receivables and Payables tabs, the `changes` part of `GET …/overview/parties/{receivables|payables}`, and the
+assistant's `ageing_report` with `changes` set to true give the same figures:
+
+- **By party and in total:** opening, invoiced or billed, settled (payments and credit notes), closing, and the change
+  in each age group and in unapplied payments. Opening + invoiced − settled = closing, to the cent; the changes by age
+  less the change in unapplied payments add up to closing − opening. A party that paid everything in the month is
+  listed. The list shows the 60 parties with the most invoiced and settled and says how many
+  there are; the totals cover all.
+- **Documents that moved to an older age group:** open at both month ends and in an older group at the second, with the
+  party, the journal entry, the date, what is still open, and the group at each date. The groups at the two dates are
+  compared, so a document 31 days old at the end of January and 59 days old at the end of February has not moved. The
+  60 largest are listed, with the number and the total of all. The assistant is given fewer rows of both lists, and is
+  told how many it does not see.
+
+The ledger's first month has no month before it: `changes.since` is null and no change is given. Opening is nil there
+because the ledger holds nothing earlier; a balance taken from a balance sheet belongs to no party and stays in
+`difference`. A payment that found no open document stays unapplied, also when a later document is raised, so that
+document still ages and can be listed as moved although the party owes nothing net. Amounts with a third decimal
+(dinars) are added up in full and shown to two; where rounding alone would miss the sum by a cent, that cent is put on
+the figure that was rounded furthest.
 
 **Year in review** (`GET …/review`) shows the same ledger's year as cards made to be shared, each figure with the
 number of ledger lines behind it; see `docs/YEAR_IN_REVIEW.md`.

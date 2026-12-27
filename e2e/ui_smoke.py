@@ -496,6 +496,12 @@ def run_steps(pg, base, out, xlsx):
     pg.wait_for_selector("text=aged from the invoice date")
     pg.wait_for_selector("table.ledger >> text=Total")
     pg.screenshot(path=str(out / "finance-receivables.png"))
+    # what changed since the month end before: a document that moved opens its journal entry
+    pg.wait_for_selector("h2:has-text('What changed since')")
+    pg.locator("table.ledger td a[href*='overview/entry/']").first.click()
+    pg.wait_for_selector("h1:has-text('Journal entry')")
+    pg.go_back()
+    pg.wait_for_selector("h2:has-text('Invoices that moved to an older age group')")
     pg.get_by_role("tab", name="Budget vs actual").click()
     pg.wait_for_selector("text=There is no plan yet")
     pg.get_by_role("tab", name="Anomalies").click()
