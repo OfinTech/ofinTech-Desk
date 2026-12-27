@@ -58,7 +58,7 @@ account you use before importing.
 
 **Bank items.** Lines that are on the statement but not in the ledger are handled by their description:
 
-- bank charges and fees become an entry: debit bank charges, credit the bank;
+- bank charges and fees, found by those words in the description, become an entry: debit bank charges, credit the bank;
 - interest received becomes an entry: debit the bank, credit interest income;
 - anything else is listed under *To review*, because a person has to find what it is.
 
