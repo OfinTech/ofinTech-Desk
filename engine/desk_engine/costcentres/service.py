@@ -119,7 +119,7 @@ class CostCentres:
         columns = [dict(c) for c in GL_COLUMNS]
         if dataset_id:
             ds = self._ledger(ws_id, dataset_id)
-            ds = replace_rows(self.engine, ws_id, ds["id"], columns, parsed["rows"])
+            ds = replace_rows(self.engine, ws_id, ds["id"], columns, parsed["rows"], replaced_by=user_id)
             self.engine.db.execute("UPDATE datasets SET source_ref = ? WHERE id = ?",
                                    (dumps({"filename": name[:200], "sheet": parsed["sheet"], "kind": "general_ledger"}),
                                     ds["id"]))
@@ -134,7 +134,8 @@ class CostCentres:
         self.engine.audit(ws_id, user_id, action, ds["id"], {"filename": name[:200], "rows": ds["row_count"],
                                                               "kind": "general_ledger"})
         parsed.pop("rows")
-        return parsed | {"dataset": {"id": ds["id"], "name": ds["name"], "row_count": ds["row_count"]}}
+        return parsed | {"dataset": {"id": ds["id"], "name": ds["name"], "row_count": ds["row_count"]},
+                         "closed_months": ds.get("closed_months") or []}
 
     # -- cost centres ----------------------------------------------------------------------------------------------
     def _row(self, ws_id: str, cc_id: str) -> dict[str, Any]:

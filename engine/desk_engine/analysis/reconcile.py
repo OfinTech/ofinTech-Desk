@@ -195,9 +195,16 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
     Each movement has ``date``, ``in`` and ``out`` (one of them zero) and whatever identifies it. Signs follow the
     account holder: ``in`` raises the balance on both sides."""
     def moves(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [dict(x, _dir="in" if x["in"] else "out", _c=_cents(x["in"] or x["out"]),
-                     _party=_party(x), _used=False)
-                for x in items if _cents(x["in"]) or _cents(x["out"])]
+        """The movements by date and then by what they say, never by their place in the file: a statement printed
+        newest first is ticked off as the same one printed oldest first is. ``_n`` is a movement's place in that order."""
+        out = [dict(x, _dir="in" if x["in"] else "out", _c=_cents(x["in"] or x["out"]),
+                    _party=_party(x), _used=False)
+               for x in items if _cents(x["in"]) or _cents(x["out"])]
+        out.sort(key=lambda x: (x["date"], str(x.get("entry") or ""), x["_dir"], x["_c"], x["_party"],
+                                str(x.get("text") or "")))
+        for n, x in enumerate(out):
+            x["_n"] = n
+        return out
     s_moves, b_moves = moves(statement), moves(book)
     open_book: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for b in b_moves:
@@ -219,7 +226,7 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
     def clean(x: dict[str, Any]) -> dict[str, Any]:
         return {k: v for k, v in x.items() if not k.startswith("_")}
     grouped_matches, ambiguous_groups, cut_short = _run_grouped_passes(left, open_book, window, clean)
-    book_only = sorted((b for pool in open_book.values() for b in pool), key=lambda x: (x["date"], str(x.get("entry"))))
+    book_only = sorted((b for pool in open_book.values() for b in pool), key=lambda x: x["_n"])
     bank_only = left
 
     def total(items: list[dict[str, Any]], key: str) -> float:
@@ -439,7 +446,7 @@ def _grouped_pass(targets: list[dict[str, Any]], by_day_party: dict[tuple[str, s
             if len(sols) >= 2:
                 break
         if len(sols) == 1 and not hit_limit and not left_out:
-            chosen = sorted(sols[0], key=lambda x: (x["date"], str(x.get("entry") or ""), x.get("row", 0)))
+            chosen = sorted(sols[0], key=lambda x: x["_n"])
             take(t, chosen)
             why, days = _explain_group(t, chosen, kind=kind)
             group = [clean(x) for x in chosen]
@@ -478,7 +485,7 @@ def _run_grouped_passes(left: list[dict[str, Any]], open_book: dict[tuple[str, i
         for key, parties in buckets.items():
             day: dict[str, tuple[list[dict[str, Any]], list[int]]] = {}
             for name, lst in parties.items():
-                lst.sort(key=lambda x: (x["_c"], x["date"], str(x.get("entry") or ""), x.get("row", 0)))
+                lst.sort(key=lambda x: (x["_c"], x["_n"]))
                 day[name] = (lst, [x["_c"] for x in lst])
             out[key] = day
         return out
@@ -497,11 +504,10 @@ def _run_grouped_passes(left: list[dict[str, Any]], open_book: dict[tuple[str, i
 
     book_lines = [b for pool in open_book.values() for b in pool]
     grouped, ambiguous, cut_short = _grouped_pass(
-        sorted(left, key=lambda x: (x["date"], x.get("row", 0), x["_c"])), index(book_lines), near_days,
+        sorted(left, key=lambda x: x["_n"]), index(book_lines), near_days,
         target_is_bank=True, budget=budget, clean=clean, take=take_book)
     left[:] = [s for s in left if not s["_used"]]
-    more = sorted((b for b in book_lines if not b["_used"]),
-                  key=lambda x: (x["date"], str(x.get("entry") or ""), x["_c"]))
+    more = sorted((b for b in book_lines if not b["_used"]), key=lambda x: x["_n"])
     g2, a2, c2 = _grouped_pass(more, index(left), near_days, target_is_bank=False, budget=budget,
                                clean=clean, take=take_bank)
     left[:] = [s for s in left if not s["_used"]]

@@ -4,6 +4,7 @@ export the approved journal and the close pack, and close the month."""
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -102,11 +103,17 @@ class LineChange(BaseModel):
     account_code: str | None = Field(default=None, max_length=40)
 
 
+class PeriodIn(BaseModel):
+    start: date
+    end: date
+
+
 class ItemIn(BaseModel):
     status: Literal["proposed", "approved", "rejected", "open", "explained", "reviewed"] | None = None
     note: str | None = Field(default=None, max_length=1000)
     amount: float | None = Field(default=None, gt=0, le=1e12)
     lines: list[LineChange] | None = Field(default=None, max_length=10)
+    period: PeriodIn | None = None          # the months a prepayment covers, first and last day
 
 
 @router.patch("/api/w/{ws}/close/{rid}/items/{iid}", role="editor", body=ItemIn)

@@ -17,6 +17,7 @@ from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Invalid, NotFound
 from . import compute
 from .pack import ENTRY_KINDS
+from .period import MAX_YEARS
 from .statement import read_statements, reconcile, statement_proposals, turned
 
 if TYPE_CHECKING:
@@ -51,7 +52,9 @@ class Close:
     def overview(self, ws_id: str) -> dict[str, Any]:
         ledgers = self.engine.costcentres.ledgers(ws_id)
         runs = self.engine.db.all("SELECT r.id, r.dataset_id, r.month, r.status, r.result, r.prepared_at, r.prepared_via, "
-                                  "r.closed_at, u.name AS closed_by_name FROM close_runs r LEFT JOIN users u ON "
+                                  "r.closed_at, u.name AS closed_by_name, (SELECT COUNT(*) FROM close_changes x WHERE "
+                                  "x.run_id = r.id AND x.created_at > COALESCE(r.prepared_at, 0)) AS ledger_changes "
+                                  "FROM close_runs r LEFT JOIN users u ON "
                                   "u.id = r.closed_by WHERE r.workspace_id = ? ORDER BY r.month DESC, r.created_at DESC",
                                   (ws_id,))
         names = {x["id"]: x["name"] for x in ledgers}
@@ -123,7 +126,8 @@ class Close:
             first, last = (min(months), max(months)) if months else ("—", "—")
             raise Invalid(f"The ledger “{ds['name']}” has no lines in {month} (it covers {first} to {last}).",
                           code="month_not_in_ledger")
-        res = compute.prepare(lines, chosen, month, materiality=settings.get("materiality"))
+        res = compute.prepare(lines, chosen, month, materiality=settings.get("materiality"),
+                              answers=self._periods_given(run))
         accts = compute.Accounts(lines, chosen)
         fresh: list[dict[str, Any]] = [*res["proposals"], *res["variances"], *res["unbilled"]]
         stmt = loads(run.get("statement"), None) if run.get("statement") else None
@@ -164,6 +168,21 @@ class Close:
         self.engine.db.update("close_runs", run["id"], {
             "settings": dumps(settings), "result": dumps(result), "prepared_by": user_id, "prepared_via": via,
             "prepared_at": now(), "updated_at": now()})
+
+    def _periods_given(self, run: dict[str, Any]) -> dict[str, tuple[date, date] | None]:
+        """What people said about prepayments in any close of this ledger, so that a period is asked for once. None:
+        the question was rejected in another month's close."""
+        out: dict[str, tuple[date, date] | None] = {}
+        for r in self.engine.db.all(
+                "SELECT i.run_id, i.key, i.status, i.data FROM close_items i JOIN close_runs r ON r.id = i.run_id WHERE "
+                "r.workspace_id = ? AND r.dataset_id = ? AND i.kind = 'prepayment' ORDER BY i.updated_at",
+                (run["workspace_id"], run["dataset_id"])):
+            p = (loads(r["data"], {}) or {}).get("prepaid") or {}
+            if p.get("by") == "person":
+                out[r["key"]] = (date.fromisoformat(p["start"]), date.fromisoformat(p["end"]))
+            elif p.get("needs") == "period" and r["status"] == "rejected" and r["run_id"] != run["id"]:
+                out[r["key"]] = None
+        return out
 
     def _reconcile(self, lines: list[dict[str, Any]], accts: compute.Accounts, res: dict[str, Any],
                    stmt: dict[str, Any], month: str, parsed: dict[str, Any]) -> dict[str, Any] | None:
@@ -229,7 +248,7 @@ class Close:
                 counts[k] = counts.get(k, 0) + 1
         if not counts:
             return None
-        a = accts.info[max(counts, key=lambda k: counts[k])]
+        a = accts.info[max(sorted(counts), key=lambda k: counts[k])]      # as many lines each: the first by code
         return {"key": a["key"], "code": a["code"], "name": a["name"]}
 
     def _merge(self, ws_id: str, run_id: str, fresh: list[dict[str, Any]]) -> None:
@@ -249,11 +268,13 @@ class Close:
                     "status": first_status, "position": pos, "data": dumps(f), "created_at": ts, "updated_at": ts})
                 continue
             data = loads(old["data"], {}) or {}
-            if data.get("edited"):  # keep what a person changed: amount and accounts
+            if data.get("edited") and f.get("lines"):  # keep what a person changed: amount and accounts
                 f = f | {"lines": data["lines"], "amount": data["amount"], "edited": True, "warning": data.get("warning")}
             status = old["status"]
             if status == "resolved":
                 status = data.get("was") or first_status
+            if f["kind"] == "prepayment" and status == "approved" and f["amount"] != data.get("amount"):
+                status = "proposed"     # what was approved is not what is proposed now
             self.engine.db.update("close_items", old["id"], {"data": dumps(f), "position": pos, "status": status,
                                                              "updated_at": ts})
         for key, old in existing.items():
@@ -414,6 +435,11 @@ class Close:
             raise Conflict("The ledger no longer calls for this item.", code="resolved")
         data = loads(item["data"], {}) or {}
         sets: dict[str, Any] = {"updated_at": now()}
+        if body.get("period"):
+            return self._set_period(ws_id, user_id, run, item, data, body["period"])
+        if item["kind"] == "prepayment" and not data["lines"] and (
+                body.get("status") == "approved" or "amount" in body or "lines" in body):
+            raise Invalid("There is no entry to approve yet: the item says what is missing.", code="no_entry")
         note = body.get("note")
         if note is not None:
             sets["note"] = str(note).strip()[:1000] or None
@@ -463,6 +489,25 @@ class Close:
                                                                   "status": sets.get("status"), "month": run["month"]})
         return self.view(ws_id, run_id)
 
+    def _set_period(self, ws_id: str, user_id: str, run: dict[str, Any], item: dict[str, Any], data: dict[str, Any],
+                    period: dict[str, date]) -> dict[str, Any]:
+        """The months a prepayment covers, given by a person. The entry is worked out again and still needs approval."""
+        start, end = period["start"], period["end"]
+        if item["kind"] != "prepayment":
+            raise Invalid("Only a prepayment has a period.")
+        if item["status"] != "proposed":
+            raise Conflict("Return the entry to proposed before changing it.", code="approved")
+        if end < start or start.year < 2000 or end.year - start.year > MAX_YEARS:
+            raise Invalid(f"The last day comes after the first, within {MAX_YEARS} years.", code="bad_period")
+        data["prepaid"] |= {"by": "person", "start": start.isoformat(), "end": end.isoformat()}
+        data.pop("edited", None)
+        self.engine.db.update("close_items", item["id"], {"data": dumps(data), "updated_at": now()})
+        self.engine.audit(ws_id, user_id, "close.item", item["id"], {
+            "run_id": run["id"], "kind": "prepayment", "status": None, "month": run["month"],
+            "period": [start.isoformat(), end.isoformat()]})
+        self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
+        return self.view(ws_id, run["id"])
+
     def set_status(self, ws_id: str, user_id: str, run_id: str, status: str, note: str | None = None) -> dict[str, Any]:
         run = self._run(ws_id, run_id)
         if status not in ("open", "closed"):
@@ -486,6 +531,8 @@ class Close:
 
     # -- reading -----------------------------------------------------------------------------------------------------
     def view(self, ws_id: str, run_id: str) -> dict[str, Any]:
+        from .changed import since_prepared
+
         run = self._run(ws_id, run_id)
         result = loads(run["result"], {}) or {}
         stmt = loads(run["statement"], None) if run["statement"] else None
@@ -525,6 +572,7 @@ class Close:
             "prepared_at_text": datetime.fromtimestamp(run["prepared_at"], tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
             if run["prepared_at"] else None,
             "closed_at": run["closed_at"], "closed_by_name": names.get(run["closed_by"]),
+            "ledger_changes": since_prepared(self.engine, run),
         }
 
     def summary_text(self, view: dict[str, Any]) -> str:

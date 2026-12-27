@@ -131,6 +131,21 @@ class Analyse(unittest.TestCase):
     def analysis(self, **cc: object) -> Analysis:
         return Analysis(ledger_lines(), CC | cc, as_of=date(2026, 9, 20))
 
+    def test_a_payment_settles_the_bills_from_before_the_start_first(self) -> None:
+        # B-1 (11,500, of 10 May) is before the start. PAY-1 of 5 June settles it, and PAY-2 pays 10,000 of B-2's
+        # 23,000. Without B-1, PAY-1 would leave nothing of itself and a later bill could be shown as paid by it.
+        ledger = ledger_lines()
+        early = [ln | {"date": "2026-06-20"} if ln["entry"] == "PAY-1" else ln for ln in ledger]     # after B-2
+        for lines in (ledger, early):
+            c = Analysis(lines, CC | {"start_date": "2026-06-01"}, as_of=date(2026, 9, 20)).cash()
+            paid = round(20000 * 10000 / 23000, 2)
+            self.assertEqual((c["through_payables"], c["paid_through_payables"]), (20000.0, paid))
+            self.assertEqual((c["unpaid"], c["accrual_cost"]), (round(20000 - paid, 2), 30500.0))
+        # an entry before the start with the number of one after it is another entry
+        again = [ln | {"entry": "CASH-1"} if ln["entry"] == "B-1" else ln for ln in ledger]
+        c = Analysis(again, CC | {"start_date": "2026-06-01"}, as_of=date(2026, 9, 20)).cash()
+        self.assertEqual((c["paid_direct"], c["paid_through_payables"]), (6000.0, paid))
+
     def test_rules_and_untagged_share(self) -> None:
         t = self.analysis().totals()
         self.assertEqual(t["cost"], 40500.0)          # 10,000 + 20,000 + 6,000 + 9,000 × 50%
