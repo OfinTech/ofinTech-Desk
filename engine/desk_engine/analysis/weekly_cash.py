@@ -31,7 +31,7 @@ from statistics import median
 from typing import Any
 
 from ..errors import Invalid
-from .ledger import Ledger, month_of, open_item_order
+from .ledger import EntryKey, Ledger, month_of, open_item_order
 from .roles import account_key
 
 WEEKS = 13
@@ -67,16 +67,16 @@ def _week(d: date, as_of: date) -> int:
     return math.ceil((d - as_of).days / 7)
 
 
-def _cash_by_entry(led: Ledger, last: str) -> dict[str, float]:
+def _cash_by_entry(led: Ledger, last: str) -> dict[EntryKey, float]:
     """Net movement on bank and cash accounts in each entry (positive is money in)."""
-    net: dict[str, float] = defaultdict(float)
+    net: dict[EntryKey, float] = defaultdict(float)
     for ln in led.lines:
         if ln["date"] <= last and led.role_of(ln) == "cash":
-            net[ln["entry"]] += ln["debit"] - ln["credit"]
+            net[led.entry_of(ln)] += ln["debit"] - ln["credit"]
     return net
 
 
-def open_items(led: Ledger, kind: str, as_of: date, cash: dict[str, float]) -> dict[str, dict[str, Any]]:
+def open_items(led: Ledger, kind: str, as_of: date, cash: dict[EntryKey, float]) -> dict[str, dict[str, Any]]:
     """What each party still owes (receivables) or is owed (payables) at ``as_of``, document by document, and how
     long its settled documents took.
 
@@ -108,7 +108,7 @@ def open_items(led: Ledger, kind: str, as_of: date, cash: dict[str, float]) -> d
                 take = min(doc["left"], left)
                 doc["left"] -= take
                 left -= take
-                if abs(cash.get(ln["entry"], 0.0)) > 0.005:
+                if abs(cash.get(led.entry_of(ln), 0.0)) > 0.005:
                     p["paid"].append({"raised": doc["date"], "paid": ln["date"], "amount": take,
                                       "document": (doc["date"], doc["entry"])})
             if left > 0.005:
@@ -162,13 +162,13 @@ def _place(parties: dict[str, dict[str, Any]], as_of: date, terms: int) -> dict[
             "parties": by_party[:MAX_PARTIES], "items": items[:MAX_ITEMS], "more_items": max(0, len(items) - MAX_ITEMS)}
 
 
-def _direct_payments(led: Ledger, last: str, cash: dict[str, float]) -> tuple[dict[tuple[str, str], dict[str, Any]], dict[str, dict[str, float]]]:
+def _direct_payments(led: Ledger, last: str, cash: dict[EntryKey, float]) -> tuple[dict[tuple[str, str], dict[str, Any]], dict[str, dict[str, float]]]:
     """Payments made straight from the bank, by the account and party they went to; and, by month, what moved through
     the bank that the open invoices and bills do not explain."""
-    lines: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    lines: dict[EntryKey, list[dict[str, Any]]] = defaultdict(list)
     for ln in led.lines:
-        if ln["date"] <= last and abs(cash.get(ln["entry"], 0.0)) > 0.005:
-            lines[ln["entry"]].append(ln)
+        if ln["date"] <= last and abs(cash.get(led.entry_of(ln), 0.0)) > 0.005:
+            lines[led.entry_of(ln)].append(ln)
     keys: dict[tuple[str, str], dict[str, Any]] = {}
     seen: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for ref, lns in lines.items():
@@ -192,7 +192,7 @@ def _direct_payments(led: Ledger, last: str, cash: dict[str, float]) -> tuple[di
         acct = account_key(to["account_code"], to["account"])
         k = keys.setdefault((acct, party), {"account": led.names.get(acct, to["account"]), "party": party,
                                             "payments": defaultdict(list)})
-        k["payments"][m].append({"date": day, "entry": ref, "amount": round(-net, 2)})
+        k["payments"][m].append({"date": day, "entry": ref[0], "amount": round(-net, 2)})
     return keys, seen
 
 
@@ -220,7 +220,7 @@ def _rhythm(paid: list[dict[str, Any]], start: date, as_of: date) -> tuple[int, 
     return None
 
 
-def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[str, float]) -> dict[str, Any] | None:
+def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[EntryKey, float]) -> dict[str, Any] | None:
     """Payments that recur and are carried forward, with the entries each was found from; payments made every month
     for amounts too far apart to carry; and the monthly averages of what the forecast does not contain.
 

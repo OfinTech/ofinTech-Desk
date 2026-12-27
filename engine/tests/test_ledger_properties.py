@@ -26,6 +26,7 @@ import os
 import unittest
 from collections import defaultdict
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 from desk_engine.agent.tools import ToolContext, registry
@@ -34,6 +35,9 @@ from desk_engine.analysis.kpis import Evaluator, definitions
 from desk_engine.analysis.ledger import MEASURES, Ledger
 from desk_engine.analysis.roles import ASSET_ROLES, BALANCE_ROLES, PL_ROLES
 from desk_engine.analysis.runway import add_months, cash_runway
+from desk_engine.analysis.weekly_cash import _cash_by_entry, open_items
+from desk_engine.costcentres.analysis import Analysis
+from desk_engine.costcentres.rules import prepare
 
 from .helpers import Harness
 
@@ -95,6 +99,16 @@ class Lines(list[dict[str, Any]]):
 
     def reordered(self, order: list[int]) -> Lines:
         return Lines({**self[at], "row": row} for row, at in enumerate(order))
+
+
+def numbered_from_one(lines: Lines) -> Lines:
+    """The same entries, numbered from 1 again every month."""
+    numbers: dict[str, list[str]] = {}
+    for ln in sorted(lines, key=lambda x: x["entry"]):
+        month = numbers.setdefault(ln["date"][:7], [])
+        if ln["entry"] not in month:
+            month.append(ln["entry"])
+    return Lines({**ln, "entry": f"{numbers[ln['date'][:7]].index(ln['entry']) + 1:03d}"} for ln in lines)
 
 
 def ledger_of(*entries: tuple[str, list[Posting]]) -> Lines:
@@ -202,6 +216,25 @@ class EveryLedger(unittest.TestCase):
                 self.assertEqual(a.keys(), b.keys(), (role, m))
                 for key in a:
                     self.assertCents(a[key], b[key], (key, m))
+
+    @every(ledgers())
+    def test_entry_numbers_that_start_again_every_month_change_nothing(self, lines: Lines) -> None:
+        renumbered = numbered_from_one(lines)
+        one, other = Ledger(lines, {}), Ledger(renumbered, {})
+        for m in one.months:
+            for name in MEASURES:
+                self.assertCents(one.value(name, m) or 0.0, other.value(name, m) or 0.0, (name, m))
+        day = date.fromisoformat(one.last_date)
+        for kind in ("receivables", "payables"):
+            a, b = (open_items(led, kind, day, _cash_by_entry(led, led.last_date)) for led in (one, other))
+            self.assertEqual({p: [(x["raised"], x["paid"], x["amount"]) for x in v["paid"]] for p, v in a.items()},
+                             {p: [(x["raised"], x["paid"], x["amount"]) for x in v["paid"]] for p, v in b.items()})
+        for key in chart(one):
+            a, b = (account_activity(led, key, one.months[0], one.months[-1]) for led in (one, other))
+            self.assertEqual((a["paid_from_bank"], a["received_into_bank"]), (b["paid_from_bank"], b["received_into_bank"]), key)
+        everything = {"rules": {"include": [{"accounts": ["1", "5", "6", "7"]}]}, "include_assets": True}
+        a, b = (Analysis([prepare(dict(ln)) for ln in x], everything, as_of=day).cash() for x in (lines, renumbered))
+        self.assertEqual(a, b)
 
     @every(ledgers())
     def test_the_effects_of_profit_drivers_add_up_to_the_change_in_net_profit(self, lines: Lines) -> None:
@@ -321,6 +354,26 @@ class KnownCounterExamples(unittest.TestCase):
                           ("2026-01-20", [("2000", 10000, "Larkspur Fittings"), ("2000", 10000, "Tern Carriers"),
                                           ("1000", -20000, None)]))
         self.assertEqual(self.flows(lines), self.flows(lines.reordered([0, 1, 2, 3, 5, 4, 6])))
+
+    def test_an_entry_with_lines_on_both_sides_of_a_month_end_stays_one(self) -> None:
+        lines = ledger_of(("2026-01-31", [("6100", 5000, None)]), ("2026-02-01", [("1000", -5000, None)]))
+        for ln in lines:
+            ln["entry"] = "JV-1"
+        self.assertEqual(Ledger(lines, {}).value("ocf", "2026-01"), -50.0)
+
+    def test_the_page_of_an_entry_shows_the_one_of_its_month(self) -> None:
+        h = Harness()
+        self.addCleanup(h.close)
+        ws = h.setup_workspace(with_model=False)
+        up = h.api("POST", f"/api/w/{ws}/imports", files={"file": ("gl.csv", numbered_from_one(ledger_of(
+            ("2026-01-05", [("6100", 5000, None), ("1000", -5000, None)]),
+            ("2026-02-05", [("6000", 7000, None), ("1000", -7000, None)]))).csv().encode())})
+        ds = h.api("POST", f"/api/w/{ws}/imports/{up['upload_id']}/commit", json={"name": "GL", "sheet": None, "header_row": 0})
+        h.api("PUT", f"/api/w/{ws}/analysis/ledger", expect=None, json={"dataset_id": ds["id"]})
+        for query, day in (("?month=2026-01", "2026-01-05"), ("?month=2026-02", "2026-02-05"), ("", "2026-02-05")):
+            page = h.api("GET", f"/api/w/{ws}/overview/entries/1{query}")
+            self.assertEqual({ln["date"] for ln in page["lines"]}, {day}, query)
+        self.assertEqual(h.api("GET", f"/api/w/{ws}/ledger/entries")["count"], 2)
 
     def runway(self, lines: Lines) -> tuple[float | None, float | None]:
         led = Ledger(lines, {})

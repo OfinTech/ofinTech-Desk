@@ -39,6 +39,10 @@ class Pure(unittest.TestCase):
         self.assertIsNotNone(r)
         self.assertAlmostEqual(f.npv(r, cfs), 0, places=6)
 
+    def test_a_long_series_that_newton_overshoots_still_has_an_irr(self) -> None:
+        # 10 a period for each 1 put in, 300 times over: as good as for ever, so the rate is 100 / 10
+        self.assertAlmostEqual(f.irr_analysis([-10] + [100] * 300)["irr"], 10, places=6)
+
     def test_two_sign_changes_without_any_root(self) -> None:
         info = f.irr_analysis([-100, 50, -200])            # NPV is negative at every rate above -100%
         self.assertEqual(info["status"], "none")
@@ -82,6 +86,13 @@ class Tools(unittest.TestCase):
         self.assertEqual(o.data["xirr_status"], "multiple")
         self.assertIn("not unique", o.text)
 
+    def test_several_xirrs_are_found_in_any_order_of_the_dates(self) -> None:
+        flows = [("2025-01-01", -1000), ("2026-01-01", 2300), ("2027-01-01", -1320)]     # exactly 10% and 20%
+        for order in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (2, 1, 0)):
+            out = self.run_tool("calc_xnpv_xirr", {"dates": [flows[i][0] for i in order],
+                                                     "cashflows": [flows[i][1] for i in order]})
+            self.assertEqual([round(r, 6) for r in out.data.get("xirrs", [])], [0.1, 0.2], order)
+
     def test_rates_must_be_decimal_fractions(self) -> None:
         cases = [("calc_sales_tax", {"amount": 100, "rate": 15, "amount_includes_tax": False}),
                  ("calc_loan_schedule", {"principal": 1000, "annual_rate": 6.5, "periods": 12}),
@@ -105,6 +116,23 @@ class Tools(unittest.TestCase):
             self.assertIsNone(o.data)
         o = self.run_tool("calc_depreciation", {"cost": 1000, "salvage_value": 1000, "useful_life_years": 2})
         self.assertEqual([row[1] for row in o.data], [0.0, 0.0])      # equal: nothing to depreciate, still valid
+
+    def test_arithmetic_does_not_round_a_small_figure_away(self) -> None:
+        out = self.run_tool("calc_arithmetic", {"steps": [
+            {"label": "Tax", "operation": "multiply", "values": [1000, 0.0825]},
+            {"label": "Fee rate", "operation": "divide", "values": [45, 12000]},
+            {"label": "Rate", "operation": "divide", "values": [1, 1.27]},
+            {"label": "Back", "operation": "divide", "values": [1, 0.92]},
+            {"label": "Half", "operation": "divide", "values": [1, 2]},
+            {"label": "Third", "operation": "divide", "values": [100, 3]}]})
+        self.assertEqual(out.text.splitlines(), [
+            "Tax: multiply(1,000.00, 0.0825) = 82.50",
+            "Fee rate: divide(45.00, 12,000.00) = 0.00 (0.00375 to four significant figures)",
+            "Rate: divide(1.00, 1.27) = 0.79 (0.7874 to four significant figures)",
+            "Back: divide(1.00, 0.92) = 1.09 (1.087 to four significant figures)",
+            "Half: divide(1.00, 2.00) = 0.50", "Third: divide(100.00, 3.00) = 33.33"])
+        self.assertEqual([v for _, v in out.data], [82.5, 0.00375, 0.7874, 1.087, 0.5, 33.33])
+        self.assertEqual(out.blocks[0]["columns"][1]["format"], "exact")     # the table shows them as they are
 
     def test_growth_from_a_negative_or_zero_base(self) -> None:
         o = self.run_tool("calc_growth", {"values": [-100, -50]})

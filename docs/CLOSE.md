@@ -4,6 +4,7 @@
 
 - costs that come every month and are missing;
 - costs paid once for several months, and this month's share of them;
+- the depreciation charged against a register of the fixed assets;
 - the bank against its statement;
 - what moved more than usual;
 - regular customers who were not invoiced.
@@ -96,6 +97,48 @@ proposal names the entry it comes from, the months it covers, the words they wer
 - **Reject** needs a reason, which is kept in the close pack.
 - Before approving, the amount and the accounts can be changed; the change is kept across refreshes.
 - **Undo** returns an entry to *proposed*.
+
+## Fixed assets
+
+The close rebuilds a register from what was posted to the accounts whose role is *fixed assets* (Financial analysis →
+Account roles), and holds the depreciation charged against it. **A difference is shown. No entry is proposed from it, and
+readiness does not change.**
+
+Each debit on such an account is a line of the register: the entry, the day, the cost, this month's depreciation, the
+accumulated depreciation and the book value. It opens into the lines of its entry. An addition to an asset is a line of its
+own, with its own full life. An account with a depreciation word in its name holds accumulated depreciation, not cost.
+
+**What a person gives.** The ledger does not say these, so they are asked for and never assumed. Until they are given there
+is no figure to compare with, and the page says what is missing. Each answer is kept with who gave it and when, holds for
+every close of the ledger, and is written to the audit log.
+
+| Asked for | Answer |
+|---|---|
+| How a class (one cost account) is depreciated | Straight line, with the life in months, the residual value as a share of the cost and the first month; or not depreciated, as land. |
+| When an asset in an opening balance was bought | The day, on or before that of the balance. A synced balance sheet gives the balances from before a synced ledger. |
+| Which asset a credit is for, when it is not the whole cost of exactly one | The line it is taken from. |
+
+**The months.** Shares are worked out as those of a prepayment: equal for whole months, rounded to the cent, the last month
+takes the rest. The first month settles the month of sale too:
+
+| First month | Bought on 16 April, 1,000.00 a month | Sold on 10 April |
+|---|---|---|
+| by days | 500.00 in April (15 of 30 days) | 300.00 in April (9 of 30 days) |
+| a full month | 1,000.00 in April | nothing in April |
+| from the month after | nothing in April | 1,000.00 in April |
+
+**What is compared.**
+
+- *Charged in the month:* credits on accumulated depreciation against a cost, or on the asset's own account against
+  depreciation, less what was taken back. The last 36 months are listed. The result is *agrees*, *too low*, *too high*,
+  *twice the amount* (in more than one entry) or *not charged*. One cent for each line of the register is rounding.
+- *Accumulated at the month end:* the register against the balance of the accounts. A month made good later shows as a
+  difference in both months and not here.
+- *Cost:* the register against the balance of each account. A credit that has no asset yet is the difference.
+- A class is compared with the accumulated depreciation account that shares most words with its name; the classes without
+  one are compared together. Depreciation cost that went to neither is named.
+- *Sales:* what was received, the depreciation taken out and the gain or loss, as the register works them out and as the
+  ledger has them, when one entry holds the whole sale.
 
 ## The bank statement
 
@@ -192,9 +235,22 @@ and give the balance the statement starts from as well as the one it ends on. Al
 - Figures are added up with every decimal the bank wrote; the close then works to the cent, also for a currency with
   three decimals.
 
+**A workbook with several accounts.** Keep one statement on each sheet. The close lists the sheets it read and
+any it skipped, including empty sheets and summaries. Check the list before matching. Leave the bank account
+and closing balance blank when uploading a workbook with several statements. Choose a statement sheet, select
+its bank account, enter a closing balance if needed and click **Apply**. Repeat for each sheet. Each account can
+be used once. For a sheet from another month, choose **Leave out this sheet**. This frees its account and
+removes the sheet from the checks, proposed entries and close pack. Keep at least one sheet. To bring a sheet
+back, select it, choose **Include this sheet** and choose its account again.
+
+The close pack and assistant show each reconciliation separately. Oversight counts the matches and unmatched
+items across the assigned sheets. Once all included sheets have an account and a closing balance, it shows
+the sum of the absolute differences for several accounts, so a shortfall cannot cancel a surplus. For one
+account the difference keeps its sign.
+
 **Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount
-(to the cent) dated within five days, nearest first. With several bank accounts, choose which one the statement
-belongs to; the default is the account with the most lines in the month.
+(to the cent) dated within five days, nearest first. For a single statement, the default is the account with
+the most lines in the month. You can choose a different one.
 
 **The reconciliation:**
 
@@ -244,7 +300,7 @@ An administrator can:
 
 Editors prepare, upload statements, decide entries and explain variances.
 
-Every step is audited: `close.prepare`, `close.statement`, `close.item`, `close.closed`, `close.reopened`,
+Every step is audited: `close.prepare`, `close.statement`, `close.item`, `close.assets`, `close.closed`, `close.reopened`,
 `close.ledger_changed` (next section) and `close.delete`. Outgoing webhooks can subscribe to the `close` event group.
 
 ## When the ledger changes after the close
@@ -302,4 +358,8 @@ The assistant has two tools:
   moved, does not stop the shares. Nothing is said about a prepayment whose months are over and were never charged.
 - A line without an entry number cannot show which cost a prepayment was moved to, so shares posted that way are taken
   for credits.
+- Fixed assets: only the straight-line method. A new life or method applies to all months, also those before the change.
+  An opening balance is one line with one day of purchase. Revaluations and impairments are not known as such. The
+  register is on the page and not in the close pack. When depreciation is missing altogether, the entry proposed is still
+  last month's amount (*Missing recurring costs*), not that of the register.
 - The checks are arithmetic on the ledger. They do not replace a review of the accounts or an audit.

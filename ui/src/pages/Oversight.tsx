@@ -27,7 +27,7 @@ const ANOMALY: Record<string, string> = {
 const ACTION: Record<string, string> = {
   "dataset.import": N("imported a ledger"), "close.prepare": N("prepared a close"), "close.item": N("decided a close item"),
   "close.statement": N("added a bank statement"), "close.closed": N("closed a month"), "close.reopened": N("reopened a month"),
-  "close.ledger_changed": N("changed a closed month in the ledger"),
+  "close.assets": N("said how fixed assets are depreciated"), "close.ledger_changed": N("changed a closed month in the ledger"),
   "account_roles.update": N("confirmed account roles"), "forecast.create": N("created a forecast"), "forecast.plan": N("made a forecast the plan"),
   "document.add": N("added a document"), "file.create": N("created a file"), "file.edit": N("edited a file"), "file.review": N("reviewed a file"),
   "memory.save": N("saved a memory"), "tool.run": N("ran a tool"), "user.login": N("signed in"), "workspace.create": N("created the workspace"),
@@ -86,7 +86,8 @@ export function OversightPage(): ReactNode {
                   <td className="num">{r.score === null ? "—" : `${r.score}%`}</td>
                   <td className="num">{r.open_items ?? "—"}</td>
                   <td className="small">{!r.run_id ? "—" : !r.statement ? <span className="muted">{tr("no statement")}</span>
-                    : <>{tr("{0} of {1} matched", { 0: r.matched, 1: r.statement_lines })}{(r.statement_only || r.ledger_only) ? <span className="neg"> · {tr("{0} unmatched", { 0: r.statement_only + r.ledger_only })}</span> : ""}
+                    : <>{r.unassigned > 0 && <div className="neg">{tr("Sheets without an account: {0}", { 0: r.unassigned })}</div>}
+                      {(!r.unassigned || r.statement_lines > 0) && tr("{0} of {1} matched", { 0: r.matched, 1: r.statement_lines })}{(r.statement_only || r.ledger_only) ? <span className="neg"> · {tr("{0} unmatched", { 0: r.statement_only + r.ledger_only })}</span> : ""}
                       {r.unexplained !== null && r.unexplained !== undefined && Math.abs(r.unexplained) >= 0.01 && <span className="neg"> · {tr("{0} unexplained", { 0: fmtMoney(r.unexplained, cur) })}</span>}</>}</td>
                   <td className="small muted">{r.closed_by ? `${r.closed_by} · ${fmtDate(r.closed_at)}` : r.prepared_at ? tr("prepared {0}", { 0: fmtRelative(r.prepared_at) }) : "—"}</td>
                 </tr>
@@ -103,14 +104,15 @@ export function OversightPage(): ReactNode {
           <h2 className="h3">{tr("Unmatched bank items")}</h2>
           {!o.unmatched ? <p className="muted small">{tr("No bank statement has been matched yet. Add one to a month-end close.")}</p> : <>
             <p className="small muted">{tr("{0}: {1} of {2} statement lines matched to the ledger.", { 0: monthName(o.unmatched.month), 1: o.unmatched.matched, 2: o.unmatched.statement_lines })}
+              {o.unmatched.unassigned > 0 && <> {tr("Sheets without an account: {0}", { 0: o.unmatched.unassigned })}</>}
               {" "}<a href={`#/close/${o.unmatched.run_id}`}>{tr("Open the close")}</a></p>
             {o.unmatched.statement_only.length > 0 && <><div className="small" style={{ marginTop: 8 }}><b>{tr("On the statement, not in the ledger")}</b> <span className="muted">{fmtMoney(o.unmatched.statement_only_total, cur)}</span></div>
-              <ul className="plain small">{o.unmatched.statement_only.slice(0, 6).map((s: any, i: number) => <li key={i} className="spread"><span>{fmtDate(s.date)} · {s.description || "—"}</span><span className="num">{fmtMoney(s.amount, cur)}</span></li>)}
+              <ul className="plain small">{o.unmatched.statement_only.slice(0, 6).map((s: any, i: number) => <li key={i} className="spread"><span>{s.sheet && `${s.sheet} · `}{fmtDate(s.date)} · {s.description || "—"}</span><span className="num">{fmtMoney(s.amount, cur)}</span></li>)}
                 {o.unmatched.statement_only.length > 6 && <li className="muted xs">{tr("and {0} more", { 0: o.unmatched.statement_only.length - 6 })}</li>}</ul></>}
             {o.unmatched.ledger_only.length > 0 && <><div className="small" style={{ marginTop: 8 }}><b>{tr("In the ledger, not on the statement")}</b> <span className="muted">{fmtMoney(o.unmatched.ledger_only_total, cur)}</span></div>
-              <ul className="plain small">{o.unmatched.ledger_only.slice(0, 6).map((s: any, i: number) => <li key={i} className="spread"><span>{fmtDate(s.date)} · {s.entry} · {s.description || s.party || "—"}</span><span className="num">{fmtMoney(s.amount, cur)}</span></li>)}
+              <ul className="plain small">{o.unmatched.ledger_only.slice(0, 6).map((s: any, i: number) => <li key={i} className="spread"><span>{s.sheet && `${s.sheet} · `}{fmtDate(s.date)} · {s.entry} · {s.description || s.party || "—"}</span><span className="num">{fmtMoney(s.amount, cur)}</span></li>)}
                 {o.unmatched.ledger_only.length > 6 && <li className="muted xs">{tr("and {0} more", { 0: o.unmatched.ledger_only.length - 6 })}</li>}</ul></>}
-            {o.unmatched.statement_only.length + o.unmatched.ledger_only.length === 0 && <p className="small pos">{tr("Everything on the statement is in the ledger and the other way round.")}</p>}
+            {!o.unmatched.unassigned && o.unmatched.statement_only.length + o.unmatched.ledger_only.length === 0 && <p className="small pos">{tr("Everything on the statement is in the ledger and the other way round.")}</p>}
           </>}
         </section>
       </div>

@@ -3,7 +3,8 @@
 What is measured: model calls (outcome, attempts, time to first event, total time), retries by error class, tool calls
 (status, duration), agent runs by outcome, and event-loop lag. Labels come only from closed vocabularies (outcome
 codes, built-in tool names; every MCP tool is ``mcp``), never from workspace, user or thread identifiers, so the
-endpoint shows nothing about any tenant. Values live in memory and restart with the process, as Prometheus expects.
+endpoint shows nothing about any tenant. One counter names the model (``desk_tool_call_form_total``): a model is
+what it is about. Values live in memory and restart with the process, as Prometheus expects.
 
 Read them at ``GET /api/admin/metrics`` (the instance administrator only).
 """
@@ -14,6 +15,7 @@ import asyncio
 import hmac
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -33,6 +35,8 @@ HELP = {
     "desk_llm_call_seconds": ("histogram", "Model call duration, all attempts included."),
     "desk_llm_ttfb_seconds": ("histogram", "Time from the model call to its first streamed event."),
     "desk_tool_calls_total": ("counter", "Tool calls by tool and status (ok, error, refused, reused)."),
+    "desk_tool_call_form_total": ("counter", "Badly written tool calls by model and result (repaired, asked_again, "
+                                             "gave_up)."),
     "desk_tool_seconds": ("histogram", "Tool call duration."),
     "desk_agent_runs_total": ("counter", "Agent runs by how they ended."),
     "desk_event_loop_lag_seconds": ("histogram", "How late a 0.25 s timer fired on the event loop."),
@@ -165,6 +169,11 @@ async def watch_event_loop(metrics: Metrics, interval: float = 0.25) -> None:
 def tool_label(name: str, category: str) -> str:
     """A bounded label: built-in tools by name, every MCP server's tools as one."""
     return "mcp" if category == "mcp" else name
+
+
+def model_label(name: str) -> str:
+    """A model's name as a label: plain characters, and no longer than a name is."""
+    return re.sub(r"[^A-Za-z0-9_/.:+-]", "_", name)[:80]
 
 
 

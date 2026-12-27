@@ -9,6 +9,7 @@ never used in place of them.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from ..errors import Invalid
@@ -18,6 +19,8 @@ LINES = ["revenue", "cogs", "payroll", "opex", "depreciation", "other_income", "
 COSTS = {"cogs", "payroll", "opex", "depreciation", "other_expense", "interest", "tax"}
 METHODS = {"growth", "yoy", "pct_of", "average", "trend", "fixed", "manual"}
 D = 91.25
+DAYS = ("dso", "dpo", "dio")
+MAX_DAYS = 720           # the most days of receivables, inventory or payables an assumption may be
 
 
 def add_month(m: str, n: int) -> str:
@@ -35,7 +38,8 @@ def history(ledger: Ledger, line: str) -> list[float]:
 
 
 def defaults(ledger: Ledger, kpi: dict[str, float | None]) -> dict[str, Any]:
-    """Starting assumptions from the company's own history; the finance lead changes them."""
+    """Starting assumptions from the company's own history; the finance lead changes them. ``capped`` has the days the
+    ledger shows for each of DSO, DPO and DIO that is above ``MAX_DAYS`` and starts from it instead."""
     n = len(ledger.months)
     rev = history(ledger, "revenue")[-12:]
     lines: dict[str, Any] = {}
@@ -54,9 +58,12 @@ def defaults(ledger: Ledger, kpi: dict[str, float | None]) -> dict[str, Any]:
 
     def k(name: str) -> float:
         v = kpi.get(name)
-        return round(v, 1) if v is not None and v >= 0 else 0.0
+        # a quiet quarter beside old unpaid invoices can give more days than an assumption may be
+        return round(min(v, MAX_DAYS), 1) if v is not None and v >= 0 else 0.0
+    capped = {name: round(v, 1) for name in DAYS if (v := kpi.get(name)) is not None and round(v, 1) > MAX_DAYS}
     return {"lines": lines, "dso": k("dso"), "dpo": k("dpo"), "dio": k("dio"),
-            "capex": round(max(-_avg(icf), 0.0), 2), "debt_repayment": round(_avg(repaid), 2)}
+            "capex": round(max(-_avg(icf), 0.0), 2), "debt_repayment": round(_avg(repaid), 2),
+            **({"capped": capped} if capped else {})}
 
 
 def validate(a: dict[str, Any], months: int) -> dict[str, Any]:
@@ -75,9 +82,13 @@ def validate(a: dict[str, Any], months: int) -> dict[str, Any]:
             raise Invalid(f"{line} has more monthly figures than the forecast has months.", code="bad_assumptions")
         if x.get("n") is not None and not 1 <= int(x["n"]) <= 24:
             raise Invalid("Average and trend use 1 to 24 months.", code="bad_assumptions")
-    for key in ("dso", "dpo", "dio"):
-        if not 0 <= float(a.get(key) or 0) <= 720:
-            raise Invalid(f"{key.upper()} is between 0 and 720 days.", code="bad_assumptions")
+    for key in DAYS:
+        if not 0 <= float(a.get(key) or 0) <= MAX_DAYS:
+            raise Invalid(f"{key.upper()} is between 0 and {MAX_DAYS} days.", code="bad_assumptions")
+    capped = a.get("capped") or {}
+    if not isinstance(capped, dict) or not all(
+            k in DAYS and isinstance(v, (int, float)) and MAX_DAYS < v < math.inf for k, v in capped.items()):
+        raise Invalid(f"What was capped is DSO, DPO or DIO, each with its days above {MAX_DAYS}.", code="bad_assumptions")
     return a
 
 
@@ -170,7 +181,19 @@ def project(ledger: Ledger, a: dict[str, Any], start: str, months: int) -> dict[
                         "net_margin": round(tot_net / tot["revenue"], 4) if tot["revenue"] else None,
                         "ending_cash": rows["cash"][-1], "lowest_cash": rows["cash"][low], "lowest_cash_month": fmonths[low],
                         "cash_negative_from": negative},
-            "totals": tot}
+            "totals": tot, "capped": _capped(a, fmonths[0], rows["cash"][0], {
+                "dso": -sum(rev_all[max(0, h - 2):h + 1]) / D, "dio": -sum(cogs_all[max(0, h - 2):h + 1]) / D,
+                "dpo": sum(purch_all[max(0, h - 2):h + 1]) / D})}
+
+
+def _capped(a: dict[str, Any], month: str, cash: float, a_day: dict[str, float]) -> dict[str, Any] | None:
+    """The days that started from ``MAX_DAYS`` and still stand there, with what the ledger shows, and the cash the first
+    month would close on at the ledger's days. ``a_day`` is what one more day of each does to that cash."""
+    days = {k: v for k, v in (a.get("capped") or {}).items() if float(a.get(k) or 0) == MAX_DAYS}
+    if not days:
+        return None
+    return {"days": days, "used": MAX_DAYS, "month": month, "cash": cash,
+            "cash_at_ledger_days": round(cash + sum((v - MAX_DAYS) * a_day[k] for k, v in days.items()), 2)}
 
 
 def _trend(ys: list[float], x: int) -> float:

@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ..errors import Invalid, UpstreamError
+from .arguments import parse_arguments
 from .base import ChatMessage, LLMResult, StreamEvent, ToolCall, ToolSpec, Usage
 from .openai_compat import _is_vision_refusal, incomplete_error, safe_tool_name, transport_error, upstream_error
 
@@ -230,12 +231,9 @@ class OCIModel:
                                 code="llm_error")
         tool_calls = []
         for i, c in enumerate(calls):
-            try:
-                args: Any = json.loads(c["args"] or "{}")
-            except json.JSONDecodeError:
-                args = {"_invalid_json": c["args"][:2000]}
+            args, repaired = parse_arguments(c["args"])
             tool_calls.append(ToolCall(c["id"] or f"call_{i}", name_map.get(c["name"], c["name"]),
-                                       args if isinstance(args, dict) else {}))
+                                       args, repaired))
         finish = _FINISH.get(reason, reason)
         if tool_calls and finish == "stop":
             finish = "tool_calls"

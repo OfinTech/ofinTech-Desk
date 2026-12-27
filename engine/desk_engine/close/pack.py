@@ -163,11 +163,20 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
             link(entries_ws.cell(row=i, column=9), item_id)
 
     # bank reconciliation
-    b = view.get("bank")
-    if b:
+    tabs = [t for t in view.get("statement_tabs") or [] if not t.get("excluded")]
+    for index, tab in enumerate(tabs or [view]):
+        if index:
+            bank_ws = wb.create_sheet(f"Bank reconciliation {index + 1}", 2 + index)
+        b = tab.get("bank")
+        if not b:
+            message = (f"Choose a bank account for sheet {tab['sheet']}." if tabs else
+                       "No bank statement was added for this month.")
+            set_cell(bank_ws["A1"], message)
+            continue
         acc = b["account"]
+        source = f"{tab['filename']} / {tab['sheet']}" if tabs else view["statement"]["filename"]
         lines = [["Bank account", f"{acc.get('code') or ''} {acc['name']}".strip()],
-                 ["Statement", f"{view['statement']['filename']} ({b['statement_lines']} lines in {view['month']})"],
+                 ["Statement", f"{source} ({b['statement_lines']} lines in {view['month']})"],
                  ["Matched", f"{b['matched']} of {b['statement_lines']} statement lines"]]
         for i, (k, v) in enumerate(lines, 1):
             bank_ws.cell(row=i, column=1, value=k).font = st["bold"]
@@ -194,8 +203,6 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
                [[x["date"], x["row"], x["description"], x["amount"], ""] for x in b["statement_only"]],
                [38, 22, 46, 14, 16], st, start=row + 1)
         bank_ws.freeze_panes = None
-    else:
-        bank_ws["A1"] = "No bank statement was added for this month."
 
     # variances
     vrows, vlinks = [], []

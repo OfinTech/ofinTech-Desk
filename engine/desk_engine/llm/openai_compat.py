@@ -11,6 +11,7 @@ from typing import Any
 import httpx2 as httpx
 
 from ..errors import UpstreamError
+from .arguments import parse_arguments
 from .base import ChatMessage, LLMResult, StreamEvent, ToolCall, ToolSpec, Usage
 
 _TOOL_NAME = re.compile(r"[^a-zA-Z0-9_-]")
@@ -267,10 +268,7 @@ class OpenAICompatible:
         tool_calls = []
         for index in sorted(calls):
             slot = calls[index]
-            try:
-                args = json.loads(slot["args"] or "{}")
-            except json.JSONDecodeError:
-                args = {"_invalid_json": slot["args"][:2000]}
+            args, repaired = parse_arguments(slot["args"])
             name = name_map.get(slot["name"], slot["name"])
-            tool_calls.append(ToolCall(slot["id"] or f"call_{index}", name, args if isinstance(args, dict) else {}))
+            tool_calls.append(ToolCall(slot["id"] or f"call_{index}", name, args, repaired))
         yield StreamEvent("done", result=LLMResult("".join(text_parts), tool_calls, usage, finish))

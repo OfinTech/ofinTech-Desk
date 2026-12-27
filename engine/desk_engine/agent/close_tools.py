@@ -38,9 +38,17 @@ async def _status(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if var:
         text += "\nVariances:\n" + "\n".join(f"- {i['data']['title']}. {i['data']['reason']}"
                                              + (f" Explanation: {i['note']}" if i["note"] else "") for i in var)
-    b = view.get("bank")
-    if b:
-        text += (f"\nBank: {b['matched']} of {b['statement_lines']} statement lines matched; "
+    tabs = view.get("statement_tabs") or []
+    for index, tab in enumerate(tabs or [view], 1):
+        if tab.get("excluded"):
+            continue
+        b = tab.get("bank")
+        label = f"Bank (sheet {index})" if tabs else "Bank"
+        if not b:
+            if tabs:
+                text += f"\n{label}: no account selected."
+            continue
+        text += (f"\n{label}: {b['matched']} of {b['statement_lines']} statement lines matched; "
                  f"{len(b['ledger_only'])} ledger items not yet on the statement; "
                  + (f"unexplained difference {b['difference']:,.2f}." if b.get("difference") is not None
                     else "closing balance not given."))

@@ -14,11 +14,12 @@ Nothing here changes data.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 from ..db import loads
 from ..errors import Invalid
-from .ledger import Ledger
+from .ledger import EntryKey, Ledger, entry_key
 from .roles import BALANCE_ROLES, INCOME_ROLES, PL_ROLES, account_key
 from .service import today as service_today
 
@@ -30,6 +31,25 @@ SUSPENSE_WORDS = ("suspense", "clearing", "uncategori", "unallocated", "unapplie
 
 def _r(v: float | None) -> float | None:
     return None if v is None else round(v, 2)
+
+
+def _bank_figures(result: dict[str, Any]) -> dict[str, Any]:
+    """Roll up assigned sheets without letting a shortfall at one bank hide a surplus at another."""
+    if not (banks := result.get("banks")):
+        return result.get("bank") or {}
+    assigned = {sheet: b for sheet, b in banks.items() if b}
+    figures: dict[str, Any] = {"unassigned": len(banks) - len(assigned)}
+    for key in ("matched", "statement_lines"):
+        figures[key] = sum(b[key] for b in assigned.values())
+    differences = [b["difference"] for b in assigned.values() if b.get("difference") is not None]
+    if len(differences) == len(banks):
+        figures["difference"] = differences[0] if len(banks) == 1 else _r(sum(abs(d) for d in differences))
+    for key in ("statement_only", "ledger_only"):
+        figures[key + "_count"] = sum(len(b[key]) for b in assigned.values())
+        figures[key + "_total"] = _r(sum(b[key + "_total"] for b in assigned.values()))
+        items = (item | {"sheet": sheet} for sheet, b in assigned.items() for item in b[key])
+        figures[key] = list(islice(items, 20))
+    return figures
 
 
 class Operations:
@@ -52,13 +72,13 @@ class Operations:
         m = led.months[i] if month else None
         needle = (q or "").strip().lower()
         pn = (party or "").strip().lower()
-        groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        groups: dict[EntryKey, list[dict[str, Any]]] = defaultdict(list)
         for ln in led.lines:
             if m and ln["date"][:7] != m:
                 continue
-            groups[ln["entry"]].append(ln)
+            groups[led.entry_of(ln)].append(ln)
         out = []
-        for entry, lines in groups.items():
+        for (entry, _), lines in groups.items():
             if account and not any(account_key(x["account_code"], x["account"]) == account for x in lines):
                 continue
             if pn and not any(pn in (x.get("party") or "").lower() for x in lines):
@@ -144,13 +164,14 @@ class Operations:
         def add(kind: str, level: str, items: list[dict[str, Any]], count: int | None = None) -> None:
             checks.append({"kind": kind, "level": level, "count": count if count is not None else len(items), "samples": items[:8]})
 
-        sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
+        key = entry_key(lines)
+        sums: dict[EntryKey, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
         for ln in lines:
-            s = sums[ln["entry"]]
+            s = sums[key(ln)]
             s[0] += ln["debit"]; s[1] += ln["credit"]; s[2] += 1
-        unbalanced = [{"entry": e, "debit": _r(d), "credit": _r(c), "difference": _r(d - c)} for e, (d, c, _) in sums.items() if abs(d - c) > 0.01]
+        unbalanced = [{"entry": e, "debit": _r(d), "credit": _r(c), "difference": _r(d - c)} for (e, _), (d, c, _) in sums.items() if abs(d - c) > 0.01]
         add("unbalanced_entries", "high", sorted(unbalanced, key=lambda x: -abs(x["difference"])))
-        add("single_line_entries", "medium", [{"entry": e, "debit": _r(d), "credit": _r(c)} for e, (d, c, n) in sums.items() if n == 1])
+        add("single_line_entries", "medium", [{"entry": e, "debit": _r(d), "credit": _r(c)} for (e, _), (d, c, n) in sums.items() if n == 1])
         add("no_account", "high", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if not ln["account"]])
         add("no_date", "high", [{"entry": ln["entry"], "row": ln.get("row")} for ln in raw if not ln["date"]])
         add("future_date", "medium", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if ln["date"] > today])
@@ -218,11 +239,13 @@ class Operations:
                 continue
             res = loads(r["result"], {}) or {}
             ready = res.get("readiness") or {}
-            bank = res.get("bank") or {}
+            bank = _bank_figures(res)
             by_month[r["month"]] = {"run_id": r["id"], "month": r["month"], "status": r["status"], "score": ready.get("score"),
                                     "open_items": ready.get("open_items"), "statement": bool(r["statement"]),
                                     "matched": bank.get("matched"), "statement_lines": bank.get("statement_lines"),
-                                    "statement_only": len(bank.get("statement_only") or []), "ledger_only": len(bank.get("ledger_only") or []),
+                                    "statement_only": bank.get("statement_only_count", len(bank.get("statement_only") or [])),
+                                    "ledger_only": bank.get("ledger_only_count", len(bank.get("ledger_only") or [])),
+                                    "unassigned": bank.get("unassigned", 0),
                                     "unexplained": bank.get("difference"), "closed_at": r["closed_at"], "closed_by": r["closed_by"],
                                     "prepared_at": r["prepared_at"]}
         progress = []
@@ -235,9 +258,10 @@ class Operations:
         unmatched: dict[str, Any] | None = None
         for r in runs:
             res = loads(r["result"], {}) or {}
-            bank = res.get("bank") or {}
+            bank = _bank_figures(res)
             if bank.get("statement_lines"):
-                unmatched = {"run_id": r["id"], "month": r["month"], "statement_only": (bank.get("statement_only") or [])[:20],
+                unmatched = {"run_id": r["id"], "month": r["month"], "unassigned": bank.get("unassigned", 0),
+                             "statement_only": (bank.get("statement_only") or [])[:20],
                              "ledger_only": (bank.get("ledger_only") or [])[:20], "statement_only_total": bank.get("statement_only_total"),
                              "ledger_only_total": bank.get("ledger_only_total"), "matched": bank.get("matched"),
                              "statement_lines": bank.get("statement_lines"), "unexplained": bank.get("difference")}

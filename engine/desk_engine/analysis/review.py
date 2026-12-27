@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..costcentres.rules import norm
 from ..errors import Invalid
-from .ledger import Ledger, open_item_order
+from .ledger import EntryKey, Ledger, open_item_order
 from .roles import INCOME_ROLES, PL_ROLES, account_key
 from .runway import cash_runway
 
@@ -97,11 +97,11 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
     # one pass over the year's lines: what each card counts and what only the lines can say
     n_lines = 0
     by_role: Counter[str] = Counter()
-    entries: set[str] = set()
+    entries: set[EntryKey] = set()
     accounts: set[str] = set()
     per_day: Counter[str] = Counter()
-    entry_debit: dict[str, float] = defaultdict(float)
-    entry_date: dict[str, str] = {}
+    entry_debit: dict[EntryKey, float] = defaultdict(float)
+    entry_date: dict[EntryKey, str] = {}
     cost_by_account: dict[str, float] = defaultdict(float)
     cost_before: dict[str, float] = defaultdict(float)
     account_name: dict[str, str] = {}
@@ -122,11 +122,12 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
         key, role = role_of(ln)
         n_lines += 1
         by_role[role] += 1
-        entries.add(ln["entry"])
+        entry = led.entry_of(ln)
+        entries.add(entry)
         accounts.add(key)
         per_day[d] += 1
-        entry_debit[ln["entry"]] += ln["debit"]
-        entry_date.setdefault(ln["entry"], d)
+        entry_debit[entry] += ln["debit"]
+        entry_date.setdefault(entry, d)
         amount = ln["debit"] - ln["credit"]
         if role in COST_ROLES:
             cost_by_account[key] += amount
@@ -224,7 +225,7 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
     largest = max(entry_debit.items(), key=lambda kv: kv[1], default=None)
     cards.append({"id": "books", "entries": len(entries), "accounts": len(accounts), "lines": n_lines,
                   "busiest_day": {"date": day, "lines": on_day} if day else None,
-                  "largest_entry": {"entry": largest[0], "date": entry_date[largest[0]], "amount": _r(largest[1])}
+                  "largest_entry": {"entry": largest[0][0], "date": entry_date[largest[0]], "amount": _r(largest[1])}
                   if largest and largest[1] > 0.005 else None,
                   "balanced": led.balance_check()["balanced"]})
 

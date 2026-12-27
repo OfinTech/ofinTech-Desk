@@ -111,7 +111,7 @@ Events are the workspace's audit actions, grouped by their first word:
 | `file` | files created, revised, reviewed, edited, uploaded or deleted |
 | `forecast` | forecasts created, submitted, approved, archived or made the plan |
 | `cost_centre` | cost centres and their budgets |
-| `close` | month-end close prepared, entries and items decided, month closed or reopened, a closed month changed by an import or a sync (`close.ledger_changed`) |
+| `close` | month-end close prepared, entries and items decided, what a person said about the fixed assets, month closed or reopened, a closed month changed by an import or a sync (`close.ledger_changed`) |
 | `kpi` | KPI targets and formulas changed |
 | `memory` | memory proposed, saved, edited or deleted |
 | `dataset` | datasets imported or deleted |

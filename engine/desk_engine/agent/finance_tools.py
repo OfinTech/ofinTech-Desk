@@ -41,8 +41,11 @@ def irr(cashflows: list[float], guess: float = 0.1) -> float | None:
     for _ in range(100):
         if r <= -0.999999:
             break
-        value = f(r)
-        deriv = sum(-t * cf / (1 + r) ** (t + 1) for t, cf in enumerate(cashflows))
+        try:
+            value = f(r)
+            deriv = sum(-t * cf / (1 + r) ** (t + 1) for t, cf in enumerate(cashflows))
+        except (OverflowError, ZeroDivisionError):      # a long series at a rate this step went too far to
+            break
         if deriv == 0:
             break
         nxt = r - value / deriv
@@ -243,18 +246,15 @@ def depreciation(cost: float, salvage: float, life: int, method: str = "straight
             dep = (c - s) / life
         elif method == "double_declining":
             dep = book * d(2) / life
-            if book - dep < s:
-                dep = book - s
-            if year == life:
-                dep = book - s
         elif method == "sum_of_years":
             dep = (c - s) * d(life - year + 1) / syd_total
         else:
             raise ValueError("method must be straight_line, double_declining or sum_of_years")
-        dep = q2(max(dep, Decimal(0)))
+        # each year is rounded to cents, so the last one takes what is left and none goes below the salvage value
+        dep = book - s if year == life else min(q2(dep), book - s)
         accumulated += dep
         book = c - accumulated
-        rows.append({"year": Decimal(year), "depreciation": dep, "accumulated": q2(accumulated), "book_value": q2(book)})
+        rows.append({"year": Decimal(year), "depreciation": q2(dep), "accumulated": q2(accumulated), "book_value": q2(book)})
     return rows
 
 
@@ -404,7 +404,8 @@ async def _xnpv(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if a.get("discount_rate") is not None and (bad := _rate_problem(a["discount_rate"], "discount_rate")):
         return ToolOutput(bad)
     data: dict[str, Any]
-    if sign_changes(cfs) > 1:
+    # how often the sign changes is a matter of the dates, whatever order the cash flows are given in
+    if sign_changes([cf for _, cf in sorted(zip(dates, cfs, strict=True))]) > 1:
         times = [(d_ - dates[0]).days / 365.0 for d_ in dates]
         roots = all_roots(lambda r: _npv_robust(r, cfs, times))
         if len(roots) > 1:
@@ -552,13 +553,14 @@ async def _breakeven(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     margin = float(a["unit_price"]) - float(a["unit_variable_cost"])
     if margin <= 0:
         return ToolOutput("Unit price must be higher than the unit variable cost.")
-    units = float(a["fixed_costs"]) / margin
-    revenue = units * float(a["unit_price"])
+    # in decimals: as floats, 110 over 21.49 less 7.74 is a hair above 8 units and was rounded up to 9
+    units = d(a["fixed_costs"]) / (d(a["unit_price"]) - d(a["unit_variable_cost"]))
+    revenue = float(units * d(a["unit_price"]))
     return ToolOutput(f"Break-even: {math.ceil(units):,} units, revenue {revenue:,.2f}; contribution margin "
                       f"{margin / float(a['unit_price']) * 100:.2f}%",
                       [{"type": "kpis", "items": [{"label": "Units", "value": math.ceil(units), "format": "number"},
                                                   {"label": "Revenue", "value": revenue, "format": "money"}]}],
-                      {"units": units, "revenue": revenue})
+                      {"units": float(units), "revenue": revenue})
 
 
 @registry.tool("calc_growth", "Compound annual growth rate and period-over-period growth.",
@@ -647,6 +649,17 @@ def arithmetic(op: str, values: list[Any]) -> Decimal:
     return sum(xs, Decimal(0)) / len(xs)
 
 
+def _digits(x: Decimal) -> str:
+    """A value as it was given: two decimals, or all it has when it has more."""
+    return f"{x:,.2f}" if q2(x) == x else f"{x:,f}"
+
+
+def _small(x: Decimal) -> Decimal | None:
+    """A result below ten that two decimals would change, to four significant figures; None when they say it all.
+    From ten on, four figures are no more than the two decimals."""
+    return Decimal(f"{x:.4g}") if abs(x) < 10 and q2(x) != x else None
+
+
 @registry.tool("calc_arithmetic", "Exact arithmetic on figures you already have: " +
                "; ".join(f"{k} = {v}" for k, v in ARITHMETIC.items()) + ". Several steps in one call. Use it for every "
                "sum, difference, ratio, percentage or average you state, however simple: never do the arithmetic "
@@ -657,7 +670,7 @@ def arithmetic(op: str, values: list[Any]) -> Decimal:
                    "values": {"type": "array", "minItems": 1, "maxItems": 60, "items": NUM}},
                    "required": ["label", "operation", "values"]}}}, ["steps"]), pure=True)
 async def _arithmetic(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
-    cols = [{"key": "label", "label": "Result", "format": "text"}, {"key": "value", "label": "Value", "format": "number"}]
+    cols = [{"key": "label", "label": "Result", "format": "text"}, {"key": "value", "label": "Value", "format": "exact"}]
     rows: list[list[Any]] = []
     lines = []
     for step in a["steps"]:
@@ -671,9 +684,11 @@ async def _arithmetic(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         shown = f"{q2(result):,.2f}" + ("%" if percent else "")
         if percent:
             shown += f" ({result.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):,.1f}% to one decimal)"
-        shown_values = ", ".join(f"{d(v):,.2f}" for v in values)
+        elif (small := _small(result)) is not None:      # 3 in 1,200 is not zero, nor a rate of 1.087 1.09
+            shown += f" ({small:f} to four significant figures)"
+        shown_values = ", ".join(_digits(d(v)) for v in values)
         lines.append(f"{step['label']}: {op}({shown_values}) = {shown}")
-        rows.append([step["label"], float(q2(result))])
+        rows.append([step["label"], float(q2(result) if percent or (small := _small(result)) is None else small)])
     return ToolOutput("\n".join(lines), [table_block(cols, rows, "Calculation")] if rows else [], rows)
 
 
