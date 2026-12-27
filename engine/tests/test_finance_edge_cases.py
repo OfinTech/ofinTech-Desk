@@ -106,6 +106,20 @@ class Tools(unittest.TestCase):
         o = self.run_tool("calc_depreciation", {"cost": 1000, "salvage_value": 1000, "useful_life_years": 2})
         self.assertEqual([row[1] for row in o.data], [0.0, 0.0])      # equal: nothing to depreciate, still valid
 
+    def test_arithmetic_does_not_round_a_small_figure_away(self) -> None:
+        out = self.run_tool("calc_arithmetic", {"steps": [
+            {"label": "Tax", "operation": "multiply", "values": [1000, 0.0825]},
+            {"label": "Fee rate", "operation": "divide", "values": [45, 12000]},
+            {"label": "Rate", "operation": "divide", "values": [1, 1.27]},
+            {"label": "Half", "operation": "divide", "values": [1, 2]},
+            {"label": "Third", "operation": "divide", "values": [100, 3]}]})
+        self.assertEqual(out.text.splitlines(), [
+            "Tax: multiply(1,000.00, 0.0825) = 82.50",
+            "Fee rate: divide(45.00, 12,000.00) = 0.00 (0.00375 to four significant figures)",
+            "Rate: divide(1.00, 1.27) = 0.79 (0.7874 to four significant figures)",
+            "Half: divide(1.00, 2.00) = 0.50", "Third: divide(100.00, 3.00) = 33.33"])
+        self.assertEqual([v for _, v in out.data], [82.5, 0.00375, 0.7874, 0.5, 33.33])
+
     def test_growth_from_a_negative_or_zero_base(self) -> None:
         o = self.run_tool("calc_growth", {"values": [-100, -50]})
         self.assertAlmostEqual(o.data["changes"][0], 0.5)              # a smaller loss is an improvement
