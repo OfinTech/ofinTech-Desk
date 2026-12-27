@@ -11,6 +11,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from typing import Any
 
 from ..errors import Invalid
 from ..files.limits import check_office_zip
@@ -175,6 +176,8 @@ def _pdf(data: bytes) -> list[Section]:
 
 def _pdf_line_reading_order(text: str) -> str:
     """Restore lines that pypdf extracted in visual RTL order, leaving logical text alone."""
+    if text.isascii():
+        return text
     has_presentation_forms = any(0xFB50 <= ord(char) <= 0xFEFF for char in text)
     if has_presentation_forms:
         # wkhtmltopdf exposes shaped Arabic glyphs in its text layer. Normalize them before indexing.
@@ -352,223 +355,286 @@ def _markdown(text: str) -> list[Section]:
     return sections
 
 
-def _pdf_page_sections(page, page_num: int) -> list[Section]:
-    """Extract text and any aligned tables from one PDF page using decoded visitor_text and text coordinates."""
-    op_slots: list[tuple[float, float, float, int]] = []
-    cur_font_size = 10.0
+# -- tables inside a text PDF ------------------------------------------------------------------------------------------
+# A PDF has no table in it, only pieces of text at places on a page. A table is read back from the places: rows are
+# the pieces that share a height, and columns are the stretches across the page that pieces of different rows share.
+# A figure under the wrong heading is worse than no table, so whenever the places do not settle it the page is left
+# as the plain text it was before.
+_EM = {**dict.fromkeys("0123456789", 0.556), **dict.fromkeys(" .,:;'|!ijlI/\\", 0.278), **dict.fromkeys("-()[]ftr\"", 0.333),
+       **dict.fromkeys("mwMW%@", 0.86)}
+_PDF_CELL_GAP = 0.8          # of the type's size: pieces of one row closer than this are one cell
+_PDF_LONG_CELL = 60          # letters: a page set in two columns of prose has cells longer than this, a table has few
 
-    def _raw_len(op: bytes, args: list) -> int:
-        if op == b"TJ" and args and isinstance(args[0], list):
-            total = 0
-            for part in args[0]:
-                if isinstance(part, (bytes, str)):
-                    b = part if isinstance(part, bytes) else part.encode("latin-1", errors="replace")
-                    total += len(b[2:]) // 2 if b.startswith(b"\xfe\xff") else len(b)
-            return total
-        if args and isinstance(args[-1], (bytes, str)):
-            b = args[-1] if isinstance(args[-1], bytes) else args[-1].encode("latin-1", errors="replace")
-            return len(b[2:]) // 2 if b.startswith(b"\xfe\xff") else len(b)
-        return 0
 
-    def before_op(op: bytes, args: list, cm: list[float], tm: list[float]) -> None:
-        nonlocal cur_font_size
-        if op == b"Tf" and len(args) >= 2:
-            try:
-                cur_font_size = float(args[1])
-            except (TypeError, ValueError):
-                pass
+def _pdf_width(text: str, size: float, widths: tuple[int, list[float]] | None) -> float:
+    """How wide a piece of text is in points: from the font's own widths where it gives them for these letters,
+    otherwise from what letters of that kind usually take."""
+    total = 0.0
+    for ch in text:
+        w = None
+        if widths is not None and 0 <= ord(ch) - widths[0] < len(widths[1]) and ord(ch) < 127:
+            w = widths[1][ord(ch) - widths[0]] / 1000.0
+        if not w:
+            w = _EM.get(ch, 0.667 if ch.isupper() else 0.5)
+        total += w
+    return total * size
+
+
+def _pdf_font_widths(font: Any) -> tuple[int, list[float]] | None:
+    """A simple font's first letter and widths, if it states them."""
+    try:
+        first, widths = font.get("/FirstChar"), font.get("/Widths")
+        if first is None or widths is None:
+            return None
+        return int(first), [float(w) for w in widths.get_object()]
+    except Exception:                                   # a font that states them badly is one that does not
+        return None
+
+
+def _pdf_split(line: str, counts: list[int]) -> list[tuple[str, bool]] | None:
+    """A line of text cut back into the pieces it was drawn as, given how many letters each piece has: each piece
+    with whether a space stands between it and the one before. Between two pieces there may be one space that the
+    reader of the page put in, and that is all that may be there: if the line cannot be cut so, or can be cut in two
+    ways that give different pieces, the answer is None."""
+    spare = len(line) - sum(counts)
+    if spare < 0 or spare > len(counts) - 1:
+        return None
+    if len(counts) == 1:
+        return [(line.strip(), False)]
+    found: list[list[int]] = []                                         # where each piece starts
+
+    def cut(k: int, at: int, left: int, starts: list[int]) -> None:
+        if len(found) > 1:
             return
-        if op not in (b"Tj", b"TJ", b"'", b'"'):
+        starts = [*starts, at]
+        at += counts[k]
+        if k == len(counts) - 1:
+            if at == len(line) and not left:
+                found.append(starts)
             return
-        n_chars = _raw_len(op, args)
-        if n_chars <= 0:
+        if left and line[at] == " ":
+            cut(k + 1, at + 1, left - 1, starts)
+        if len(counts) - k - 2 >= left:
+            cut(k + 1, at, left, starts)
+
+    cut(0, 0, spare, [])
+
+    def pieces(starts: list[int]) -> list[tuple[str, bool]]:
+        out = []
+        for k, (at, n) in enumerate(zip(starts, counts, strict=True)):
+            piece = line[at:at + n]
+            spaced = k > 0 and (at > starts[k - 1] + counts[k - 1] or piece[:1].isspace() or line[at - 1:at].isspace())
+            out.append((piece.strip(), spaced))
+        return out
+
+    cuts = [pieces(f) for f in found]
+    return cuts[0] if cuts and all(c == cuts[0] for c in cuts) else None
+
+
+def _pdf_page_sections(page: Any, page_num: int) -> list[Section]:
+    """A page's text, with any table on it as a table section of its own (one row to a line, its first line the
+    headings). A page with no table, or one whose table cannot be read with certainty, is its plain text.
+
+    The reader of the page gives a line's text whole, and the place of each piece as it is drawn. The two are put
+    together piece by piece; where they do not fit, nothing is known of where the text stood and the page is plain."""
+    drawn: list[tuple[float, float, float, int]] = []                  # height, left, size, bytes: one for each piece
+    pieces: list[tuple[float, float, float, float, str, bool]] = []     # height, left, right, size, text, a space before
+    fonts: dict[int, tuple[int, list[float]] | None] = {}
+    sure = True
+    size_now = 0.0
+
+    def before(op: bytes, args: list[Any], cm: list[float], tm: list[float]) -> None:
+        nonlocal sure, size_now
+        if not sure:
             return
-        tx, ty = float(tm[4]), float(tm[5])
-        x = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
-        y = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
-        scale = max(abs(float(tm[0])), abs(float(cm[0])), 1.0)
-        eff = cur_font_size * scale if cur_font_size > 1.0 else max(scale, 7.0)
-        op_slots.append((round(y, 1), round(x, 1), eff, n_chars))
+        try:
+            if op == b"Tf":
+                size_now = float(args[1])
+                return
+            if op not in (b"Tj", b"TJ", b"'", b'"'):
+                return
+            parts = args[0] if op == b"TJ" else [args[-1]]
+            raw = sum(len(getattr(part, "original_bytes", None) or (part if isinstance(part, bytes) else str(part).encode("latin-1", "replace")))
+                      for part in parts if isinstance(part, (bytes, str)))
+            if not raw:
+                return
+            a, b, c, d, e, f = (float(v) for v in cm)
+            if abs(float(tm[1])) > 1e-3 or abs(float(tm[2])) > 1e-3 or abs(b) > 1e-3 or abs(c) > 1e-3:
+                sure = False                            # text that is turned: its places are not left to right
+                return
+            size = size_now * abs(float(tm[0])) * abs(a)
+            if not 2.0 <= size <= 72.0:
+                sure = False                            # a size nothing is printed in: the places cannot be trusted
+                return
+            drawn.append((float(tm[4]) * b + float(tm[5]) * d + f, float(tm[4]) * a + float(tm[5]) * c + e, size, raw))
+        except (TypeError, ValueError, IndexError):
+            sure = False
 
-    raw_spans: list[tuple[float, float, float, str]] = []
-
-    def on_text(text: str, cm: list[float], tm: list[float], font_dict, font_size: float) -> None:
-        if not text:
+    def on_text(text: str, cm: list[float], tm: list[float], font: Any, font_size: float) -> None:
+        nonlocal sure
+        line = text.strip("\n")
+        if not sure or not line.strip():
             return
-        tx, ty = float(tm[4]), float(tm[5])
-        x = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
-        y = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
-        raw_size = float(font_size or cur_font_size or 10.0)
-        scale = max(abs(float(tm[0])), abs(float(cm[0])), 1.0)
-        eff = raw_size * scale if raw_size > 1.0 else max(scale, 7.0)
-        raw_spans.append((round(y, 1), round(x, 1), eff, text))
+        if "\n" in line:
+            sure = False
+            return
+        try:
+            wide = 2 if font is not None and font.get("/Subtype") == "/Type0" else 1
+        except Exception:
+            wide = 1
+        if font is not None and id(font) not in fonts:
+            fonts[id(font)] = _pdf_font_widths(font)
+        widths = fonts.get(id(font))
+        cut = None
+        for m in range(1, len(drawn) + 1):                  # the pieces of this line are the first ones not yet used
+            if sum(d[3] // wide for d in drawn[:m]) > len(line):
+                break
+            cut = _pdf_split(line, [d[3] // wide for d in drawn[:m]])
+            if cut is not None:
+                break
+        if cut is None:
+            sure = False
+            return
+        after_space = False                                 # some fonts draw the space between words as a piece
+        for (y, x, size, _), (cell, spaced) in zip(drawn[:len(cut)], cut, strict=True):
+            spaced, after_space = spaced or after_space, not cell
+            for part in re.split(r"([ \t]{2,})", cell) if "  " in cell or "\t" in cell else (cell,):
+                across = _pdf_width(part, size, widths)
+                if part.strip():
+                    pieces.append((y, x, x + across, size, part.replace("\t", " "), spaced))
+                    spaced = True
+                x += across
+        del drawn[:len(cut)]
 
-    plain_text = page.extract_text(visitor_operand_before=before_op, visitor_text=on_text) or ""
-    plain_text = "\n".join(_pdf_line_reading_order(line) for line in plain_text.split("\n"))
-    if not raw_spans:
-        return [Section(plain_text, page=page_num)]
+    text = page.extract_text(visitor_operand_before=before, visitor_text=on_text) or ""
+    plain = "\n".join(_pdf_line_reading_order(line) for line in text.split("\n"))
+    whole = [Section(plain, page=page_num)]
+    if not sure or len(pieces) < 6:
+        return whole
 
-    slots_by_y: dict[float, list[tuple[float, float, int]]] = {}
-    for sy, sx, seff, sn in op_slots:
-        slots_by_y.setdefault(sy, []).append((sx, seff, sn))
-
-    spans: list[tuple[float, float, float, str]] = []
-    for y, x, eff, text in raw_spans:
-        cleaned_full = re.sub(r"[ \t\n]+", " ", text).strip()
-        if not cleaned_full:
-            continue
-        line_slots = slots_by_y.get(y, [])
-        has_rtl = any("\u0590" <= ch <= "\u08FF" for ch in cleaned_full)
-        if not has_rtl and len(line_slots) > 1:
-            matched_k = 0
-            acc_len = 0
-            for k, (_, _, sn) in enumerate(line_slots):
-                acc_len += sn + (1 if k > 0 else 0)
-                if acc_len == len(cleaned_full):
-                    matched_k = k + 1
-                    break
-            if matched_k >= 1:
-                pos = 0
-                for sx, seff, sn in line_slots[:matched_k]:
-                    cell_txt = cleaned_full[pos : pos + sn].strip()
-                    pos += sn + 1
-                    if cell_txt:
-                        w_width = len(cell_txt) * seff * 0.5
-                        spans.append((y, sx, round(sx + w_width, 1), cell_txt))
-                slots_by_y[y] = line_slots[matched_k:]
-                continue
-            # Fallback when pypdf normalized whitespace inside a cell: split words proportionally across slots
-            words = cleaned_full.split(" ")
-            if len(words) >= len(line_slots):
-                wi = 0
-                total_sn = sum(sn for _, _, sn in line_slots)
-                for k, (sx, seff, sn) in enumerate(line_slots):
-                    rem_slots = len(line_slots) - k
-                    take = max(1, round(len(words) * (sn / total_sn))) if rem_slots > 1 else (len(words) - wi)
-                    take = min(take, len(words) - wi - (rem_slots - 1))
-                    cell_txt = " ".join(words[wi : wi + take])
-                    wi += take
-                    w_width = len(cell_txt) * seff * 0.5
-                    spans.append((y, sx, round(sx + w_width, 1), cell_txt))
-                slots_by_y[y] = []
-                continue
-        parts = re.split(r"( {2,}|\t+)", text)
-        cur_x = x
-        for part in parts:
-            if not part:
-                continue
-            part_w = len(part) * eff * 0.5
-            cleaned = re.sub(r"[ \t\n]+", " ", part).strip()
-            if cleaned:
-                spans.append((y, round(cur_x, 1), round(cur_x + part_w, 1), cleaned))
-            cur_x += part_w
-
-    spans.sort(key=lambda item: (-item[0], item[1]))
-    lines: list[tuple[float, list[tuple[float, float, str]]]] = []
-    for y, x0, x1, txt in spans:
-        if lines and abs(lines[-1][0] - y) <= 2.5:
-            lines[-1][1].append((x0, x1, txt))
-        else:
-            lines.append((y, [(x0, x1, txt)]))
-
-    row_items: list[list[tuple[float, float, str]]] = []
-    for _, items in lines:
-        items.sort(key=lambda it: it[0])
-        merged: list[list[object]] = []
-        for x0, x1, txt in items:
-            if merged and (x0 - float(merged[-1][1])) <= 3.5:
-                merged[-1][1] = max(float(merged[-1][1]), x1)
-                merged[-1][2] = f"{merged[-1][2]} {txt}"
+    # rows: the pieces of one height, left to right, with those that touch joined into one cell
+    pieces.sort(key=lambda p: (-p[0], p[1]))
+    rows: list[list[list[Any]]] = []                                    # each cell: left, right, size, text
+    height = None
+    for y, left, right, size, text, spaced in pieces:
+        if height is None or height - y > max(2.0, 0.3 * size):
+            rows.append([])
+            height = y
+        rows[-1].append([left, right, size, text, spaced])
+    for row in rows:
+        row.sort(key=lambda cell: cell[0])
+        cells: list[list[Any]] = []
+        for cell in row:
+            if cells and cell[0] - cells[-1][1] <= _PDF_CELL_GAP * cell[2]:
+                cells[-1][1] = max(cells[-1][1], cell[1])
+                cells[-1][3] += (" " if cell[4] else "") + cell[3]
             else:
-                merged.append([x0, x1, txt])
-        row_items.append([(float(m[0]), float(m[1]), str(m[2])) for m in merged])
+                cells.append(cell)
+        row[:] = cells
 
-    def _fit_table(block: list[list[tuple[float, float, str]]]) -> list[str] | None:
-        if len(block) < 3:
-            return None
-        multi = [r for r in block if len(r) >= 2]
-        if len(multi) < 3:
-            return None
-
-        cols: list[list[float]] = []
-        seed_row = max(multi, key=len)
-        for x0, x1, _ in seed_row:
-            cols.append([x0, x1, (x0 + x1) / 2.0])
-
-        def _col_tol(k: int) -> float:
-            gaps: list[float] = []
-            if k > 0:
-                gaps.append(min(abs(cols[k][0] - cols[k - 1][0]), abs(cols[k][1] - cols[k - 1][1]), abs(cols[k][2] - cols[k - 1][2])))
-            if k + 1 < len(cols):
-                gaps.append(min(abs(cols[k + 1][0] - cols[k][0]), abs(cols[k + 1][1] - cols[k][1]), abs(cols[k + 1][2] - cols[k][2])))
-            return min(14.0, min(gaps) * 0.45) if gaps else 14.0
-
-        def _match_col(x0: float, x1: float) -> int | None:
-            mid = (x0 + x1) / 2.0
-            best_idx: int | None = None
-            best_err = 999.0
-            for k, (l_anc, r_anc, m_anc) in enumerate(cols):
-                err = min(abs(x0 - l_anc), abs(x1 - r_anc), abs(mid - m_anc) * 1.15)
-                if err < best_err and err <= _col_tol(k):
-                    best_err = err
-                    best_idx = k
-            return best_idx
-
-        for r in multi:
-            for x0, x1, _ in r:
-                idx = _match_col(x0, x1)
-                if idx is not None:
-                    c = cols[idx]
-                    if abs(x0 - c[0]) <= 10.0:
-                        c[0] = (c[0] + x0) / 2.0
-                    if abs(x1 - c[1]) <= 10.0:
-                        c[1] = (c[1] + x1) / 2.0
-                    c[2] = (c[2] + (x0 + x1) / 2.0) / 2.0
-
-        if len(cols) < 2 or len(cols) > 20:
-            return None
-
-        formatted: list[str] = []
-        aligned_rows = 0
-        for r in block:
-            cells = [""] * len(cols)
-            for x0, x1, txt in r:
-                idx = _match_col(x0, x1)
-                if idx is None:
-                    return None
-                cells[idx] = f"{cells[idx]} {txt}".strip() if cells[idx] else txt
-            if sum(1 for c in cells if c) < 2:
-                return None
-            aligned_rows += 1
-            formatted.append(" | ".join(cells).strip())
-        return formatted if aligned_rows >= 3 else None
-
-    result: list[Section] = []
-    prose_buf: list[str] = []
+    out: list[Section] = []
+    prose: list[str] = []
+    found = False
     i = 0
-    found_any_table = False
-    while i < len(row_items):
-        if len(row_items[i]) >= 2:
-            j = i
-            while j < len(row_items) and len(row_items[j]) >= 2:
-                j += 1
-            table_rows = _fit_table(row_items[i:j])
-            if table_rows is not None:
-                found_any_table = True
-                heading: str | None = None
-                if prose_buf and len(prose_buf[-1]) <= 120 and not prose_buf[-1].endswith("."):
-                    heading = prose_buf.pop()
-                if prose_buf:
-                    result.append(Section("\n".join(prose_buf), page=page_num))
-                    prose_buf = []
-                result.append(Section("\n".join(table_rows), page=page_num, heading=heading, table=True, header_lines=1))
-                i = j
-                continue
-        prose_buf.append(" ".join(txt for _, _, txt in row_items[i]))
-        i += 1
+    while i < len(rows):
+        j = i
+        while j < len(rows) and len(rows[j]) >= 2:
+            j += 1
+        table = _pdf_table(rows[i:j]) if j - i >= 3 else None
+        if table is None:
+            prose.extend(_pdf_line_reading_order(" ".join(cell[3] for cell in row)) for row in rows[i:max(j, i + 1)])
+            i = max(j, i + 1)
+            continue
+        found = True
+        heading = prose.pop() if prose and len(prose[-1]) <= 120 and not prose[-1].endswith(".") else None
+        if prose:
+            out.append(Section("\n".join(prose), page=page_num))
+            prose = []
+        out.append(Section("\n".join(table), page=page_num, heading=heading, table=True, header_lines=1))
+        i = j
+    if not found:
+        return whole
+    if prose:
+        out.append(Section("\n".join(prose), page=page_num))
+    return out
 
-    if not found_any_table:
-        return [Section(plain_text, page=page_num)]
-    if prose_buf:
-        result.append(Section("\n".join(prose_buf), page=page_num))
-    return result
+
+def _pdf_table(rows: list[list[list[Any]]]) -> list[str] | None:
+    """The rows of a table, each as its cells with " | " between them, or None when the places do not settle which
+    column every cell is in.
+
+    A column is a stretch across the page that cells of several rows share, whichever side they are lined up on: a
+    name set to the left and an amount set to the right of the same column still overlap. A cell that shares its
+    stretch with no other row is put with the column beside it only when that column has no cell of its row and is
+    close; a heading may stand alone over a column that is empty in every row; anything else is no table."""
+    cells = [(cell[0], cell[1], n, cell) for n, row in enumerate(rows) for cell in row]
+    texts = [cell[3] for *_, cell in cells]
+    if sum(len(t) > _PDF_LONG_CELL for t in texts) * 2 > len(texts):
+        return None                                     # two columns of prose, not a table
+    rtl = any(unicodedata.bidirectional(ch) in ("R", "AL") for t in texts if not t.isascii() for ch in t)
+    if rtl and not any(0xFB50 <= ord(ch) <= 0xFEFF for t in texts for ch in t):
+        return None                                     # right-to-left text in reading order: its place is its end
+    em = sorted(cell[2] for *_, cell in cells)[len(cells) // 2]
+
+    columns: list[list[Any]] = []                                       # left, right, [(row, cell)]
+    for left, right, n, cell in sorted(cells, key=lambda c: c[0]):
+        if columns and left <= columns[-1][1]:
+            columns[-1][1] = max(columns[-1][1], right)
+            columns[-1][2].append((n, cell))
+        else:
+            columns.append([left, right, [(n, cell)]])
+
+    k = 0
+    while k < len(columns):
+        left, right, members = columns[k]
+        if len({n for n, _ in members}) > 1:
+            k += 1
+            continue
+        n = members[0][0]
+        beside = [(gap, m) for gap, m in ((left - columns[k - 1][1], k - 1) if k else (None, None),
+                                          (columns[k + 1][0] - right, k + 1) if k + 1 < len(columns) else (None, None))
+                  if m is not None and gap <= 2.0 * em and all(row != n for row, _ in columns[m][2])]
+        if beside:
+            _, m = min(beside)
+            columns[m][0], columns[m][1] = min(columns[m][0], left), max(columns[m][1], right)
+            columns[m][2].extend(members)
+            del columns[k]
+            k = max(k - 1, 0)
+        elif n == 0:
+            k += 1                                      # a heading that shares its stretch with no amount: see below
+        else:
+            return None
+
+    # A heading may be set to one side of the amounts under it and share no stretch with them. It then has a column
+    # of amounts with no heading right beside it, and the two are one column. After that every column has a heading,
+    # or this is no table: an amount is never left under no heading, or under the one next to its own.
+    def headed(column: list[Any]) -> bool:
+        return any(row == 0 for row, _ in column[2])
+
+    k = 0
+    while k < len(columns):
+        if len(columns[k][2]) == 1 and headed(columns[k]):
+            bare = [m for m in (k - 1, k + 1) if 0 <= m < len(columns) and not headed(columns[m])]
+            if bare:
+                m = min(bare, key=lambda m: columns[k][0] - columns[m][1] if m < k else columns[m][0] - columns[k][1])
+                columns[m][0], columns[m][1] = min(columns[m][0], columns[k][0]), max(columns[m][1], columns[k][1])
+                columns[m][2].extend(columns[k][2])
+                del columns[k]
+                continue
+        k += 1
+    if not 2 <= len(columns) <= 20 or not all(headed(column) for column in columns):
+        return None
+    filled = [sum(any(row == n for row, _ in column[2]) for column in columns) for n in range(len(rows))]
+    if sum(2 * f >= len(columns) for f in filled) * 3 < len(rows) * 2:
+        return None                                     # rows that hold little: cells set over several lines
+
+    lines: list[str] = []
+    for n in range(len(rows)):
+        line = []
+        for _, _, members in columns:
+            here = [cell[3] for row, cell in members if row == n]
+            if len(here) > 1:
+                return None                             # two cells of one row in one column
+            line.append(_pdf_line_reading_order(here[0]) if here else "")
+        lines.append(" | ".join(line).strip())
+    return lines

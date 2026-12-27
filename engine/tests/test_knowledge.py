@@ -635,3 +635,151 @@ class PdfTables(unittest.TestCase):
                 "Hosting | 12.00 | 987,654,321.12",
             ],
         )
+
+
+def page_pdf(stream: str) -> bytes:
+    """One page of Helvetica with these drawing instructions, and nothing the reader has to guess."""
+    body = stream.encode("latin-1")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length " + str(len(body)).encode() + b" >>\nstream\n" + body + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for n, obj in enumerate(objs, start=1):
+        offsets.append(out.tell())
+        out.write(f"{n} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+    for off in offsets:
+        out.write(f"{off:010d} 00000 n \n".encode())
+    out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return out.getvalue()
+
+
+class _Widths(list):
+    """A font's widths as the PDF reader hands them over: something to be fetched."""
+
+    def get_object(self) -> list:
+        return self
+
+
+def helvetica(text: str, size: float) -> float:
+    """The width of figures in Helvetica: 556 for a digit, 278 for a comma or a point."""
+    return sum(0.278 if ch in ",." else 0.556 for ch in text) * size
+
+
+class AFigureStaysUnderItsHeading(unittest.TestCase):
+    """A table read out of a PDF puts every amount under its own heading, or the page stays the plain text it was.
+    A figure under the wrong heading would be worse than no table."""
+
+    BALANCE = [("Account", "Debit", "Credit"), ("1000 Bank current account", "171,482.49", ""),
+               ("2000 Trade creditors", "", "5,609.40"), ("4000 Sales", "", "1,225,000.00"), ("6100 Rent", "9.00", "")]
+    READ = ["Account | Debit | Credit", "1000 Bank current account | 171,482.49 |", "2000 Trade creditors | | 5,609.40",
+            "4000 Sales | | 1,225,000.00", "6100 Rent | 9.00 |"]
+
+    def balance(self, headings_at: tuple[float, float] | None = None, names: tuple[str, ...] = ("Debit", "Credit")) -> bytes:
+        """A trial balance at 7pt with its amounts set to the right at 400 and 520, as a ledger prints them."""
+        ops, y = ["BT", "/F1 7 Tf", "1 0 0 1 50 780 Tm (Trial balance at 31 March 2026) Tj"], 750.0
+        for n, (account, debit, credit) in enumerate(self.BALANCE):
+            ops.append(f"1 0 0 1 50 {y} Tm ({account}) Tj")
+            for k, (right, amount) in enumerate(((400.0, debit), (520.0, credit))):
+                if n == 0:
+                    if k < len(names):
+                        x = headings_at[k] if headings_at else right - 0.5 * 7 * len(names[k])
+                        ops.append(f"1 0 0 1 {x:.2f} {y} Tm ({names[k]}) Tj")
+                elif amount:
+                    ops.append(f"1 0 0 1 {right - helvetica(amount, 7):.2f} {y} Tm ({amount}) Tj")
+            y -= 10
+        ops += [f"1 0 0 1 50 {y - 10} Tm (Prepared for the board.) Tj", "ET"]
+        return page_pdf("\n".join(ops))
+
+    def test_amounts_of_any_length_set_to_the_right_stay_under_their_headings(self) -> None:
+        sections = extract(self.balance(), "trial-balance.pdf")
+        self.assertEqual([(s.table, s.heading) for s in sections], [(True, "Trial balance at 31 March 2026"), (False, None)])
+        self.assertEqual(sections[0].text.splitlines(), self.READ)
+        self.assertEqual(sections[1].text, "Prepared for the board.")
+
+    def test_a_heading_set_to_one_side_of_its_amounts_is_still_theirs(self) -> None:
+        # "Debit" at 330 ends before the shortest amount under it begins: the two share no stretch of the page
+        sections = extract(self.balance(headings_at=(330.0, 440.0)), "trial-balance.pdf")
+        self.assertEqual(sections[0].text.splitlines(), self.READ)
+
+    def test_an_amount_with_no_heading_over_it_leaves_the_page_plain(self) -> None:
+        sections = extract(self.balance(names=("Debit",)), "trial-balance.pdf")
+        self.assertEqual([s.table for s in sections], [False])
+        for figure in ("171,482.49", "5,609.40", "1,225,000.00", "9.00"):
+            self.assertIn(figure, sections[0].text)
+
+    def test_two_columns_of_prose_are_not_a_table(self) -> None:
+        # 6pt, so that the two columns stand well apart and only the length of what is in them says "prose"
+        ops, y = ["BT", "/F1 6 Tf"], 760
+        for _ in range(8):
+            ops.append(f"1 0 0 1 50 {y} Tm (The supplier shall deliver the goods within thirty days of the order date,) Tj")
+            ops.append(f"1 0 0 1 330 {y} Tm (and the buyer shall pay each invoice within forty-five days of receipt.) Tj")
+            y -= 12
+        sections = extract(page_pdf("\n".join([*ops, "ET"])), "terms.pdf")
+        self.assertEqual([s.table for s in sections], [False])
+        self.assertIn("forty-five days", sections[0].text)
+
+    def test_a_page_that_is_turned_is_left_plain(self) -> None:
+        ops, y = ["0 1 -1 0 500 100 cm", "BT", "/F1 9 Tf"], 300
+        for row in (("Item", "Net", "Tax"), ("Widget", "20.00", "3.00"), ("Gadget", "15.00", "2.25"), ("Hosting", "100.00", "15.00")):
+            ops += [f"1 0 0 1 {x} {y} Tm ({cell}) Tj" for x, cell in zip((50, 200, 300), row, strict=True)]
+            y -= 12
+        sections = extract(page_pdf("\n".join([*ops, "ET"])), "turned.pdf")
+        self.assertEqual([s.table for s in sections], [False])
+        self.assertIn("100.00", sections[0].text)
+
+    def test_cells_set_over_several_lines_are_left_plain(self) -> None:
+        # a renderer that wraps a date and a description inside their cells: most lines hold two cells of six
+        ops, y = ["BT", "/F1 9 Tf"], 760
+        lines = [((50, "Date"), (120, "Reference"), (200, "Description"), (350, "Debit"), (420, "Credit"), (490, "Balance")),
+                 ((50, "2026-01-"), (200, "Server hosting for")), ((120, "INV-1001"), (350, "1,250.00"), (490, "1,250.00")),
+                 ((50, "05"), (200, "the month")), ((50, "2026-01-"), (200, "Wire payment sent")),
+                 ((120, "PMT-0412"), (420, "1,000.00"), (490, "250.00")), ((50, "12"), (200, "by the bank"))]
+        for line in lines:
+            ops += [f"1 0 0 1 {x} {y} Tm ({cell}) Tj" for x, cell in line]
+            y -= 11
+        sections = extract(page_pdf("\n".join([*ops, "ET"])), "wrapped.pdf")
+        self.assertEqual([s.table for s in sections], [False])
+
+    def test_a_table_from_a_real_renderer(self) -> None:
+        # wkhtmltopdf draws each letter as its own piece, and the space between words as a letter of the font
+        data = (pathlib.Path(__file__).parent / "fixtures" / "pdf-tables" / "wkhtmltopdf-statement.pdf").read_bytes()
+        sections = extract(data, "statement.pdf")
+        self.assertEqual([(s.table, s.heading) for s in sections], [(False, None), (True, "Statement of account"), (False, None)])
+        self.assertEqual(sections[0].text, "Société Générale de Café: supplier statement, January 2026.")
+        self.assertEqual(sections[1].text.splitlines(), [
+            "Date | Reference | Description | Debit | Credit | Balance",
+            "2026-01-05 | INV-1001 | Café Zürich, server hosting for the month | 1,250.00 | | 1,250.00",
+            "2026-01-12 | PMT-0412 | Wire payment | | 1,000.00 | 250.00",
+            "2026-01-25 | INV-1019 | Storage add-on | 171,482.49 | | 171,732.49",
+            "2026-01-28 | CN-0007 | Credit note | | 9.00 | 171,723.49"])
+        self.assertEqual(sections[2].text, "Please pay the balance within 30 days. Figures are invented.")
+
+    def test_how_wide_a_piece_is_comes_from_its_font_or_from_its_letters(self) -> None:
+        from desk_engine.knowledge.extract import _pdf_font_widths, _pdf_width
+
+        for amount in ("171,482.49", "9.00", "1,225,000.00"):                     # within a twentieth of Helvetica's own
+            self.assertAlmostEqual(_pdf_width(amount, 7, None), helvetica(amount, 7), delta=helvetica(amount, 7) / 20)
+        self.assertLess(_pdf_width("ill", 10, None), _pdf_width("WWW", 10, None) / 2)
+        stated = _pdf_font_widths({"/FirstChar": 48, "/Widths": _Widths([600] * 10)})
+        self.assertEqual(stated, (48, [600.0] * 10))
+        self.assertAlmostEqual(_pdf_width("2026", 10, stated), 24.0)             # the font's own widths, where it gives them
+        self.assertAlmostEqual(_pdf_width("20.26", 10, stated), 24.0 + 2.78)     # and the usual one for a letter it leaves out
+        self.assertIsNone(_pdf_font_widths({"/FirstChar": 48}))
+        self.assertIsNone(_pdf_font_widths({"/FirstChar": "x", "/Widths": _Widths([600])}))
+
+    def test_a_line_is_cut_into_its_pieces_or_not_at_all(self) -> None:
+        from desk_engine.knowledge.extract import _pdf_split
+
+        self.assertEqual(_pdf_split("Debit", [5]), [("Debit", False)])
+        self.assertEqual(_pdf_split("Date Debit", [4, 5]), [("Date", False), ("Debit", True)])   # a space the reader put in
+        self.assertEqual(_pdf_split("Debit", [2, 3]), [("De", False), ("bit", False)])            # letter by letter: none
+        self.assertEqual(_pdf_split("to pay", [3, 3]), [("to", False), ("pay", True)])            # a space of its own
+        self.assertIsNone(_pdf_split("Date  Debit", [4, 5]))                                      # more between them than one
+        self.assertIsNone(_pdf_split("Date Debit", [4, 4]))
+        self.assertIsNone(_pdf_split("Date", [4, 5]))
+

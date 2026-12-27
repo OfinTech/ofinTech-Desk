@@ -58,7 +58,17 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
   leaves the computer). Changing the model re-embeds every document in the background.
 - **Tables.** A table in a Word, Excel or CSV file is split between whole rows. Every passage that holds rows
   starts with the table's header row and carries the sheet name or the heading above the table, so a row found on
-  its own still names its columns. Prose without a table is split as before. Tables inside PDFs are read as text.
+  its own still names its columns. Prose without a table is split as before.
+- **Tables inside a text PDF.** A PDF holds no table, only pieces of text at places on a page. Where rows of pieces
+  line up into columns, the Desk reads them as a table: one row to a line, the first line the headings, the short
+  line above it kept as the table's name. Amounts set to the right stay under their heading whatever their length,
+  and a heading set to one side of its amounts is still theirs. A figure under the wrong heading would be worse
+  than no table, so the page stays the plain text it was whenever the places do not settle it: a column with no
+  heading, cells that run over several lines, a page that is turned, two columns of prose, text the reader cannot
+  place piece by piece, and Arabic tables written in reading order. A scanned PDF has no places and is read by OCR
+  as text. Measured before and after this change, on `main` at `f3943e1`, with PDFs made with reportlab in Helvetica
+  9pt, best of seven on a two-core Linux machine with pypdf 6.21.4: 50 pages of 40 table rows take 0.396 s where
+  they took 0.296 s, and 50 pages of 40 lines of prose 0.197 s where they took 0.166 s.
 - **Reranking (optional).** A workspace can point its search at a rerank endpoint (Cohere, Jina, vLLM and similar,
   `POST <base>/rerank`), set with `PUT /api/w/{ws}/knowledge/reranker`. The endpoint scores the top candidates
   against the question and they are ordered by that score. Without one, search is as before. If the call fails or
