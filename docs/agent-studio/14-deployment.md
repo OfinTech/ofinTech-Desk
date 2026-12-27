@@ -89,9 +89,10 @@ fetches when somebody first opens it. For whoever serves or packages the Desk:
 ## The clock
 
 Times of a timetable are read on the clock of a time zone, the timetable's own or the workspace's, with the time
-zone data of the machine the engine runs on (Python's `zoneinfo`). The engine's own clock decides when a time has
-come. A machine whose clock is wrong starts agents at the wrong time; one whose clock is moved back does not
-start a time twice, because a time has one run.
+zone data of the machine the engine runs on (Python's `zoneinfo`; on Windows, which has none, the `tzdata`
+package that comes with the engine). The engine's own clock decides when a time has come. A machine whose clock is
+wrong starts agents at the wrong time; one whose clock is moved back does not start a time twice, because a time
+has one run.
 
 Changing a workspace's time zone moves the next run of every timetable that follows the workspace, at once.
 

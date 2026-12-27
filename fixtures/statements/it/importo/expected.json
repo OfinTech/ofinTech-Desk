@@ -1,0 +1,17 @@
+{
+  "about": "Italian headings with one signed amount column, a decimal comma and a letterhead above the header.",
+  "country": "it",
+  "bank": "Banca del Poggio (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 5,
+    "first_date": "2026-11-03",
+    "last_date": "2026-11-27",
+    "total": 5525.75,
+    "closing": {
+      "date": "2026-11-27",
+      "amount": 9431.0
+    }
+  }
+}

@@ -66,6 +66,41 @@ class ArabicAnswers(unittest.TestCase):
         self.assertEqual([(f.raw, f.kind) for f in figs], [("45.0٪", "percent")])
         self.assertEqual(sources("الهامش 45.0٪")["45.0٪"], "tool")
 
+    def test_arabic_indic_digits_are_read_whole(self) -> None:
+        figs = parse("الرصيد ١٢٬٥٠٠٫٧٥ ريال")
+        self.assertEqual([(f.raw, f.value) for f in figs], [("١٢٬٥٠٠٫٧٥", 12_500.75)])
+
+    def test_a_correct_figure_in_arabic_digits_is_not_marked(self) -> None:
+        r = report("الرصيد ١٢٬٥٠٠٫٧٥ ريال", ["Balance | 12,500.75"], [], [])
+        self.assertEqual(r["unverified_figures"], [])
+    
+    def test_arabic_scale_words_are_read(self) -> None:
+        figs = parse("١٫٢ مليون، ٤٥ ألف، ٣ مليار")
+        self.assertEqual([f.value for f in figs], [1_200_000, 45_000, 3_000_000_000])
+        self.assertEqual(figs[0].raw, "١٫٢ مليون")
+
+    def test_an_arabic_figure_in_no_source_is_listed(self) -> None:
+        r = report("الإيراد ٤٥ ألف ريال", ["Revenue | 12,500.75"], [], [])
+        self.assertEqual(r["unverified_figures"], ["٤٥ ألف"])
+    
+    def test_every_form_of_a_scale_word_is_read(self) -> None:
+        for value, text in (
+            (3_000_000, "٣ ملايين"),
+            (5_000, "٥ آلاف"),
+            (45_000, "٤٥ الف"),
+            (450_000, "٤٥٠ ألفا"),
+            (7_000_000_000, "٧ مليارات"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([f.value for f in parse(text)], [value])
+    
+    def test_arabic_and_persian_digits_follow_the_same_rules(self) -> None:
+        self.assertEqual([f.value for f in parse("۷۵۰۰")], [7_500])
+        self.assertEqual([f.kind for f in parse("٤٥٫٢٪")], ["percent"])
+        self.assertEqual([f.value for f in parse("١٢٬٥٠٠، ٧٥٠")], [12_500, 750])
+        self.assertEqual(parse("١٫٢ مليون")[0].half_unit, 50_000)
+        self.assertEqual(parse("سنة ٢٠٢٦"), [])
+
 
 class Provenance(unittest.TestCase):
     def test_copied_and_rounded_figures_are_verified(self) -> None:

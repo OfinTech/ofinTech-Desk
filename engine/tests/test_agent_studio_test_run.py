@@ -19,6 +19,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import socket
 import time
@@ -95,13 +96,12 @@ class Case(unittest.TestCase):
 
     def setUp(self) -> None:
         self.h = Harness(script=[])
+        # A cleanup and not tearDown, so it runs after the copies a test opened are closed: Windows deletes no open file
+        self.addCleanup(self.h.close)
         self.ws = new_workspace(self.h)
         self.h.ws = self.ws
         self.user = self.h.api("GET", "/api/session")["user"]
         self.engine = self.h.engine
-
-    def tearDown(self) -> None:
-        self.h.close()
 
     # -- helpers ---------------------------------------------------------------------------------------------
     def path(self, rest: str = "") -> str:
@@ -166,7 +166,11 @@ class TheCopy(Case):
         self.assertNotEqual(box.box.db.path, self.engine.db.path)
         self.assertEqual(box.box.audit(self.ws, self.user["id"], "close.prepare", "x"), "")
         self.assertEqual(self.engine.db.scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'close.prepare'"), 0)
-        # its file is the owner's alone, in a folder that is
+    
+    @unittest.skipIf(os.name == "nt", "Windows keeps no owner, group and others in a file's mode")
+    def test_a_copys_file_is_the_owners_alone_in_a_folder_that_is(self) -> None:
+        box = sandbox.of_sample(self.engine, self.user["id"])
+        self.addCleanup(box.discard)
         self.assertEqual((box.path.stat().st_mode & 0o777, box.path.parent.stat().st_mode & 0o777), (0o600, 0o700))
 
     def test_the_sample_company_is_loaded_as_a_persons_own_files_would_be(self) -> None:

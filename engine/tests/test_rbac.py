@@ -29,7 +29,7 @@ def routes() -> list[tuple[str, str, str]]:
     """(method, path, role) for every workspace route declared in the engine."""
     out = []
     for f in sorted((Path(__file__).resolve().parents[1] / "desk_engine" / "routes").glob("*.py")):
-        for m in ROUTE.finditer(f.read_text()):
+        for m in ROUTE.finditer(f.read_text(encoding="utf-8")):
             method, path, role = m.groups()
             if role and "{ws}" in path:
                 out.append((method.upper(), path, role))

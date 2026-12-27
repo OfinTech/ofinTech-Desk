@@ -141,11 +141,26 @@ falls below zero or below a floor you give.
 |---|---|
 | Receipts | Each open customer invoice, in the week it is expected: the invoice date plus the days that customer has taken to pay (its invoices settled in the last twelve months, weighted by amount; at least three of them), or plus the payment terms where there is no such history |
 | Bills | Each open supplier bill, placed the same way from the days this company has taken to pay that supplier |
-| Standing payments | Payments made straight from the bank to the same account in each of the last three months for amounts within 20% of their middle value (rent, payroll, a loan instalment), or every third month three times running (a quarterly tax). Carried forward on the same days at the latest amount |
+| Standing payments | Payments made straight from the bank to the same account in each of the last three months for amounts within 20% of their middle value (rent, payroll, a loan instalment), or every third month three times running (a quarterly tax). Carried forward on the same days at the latest amount. Payments made every 7 or 14 days are carried every 7 or 14 days instead (below) |
 
 Settlements are set against the oldest open document first, as the ageing report does, so the open invoices and
 bills add up to the receivables and payables in the ledger. A credit note closes an invoice and is not counted as
 a payment. Money received ahead of an invoice covers that customer's next one.
+
+**Weekly and fortnightly pay.** Three months of weekly wages hold four paydays in one month and five in another, so
+the months differ although every payday is the same. Payments to the same account and party are therefore carried
+every 7 or 14 days, at the latest amount, when all of this holds over the last three months:
+
+- there is a payday in every step from the first day of the three months to the last: none missing at the beginning,
+  in between or at the end, and never two in one step. What is paid on one day is one payday;
+- each payday's amount is within 20% of their middle value;
+- at least three quarters of the paydays fall exactly on the regular day, and the others at most two days from it (a
+  holiday). The paydays ahead are counted from the regular day, not from a moved one.
+
+This is looked at before the rule by month, and a payment is carried by one of the two, never both. Anything less
+clear is left to the rule by month: a run that stopped or began part-way, a change from weekly to fortnightly, wages
+and a monthly salary in one account without a party. Money coming in on such days is not carried, as money coming in
+every month is not.
 
 **What it assumes, and says in every answer**
 

@@ -39,6 +39,8 @@ search_documents: keyword ranking + semantic ranking merged with reciprocal rank
 ```
 
 - **Keyword search** works with no set-up and keeps everything on the device or server.
+- **Text-layer PDFs.** Arabic lines are read in their written order. English identifiers and numbers in a mixed line
+  stay in their written order too. Scanned pages still use OCR.
 - **Arabic is folded to one form, before it is indexed and before it is asked** (#105). The four forms of alef
   (أ إ آ ا), alef maqsura and yeh (ى ي), teh marbuta and heh (ة ه), a tatweel drawn in the middle of a word, and
   Arabic-Indic or Persian digits are each one thing to the index. A word is kept both as it was written and with

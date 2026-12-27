@@ -1,0 +1,17 @@
+{
+  "about": "Italian headings with money out (Dare) and money in (Avere) as two columns.",
+  "country": "it",
+  "bank": "Credito Valverde (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 5,
+    "first_date": "2026-10-01",
+    "last_date": "2026-10-30",
+    "total": 1904.85,
+    "closing": {
+      "date": "2026-10-30",
+      "amount": 7925.25
+    }
+  }
+}

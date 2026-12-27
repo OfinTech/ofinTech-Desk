@@ -284,6 +284,9 @@ def ratios(f: dict[str, float], days: int = 365) -> list[dict[str, Any]]:
     def div(a: float, b: float) -> float | None:
         return None if b == 0 else a / b
 
+    def on_equity(a: float) -> float | None:            # as the KPIs: none on equity of zero or less
+        return a / f["total_equity"] if f["total_equity"] > 0 else None
+
     for key, label, group, inputs, fmt in RATIO_DEFS:
         if not all(k in f and f[k] is not None for k in inputs):
             continue
@@ -298,7 +301,7 @@ def ratios(f: dict[str, float], days: int = 365) -> list[dict[str, Any]]:
         elif key == "roa":
             value = div(g("net_income"), g("total_assets"))
         elif key == "roe":
-            value = div(g("net_income"), g("total_equity"))
+            value = on_equity(g("net_income"))
         elif key == "current_ratio":
             value = div(g("current_assets"), g("current_liabilities"))
         elif key == "quick_ratio":
@@ -306,7 +309,7 @@ def ratios(f: dict[str, float], days: int = 365) -> list[dict[str, Any]]:
         elif key == "cash_ratio":
             value = div(g("cash"), g("current_liabilities"))
         elif key == "debt_to_equity":
-            value = div(g("total_debt"), g("total_equity"))
+            value = on_equity(g("total_debt"))
         elif key == "debt_to_assets":
             value = div(g("total_debt"), g("total_assets"))
         elif key == "interest_cover":
@@ -499,6 +502,8 @@ async def _ratios(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         v = r["value"]
         shown = "n/a" if v is None else (_pct(v) if r["format"] == "percent" else
                                          f"{v:,.1f} days" if r["format"] == "days" else f"{v:,.2f}x")
+        if r["key"] in ("roe", "debt_to_equity") and float(a["total_equity"]) < 0:
+            shown = "n/a (equity is negative)"
         text_lines.append(f"{r['label']}: {shown}")
     block = table_block(cols, table, "Financial ratios")
     block["formats"] = {r["label"]: r["format"] for r in rows}

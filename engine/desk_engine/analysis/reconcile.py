@@ -33,22 +33,24 @@ MAX_WORK_PER_MOVEMENT = 2_000
 MAX_TOTAL_WORK = 2_000_000
 MAX_PARTIES_PER_MOVEMENT = 12
 
-# Column names as banks and spreadsheets write them (English, Arabic, Spanish, French). On a bank statement a
+# Column names as banks and spreadsheets write them (English, Arabic, Spanish, French, German, Italian). On a bank statement a
 # credit is money received and a debit is money paid: the bank's side of the account, the reverse of the ledger's.
 NAMES: dict[str, tuple[str, ...]] = {
     "date": ("date", "transaction date", "value date", "posting date", "التاريخ", "تاريخ", "تاريخ العملية", "fecha",
-             "fecha valor", "date d'opération", "date de valeur"),
+             "fecha valor", "date d'opération", "date de valeur", "buchungstag", "buchungsdatum", "valuta", "wertstellung",
+             "data contabile", "data valuta", "data operazione"),
     "money_in": ("money in", "paid in", "in", "credit", "credits", "deposit", "deposits", "receipts", "received",
                  "دائن", "إيداع", "ايداع", "إيداعات", "وارد", "الوارد", "مقبوضات", "entrada", "entradas", "abono",
-                 "abonos", "haber", "ingresos", "crédit", "crédits", "encaissement", "encaissements"),
+                 "abonos", "haber", "ingresos", "crédit", "crédits", "encaissement", "encaissements",
+                 "haben", "avere"),
     "money_out": ("money out", "paid out", "out", "debit", "debits", "withdrawal", "withdrawals", "payments", "paid",
                   "مدين", "سحب", "سحوبات", "صادر", "الصادر", "مدفوعات", "salida", "salidas", "cargo", "cargos", "debe",
-                  "pagos", "débit", "débits", "décaissement", "décaissements"),
-    "amount": ("amount", "المبلغ", "مبلغ", "importe", "monto", "montant"),
+                  "pagos", "débit", "débits", "décaissement", "décaissements", "soll", "dare"),
+    "amount": ("amount", "المبلغ", "مبلغ", "importe", "monto", "montant", "betrag", "importo"),
     "balance": ("balance", "running balance", "closing balance", "الرصيد", "رصيد", "saldo", "solde"),
     "description": ("description", "details", "narrative", "particulars", "memo", "reference", "transaction",
                     "البيان", "الوصف", "التفاصيل", "الشرح", "concepto", "descripción", "descripcion", "detalle",
-                    "libellé", "libelle", "désignation"),
+                    "libellé", "libelle", "désignation", "verwendungszweck", "buchungstext", "descrizione", "causale"),
 }
 _DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d", "%d.%m.%Y", "%d %b %Y", "%d %B %Y")
 

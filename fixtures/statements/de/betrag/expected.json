@@ -1,0 +1,17 @@
+{
+  "about": "German headings with one signed amount column, a decimal comma and a value date, the newest line first.",
+  "country": "de",
+  "bank": "Bank am Buchenwald (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 6,
+    "first_date": "2026-11-02",
+    "last_date": "2026-11-30",
+    "total": 7088.55,
+    "closing": {
+      "date": "2026-11-30",
+      "amount": 12298.9
+    }
+  }
+}

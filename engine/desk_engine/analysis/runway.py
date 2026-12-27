@@ -18,6 +18,7 @@ from ..errors import Invalid
 from .ledger import Ledger
 
 AVERAGE_MONTHS = 3          # the window the cash_runway KPI averages over
+NOT_BURNING = 0.005         # an average burn of up to half a cent a month is none; the KPI's formula says the same
 MAX_CHANGES = 12
 # A change to the monthly rate, by its effect on burn: a new cost raises it, a new income lowers it.
 MONTHLY = {"cost_added": 1.0, "cost_removed": -1.0, "income_added": -1.0, "income_removed": 1.0}
@@ -33,10 +34,11 @@ def add_months(month: str, n: int) -> str:
 
 def position(cash: float, burn: float, month: str) -> dict[str, Any]:
     """Cash and a monthly burn read as months of cash and the month it runs out in. Not burning: neither exists.
+    An overdrawn bank has no months left, not a negative number of them.
 
     The month is the one during which the balance reaches zero: 2.4 months after the end of October is in January;
     exactly 2.0 months is the end of December."""
-    if burn <= 0.005:
+    if burn <= NOT_BURNING:
         return {"cash": round(cash, 2), "burn": round(burn, 2), "burning": False, "months_left": None, "runs_out": None}
     months = max(cash, 0.0) / burn
     return {"cash": round(cash, 2), "burn": round(burn, 2), "burning": True, "months_left": round(months, 2),

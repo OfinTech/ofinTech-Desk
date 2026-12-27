@@ -1,0 +1,1 @@
+- On a busy machine the assistant's read-only tools could open many more database connections than they need. Each worker thread now keeps one thread for the work a tool hands on.

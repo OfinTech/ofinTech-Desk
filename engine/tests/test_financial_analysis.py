@@ -146,8 +146,10 @@ class Formula(unittest.TestCase):
         self.assertIsNone(ev(parse("PREV(a, 4)"), 3))            # before the ledger starts
         self.assertIsNone(ev(parse("a / b"), 0))                 # divide by zero gives no value
         self.assertIsNone(ev(parse("IFPOS(b - 5)"), 3))
+        self.assertEqual([ev(parse("IFPOS(b, 1)"), i) for i in (2, 3)], [None, 2.0])  # more than 1, not 1 itself
         self.assertEqual(ev(parse("-a + ABS(-2) * 2"), 1), 2.0)
-        for bad in ("a +", "import os", "SUMN(a, b)", "__class__", "SUMN(a, 40)"):
+        for bad in ("a +", "import os", "SUMN(a, b)", "__class__", "SUMN(a, 40)", "IFPOS()", "IFPOS(a, b)",
+                    "IFPOS(a, 1, 2)", "ABS(a, 1)", "MAX(a)"):
             with self.assertRaises(Invalid):
                 parse(bad) if bad != "__class__" else None
                 if bad == "__class__":
@@ -207,6 +209,31 @@ class Kpis(unittest.TestCase):
         led = Ledger(lines, {})
         self.assertAlmostEqual(led.value("icf", "2026-09"), -9000)
         self.assertAlmostEqual(led.value("ocf", "2026-09"), 0.6 * R(13) - 3000 - 1000)
+
+    def test_one_entry_for_two_suppliers_gives_each_its_own_part(self) -> None:
+        def leg(day: str, entry: str, key: str, debit: float, credit: float, party: str | None) -> dict:
+            code, name, cls = ACC[key]
+            return prepare({"date": day, "entry": entry, "type": "Journal", "account_code": code, "account": name,
+                            "account_class": cls, "debit": debit, "credit": credit, "description": None,
+                            "party": party, "tags": ""})
+
+        a, b = "Larkspur Fittings", "Tern Carriers"
+        separate = [leg("2026-01-05", "B1", "eq", 100, 0, a), leg("2026-01-05", "B1", "ap", 0, 100, a),
+                    leg("2026-01-05", "B2", "rent", 100, 0, b), leg("2026-01-05", "B2", "ap", 0, 100, b)]
+        together = [{**ln, "entry": "B1"} for ln in separate]
+        paid = [leg("2026-01-20", "P1", "ap", 100, 0, a), leg("2026-01-20", "P1", "ap", 100, 0, b),
+                leg("2026-01-20", "P1", "bank", 0, 200, None)]
+        for bills in (separate, together):
+            for lines in (bills + paid, bills[::-1] + paid[::-1]):
+                led = Ledger(lines, {})
+                self.assertAlmostEqual(led.value("icf", "2026-01"), -100)
+                self.assertAlmostEqual(led.value("ocf", "2026-01"), -100)
+        # a tax line with no party is shared by what each is owed: half of each bill's mix
+        taxed = [leg("2026-01-05", "B1", "eq", 100, 0, a), leg("2026-01-05", "B1", "rent", 100, 0, b),
+                 leg("2026-01-05", "B1", "inv", 30, 0, None), leg("2026-01-05", "B1", "ap", 0, 115, a),
+                 leg("2026-01-05", "B1", "ap", 0, 115, b),
+                 leg("2026-01-20", "P1", "ap", 115, 0, a), leg("2026-01-20", "P1", "bank", 0, 115, a)]
+        self.assertAlmostEqual(Ledger(taxed, {}).value("icf", "2026-01"), -100)
 
     def test_kpis_by_hand(self) -> None:
         three = R(12) + R(13) + R(14)                               # 49,500

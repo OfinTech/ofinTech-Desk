@@ -491,7 +491,7 @@ class Reach(Connected):
         # sync of a connection, which finds its datasets by the connection's own kind of source and never by name alone
         folder = Path(inspect.getsourcefile(agent_tools) or "").parent
         for path in sorted(folder.glob("*.py")):
-            source = path.read_text()
+            source = path.read_text(encoding="utf-8")
             for call_name in ("replace_rows(", "delete_dataset(", "upsert_named("):
                 self.assertNotIn(call_name, source, path.name)
             self.assertIsNone(re.search(r"(UPDATE|DELETE FROM|DROP TABLE|ALTER TABLE)\s+\{?(table_name|tname|ds_)", source), path.name)

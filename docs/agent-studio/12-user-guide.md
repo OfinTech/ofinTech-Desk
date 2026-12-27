@@ -100,7 +100,7 @@ yet.
 ## The catalog
 
 **Catalog**, on the Agent Studio page, lists everything this Desk was shipped with that an agent can be started
-from: the five templates above, and five more that are kept as files. Every member can read it.
+from: the five templates above, and eight more that are kept as files. Every member can read it.
 
 | Entry | Category | What it reports | When it runs, unless you change it |
 |---|---|---|---|
@@ -109,9 +109,12 @@ from: the five templates above, and five more that are kept as files. Every memb
 | **Forecast against actuals** | Financial planning | The latest complete month against the forecast, the five lines furthest from it, and the assumptions the month puts in doubt | On day 5 of every month at 08:00 |
 | **Ledger hygiene check** | Accounting | Postings that break the usual pattern, what is unusual about each, and the accounts with the most of them | Every Monday at 08:00 |
 | **Project cost watch** | Industry-specific | For a firm that keeps each project or contract as a cost centre: each one's cost against its budget, and those about to run over | Every Monday at 08:00 |
+| **Collections and DSO watch** | Accounts receivable | What customers owe against the month before, days sales outstanding, what is older than 60 and 90 days, and the five largest customers | On day 3 of every month at 08:00 |
+| **Payables close review** | Accounts payable | The month's closing payables, the largest supplier balances, unapplied payments, and possible duplicate payments to verify | On day 3 of every month at 08:00 |
+| **Cash runway review** | Treasury | How long the cash lasts at the average of three months and at the last month's rate alone, and why the two differ | On day 3 of every month at 08:00 |
 
 The five templates above are under accounts receivable, accounts payable, treasury, expense management and
-month-end closing, so each of the catalog's ten categories has one entry.
+month-end closing, so each of the catalog's ten categories has at least one entry.
 
 - **Finding one.** Type in **Search the catalog**: an entry is shown when every word you typed is somewhere in its
   name, what it is for, what it does, its category, its publisher or the names of the abilities it lists. Choose a
@@ -768,9 +771,9 @@ ask the assistant yourself, is what it was.
 
 ## Limits today
 
-- An agent is made from a sentence, from one of the catalog's ten entries (five of them the templates), from
+- An agent is made from a sentence, from one of the catalog's thirteen entries (five of them the templates), from
   something saved in the workspace, from a file, or by hand. The catalog is what was shipped with the Desk: a
-  workspace cannot add to it, nothing in it is signed, and the five entries kept as files have not been tried on
+  workspace cannot add to it, nothing in it is signed, and the eight entries kept as files have not been tried on
   the sample books as the five templates have. A file carries one agent: a team has none, and a file does not carry who is told, a rule from
   a policy, a skill your workspace wrote or a clock. A file is not signed, and the Desk does not say who wrote it. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
   close and a workflow that asks one question on a timetable; a saved file, a saved search or a conversation

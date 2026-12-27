@@ -1,0 +1,1 @@
+- **Bank statements with German and Italian headings.** `Buchungstag`, `Verwendungszweck`, `Betrag`, `Soll`, `Haben` and `Data contabile`, `Descrizione`, `Importo`, `Dare`, `Avere` are read like the headings of the other languages, in the close and by the assistant.

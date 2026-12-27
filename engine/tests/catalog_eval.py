@@ -12,9 +12,10 @@ not depend on each other:
   and what the run's check says of the result (``studio/figures.py``). This module does not check provenance again.
 
 A file passes when its result states every one of its worked answers, the Desk's check traced every figure, and
-there was a check to read. A result with no figures has nothing to compare and does not pass. A file whose agent
-cannot be switched on with these books is reported as not run, and one for which the books hold no worked answer
-is reported as having nothing to compare; neither counts as a pass or a failure.
+there was a check to read. Where right figures can still be read the wrong way round, a file also has words its
+result must hold (``SAYS``); most have none. A result with no figures has nothing to compare and does not pass. A
+file whose agent cannot be switched on with these books is reported as not run, and one for which the books hold no
+worked answer is reported as having nothing to compare; neither counts as a pass or a failure.
 
 The build runs it with a scripted model (``tests/fixtures/catalog_eval_replies.json``, read by ``FakeLLM``): no
 network and no key. Those replies are fixed, so a pass in the build shows that the run and the scoring
@@ -30,9 +31,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +100,15 @@ def _payables_close() -> dict[str, float]:
     }
 
 
+def _runway() -> dict[str, float]:
+    cash = ALPHA["cash"]
+    return {
+        f"cash, {MONTH}": cash["closing"][MONTH],
+        **{f"net cash out, {month}": cash["net_out"][month] for month in ("2026-09", PREVIOUS, MONTH)},
+        "net cash out, average of the three months": cash["average_net_out_of_three_months"],
+    }
+
+
 # What the books say each file's agent should report about November 2026, by what its responsibilities ask for.
 ANSWERS: dict[str, dict[str, float]] = {
     "bank-reconciliation-watch": {
@@ -105,6 +117,7 @@ ANSWERS: dict[str, dict[str, float]] = {
         "statement less ledger": ALPHA["bank"]["statement_less_ledger"],
         **_bank_items(),
     },
+    "cash-runway-review": _runway(),
     "collections-dso-watch": _collections(),
     "payables-close-review": _payables_close(),
     "forecast-against-actuals": {
@@ -125,17 +138,59 @@ ANSWERS: dict[str, dict[str, float]] = {
 }
 
 
+def _runway_words() -> dict[str, tuple[str, ...]]:
+    cash = ALPHA["cash"]
+    at_average = cash["months_of_cash_left"]
+    at_last_month = cash["closing"][MONTH] / cash["net_out"][MONTH]
+    odd_month = f"{abs(cash['net_out']['2026-09']):,.2f}"
+
+    def lasts(months: float) -> str:         # as the ability prints it, or to the hundredth
+        return rf"\b(?:{re.escape(f'{months:.1f}')}|{re.escape(f'{months:.2f}')}) months\b"
+
+    last_month = r"last month|latest month|2026-11|November"
+    near = r"(?:(?!\baverage\b|\bthan\b).)*"  # so that "shorter" is said of the last month and not of the average
+
+    # A count of months runs out during the month after the last whole one: the 7th after November, and the 3rd.
+    return {
+        "months at the three-month average": (lasts(at_average), r"\baverage\b", r"2027-06|June 2027",
+                                              rf"^(?!.*{lasts(at_last_month)})"),
+        "months at the last month's rate": (lasts(at_last_month), last_month,
+                                            r"2027-02|February 2027", rf"^(?!.*{lasts(at_average)})"),
+        "why the two differ": (r"2026-09|September", re.escape(odd_month), r"\baverage\b",
+                               r"\bcame in\b|\bbrought in\b|\breceived\b|\binflow\b",
+                               r"\b(?:lower(?:s|ed)?|reduces?d?|(?:pull|bring|drag)s? .*\bdown)\b"),
+        "which rate gives the shorter time": (
+            rf"(?:{last_month}){near}\bshorter\b|\bshorter\b{near}(?:{last_month})",),
+        "that neither is a forecast": (r"\b(?:not|neither|nor)\b.*\b(?:forecast|prediction)s?\b",),
+        "the currency": (r"\bSAR\b|\briyals?\b",),
+    }
+
+
+# What a result must say in words, by file, where every figure can be right and the reading wrong: the last month's
+# number of months given as the average, say. One sentence has to hold every pattern of a label; the file's own
+# instructions ask for such a sentence. It reads English and knows no synonyms, so it is for few files and few words.
+SAYS: dict[str, dict[str, tuple[str, ...]]] = {"cash-runway-review": _runway_words()}
+
+
+def not_said(text: str, says: dict[str, tuple[str, ...]]) -> list[str]:
+    """The labels for which no one sentence of the result holds every pattern."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+    return [label for label, patterns in says.items()
+            if not any(all(re.search(p, s, re.I) for p in patterns) for s in sentences)]
+
+
 def _is(stated: check.Figure, answer: float) -> bool:
     """To the cent, whatever the sign: a figure rounded to a whole number is not the answer."""
     return stated.kind == "amount" and stated.half_unit <= 0.005 and round(abs(stated.value), 2) == round(abs(answer), 2)
 
 
 def score(provenance: list[dict[str, Any]] | None, found: dict[str, Any] | None,
-          answers: dict[str, float]) -> dict[str, Any]:
+          answers: dict[str, float], unsaid: list[str] | None = None) -> dict[str, Any]:
     """The two verdicts on every figure of one result, the worked answers it did not state, and the file's verdict.
 
     ``provenance`` is the ``figure_provenance`` kept with the result's answer and ``found`` what the run's check says
-    of it (``studio.figures.of_run``); either is None when the run kept no check."""
+    of it (``studio.figures.of_run``); either is None when the run kept no check. ``unsaid`` is what ``not_said``
+    found missing from the result's words."""
     rows = []
     stated: set[str] = set()
     for item in provenance or []:
@@ -151,11 +206,11 @@ def score(provenance: list[dict[str, Any]] | None, found: dict[str, Any] | None,
         verdict = FAIL                       # the Desk kept no check of this result: nothing says where a figure is from
     elif not rows:
         verdict = NOTHING
-    elif missing or found["not_traced_count"]:
+    elif missing or unsaid or found["not_traced_count"]:
         verdict = FAIL
     else:
         verdict = PASS
-    return {"figures": rows, "missing": missing, "not_traced": not_traced, "verdict": verdict}
+    return {"figures": rows, "missing": missing, "unsaid": unsaid or [], "not_traced": not_traced, "verdict": verdict}
 
 
 def format_report(results: dict[str, dict[str, Any]]) -> str:
@@ -171,6 +226,8 @@ def format_report(results: dict[str, dict[str, Any]]) -> str:
         if r.get("missing"):
             lines += ["", "Worked answers not stated: " + "; ".join(
                 f"{label} ({ANSWERS[entry_id][label]:,.2f})" for label in r["missing"])]
+        if r.get("unsaid"):
+            lines += ["", "Not said in one sentence: " + "; ".join(r["unsaid"])]
         if r.get("not_traced"):
             lines += ["", "Not found in anything the agent read: " + ", ".join(r["not_traced"])]
         lines.append("")
@@ -218,12 +275,13 @@ def run_one(h: Any, ws: str, entry_id: str, script: list[Any] | None = None, tim
             return {"verdict": FAIL, "why": "the run did not end"}
         time.sleep(0.05)
     thread = next((s.get("thread_id") for s in run["timeline"] if s["id"] == "work"), None)
-    provenance = None
+    provenance, text = None, ""
     if thread:
         said = [m for m in h.api("GET", f"/api/w/{ws}/threads/{thread}")["messages"] if m["role"] == "assistant"]
         last = said[-1]["payload"] if said else {}
+        text = (said[-1]["content"] or "") if said else ""
         provenance = last.get("figure_provenance") if isinstance(last.get("figure_provenance"), list) else None
-    out = score(provenance, figures.of_run(h.engine, run), answers)
+    out = score(provenance, figures.of_run(h.engine, run), answers, not_said(text, SAYS.get(entry_id, {})))
     if run["status"] not in {"done", "waiting_approval"}:
         out |= {"verdict": FAIL, "why": f"the run ended {run['status']}"}
     return out
@@ -273,11 +331,47 @@ def evaluate_repetitions(run_once: Callable[[], dict[str, dict[str, Any]]], repe
     return "\n".join(reports) + "\n"
 
 
-def main(argv: list[str] | None = None) -> None:
+@contextmanager
+def live() -> Iterator[Any]:
+    """Same engine as tests/helpers.Harness, but with the real network, so the model's endpoint is reached."""
     from starlette.testclient import TestClient
 
     from desk_engine.app import Engine, create_app
-    from tests.helpers import FakeLLM, Harness, settings
+    from tests.helpers import settings
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = settings(Path(tmp), "desktop")
+        engine = Engine(cfg)
+        client = TestClient(create_app(cfg, engine=engine), base_url="http://localhost")
+        client.__enter__()
+        client.headers["authorization"] = f"Bearer {cfg.local_token}"
+
+        class Live:
+            def __init__(self) -> None:
+                self.client, self.engine = client, engine
+
+            def api(self, method: str, path: str, expect: int | None = 200, **kw: Any) -> Any:
+                resp = self.client.request(method, path, **kw)
+                if expect is not None and resp.status_code != expect:
+                    raise RuntimeError(f"{method} {path} -> {resp.status_code}: {resp.text[:300]}")
+                return resp.json() if resp.content else None
+
+        try:
+            yield Live()
+        finally:
+            client.__exit__(None, None, None)
+            engine.db.close()
+
+
+def add_model(h: Any, ws: str, args: argparse.Namespace) -> None:
+    """The model named on the command line, as the workspace's only one."""
+    h.api("POST", f"/api/w/{ws}/providers", json={
+        "kind": "openai_compatible", "label": "Evaluated model", "base_url": args.base_url,
+        "api_key": os.environ.get(args.api_key_env, "none"), "models": [args.model]})
+
+
+def main(argv: list[str] | None = None) -> None:
+    from tests.helpers import FakeLLM, Harness
 
     parser = argparse.ArgumentParser(description="Runs each agent of the catalog on Alpha Trading's synthetic books "
                                                  "and compares the figures of its result with the worked answers.")
@@ -307,39 +401,14 @@ def main(argv: list[str] | None = None) -> None:
             h.close()
         return
 
-    with tempfile.TemporaryDirectory() as tmp:
-        # Same engine as tests/helpers.Harness, but with the real network, so the model's endpoint is reached.
-        cfg = settings(Path(tmp), "desktop")
-        engine = Engine(cfg)
-        client = TestClient(create_app(cfg, engine=engine), base_url="http://localhost")
-        client.__enter__()
-        client.headers["authorization"] = f"Bearer {cfg.local_token}"
-
-        class Live:
-            def __init__(self) -> None:
-                self.client, self.engine = client, engine
-
-            def api(self, method: str, path: str, expect: int | None = 200, **kw: Any) -> Any:
-                resp = self.client.request(method, path, **kw)
-                if expect is not None and resp.status_code != expect:
-                    raise RuntimeError(f"{method} {path} -> {resp.status_code}: {resp.text[:300]}")
-                return resp.json() if resp.content else None
-
-        h = Live()
-
+    with live() as h:
         def live_run() -> dict[str, dict[str, Any]]:
             ws = new_workspace(h)
-            h.api("POST", f"/api/w/{ws}/providers", json={
-                "kind": "openai_compatible", "label": "Evaluated model", "base_url": args.base_url,
-                "api_key": os.environ.get(args.api_key_env, "none"), "models": [args.model]})
+            add_model(h, ws, args)
             return {entry_id: run_one(h, ws, entry_id) for entry_id in entry_ids()}
 
-        try:
-            print(f"Model {args.model} at {args.base_url}, {time.strftime('%Y-%m-%d')}:\n")
-            print(evaluate_repetitions(live_run, args.repetitions), end="")
-        finally:
-            client.__exit__(None, None, None)
-            engine.db.close()
+        print(f"Model {args.model} at {args.base_url}, {time.strftime('%Y-%m-%d')}:\n")
+        print(evaluate_repetitions(live_run, args.repetitions), end="")
 
 
 if __name__ == "__main__":

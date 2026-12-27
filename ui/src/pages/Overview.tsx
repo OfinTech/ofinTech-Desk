@@ -67,6 +67,7 @@ const RISK_TEXT: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   loss_month: N("The month closed at a loss."), cash_thin: N("Only {0} days of cash on hand."), cash_out_month: N("Trading used cash this month."),
+  negative_equity: N("In this ledger the business owes more than it owns (negative equity)."),
 };
 const INSIGHT: Record<string, string> = {
   revenue_yoy: N("Revenue is {0} against the same month last year ({1} vs {2})."),
@@ -350,7 +351,7 @@ function Executive({ month }: { month: string | null }): ReactNode {
                   <a href={`#/${withMonth(r.link, m)}`}>
                     {r.kind === "kpi" ? <>
                       <b>{tr(KPI_NAME[r.kpi] || r.kpi)}</b> <span className="num">{fmtKpi(r.value, r.unit, cur)}</span>
-                      <div className="xs muted">{tr(KPI_WHY[r.kpi] || "")} {r.target !== null && r.target !== undefined
+                      <div className="xs muted">{tr(KPI_WHY[r.kpi] || "")} {r.value === null ? tr(REASON.negative_equity) : r.target !== null && r.target !== undefined
                         ? tr("Target {0}.", { 0: fmtKpi(r.target, r.unit, cur) }) : tr("Off the reference level.")}</div>
                     </> : r.kind === "roles_unconfirmed" ? <>
                       <b>{tr("Account roles not confirmed")}</b>

@@ -50,6 +50,11 @@ def company(sales: float, costs: tuple[float, ...], capital: float) -> list[list
 
 BURNING = company(10000, (40000, 40000, 30000, 40000, 50000), 300000)
 EARNING = company(50000, (40000, 40000, 40000, 40000, 40000), 100000)
+# Two short ones. Nothing was paid in, so the rent overdraws the bank; and a cent in three months is all that leaves it.
+OVERDRAWN = [GL_HEAD, *entry("2026-01-05", "JV-1", RENT, BANK, 100, "Rent paid"),
+             *entry("2026-03-05", "JV-2", RENT, BANK, 200, "Rent paid")]
+A_CENT = [GL_HEAD, *entry("2026-01-05", "JV-1", BANK, EQUITY, 100000, "Capital paid in"),
+          *entry("2026-03-05", "JV-2", RENT, BANK, 0.01, "Rounding")]
 
 
 def as_csv(rows: list[list[Any]]) -> bytes:
@@ -163,6 +168,29 @@ class NotBurning(Base):
         self.assertNotIn("sooner", out.for_model())
 
 
+class Overdrawn(Base):
+    ledger = OVERDRAWN
+
+    def test_an_overdrawn_bank_has_no_months_left_wherever_it_is_asked(self) -> None:         # issue #211
+        r = self.call({}).data
+        self.assertEqual((r["cash"], r["burn"], r["months_left"], r["runs_out"]), (-300.0, 100.0, 0.0, "2026-03"))
+        o = self.h.api("GET", f"/api/w/{self.ws}/overview")
+        self.assertEqual((o["kpis"]["cash_runway"]["value"], o["runway"]["months_left"]), (0.0, 0.0))
+
+
+class HardlyBurning(Base):
+    ledger = A_CENT
+
+    def test_a_burn_of_under_half_a_cent_a_month_is_not_a_burn_wherever_it_is_asked(self) -> None:   # issue #212
+        r = self.call({}).data
+        self.assertEqual((r["cash"], r["burning"], r["months_left"]), (99999.99, False, None))
+        o = self.h.api("GET", f"/api/w/{self.ws}/overview")
+        self.assertIsNone(o["kpis"]["cash_runway"]["value"])
+        self.assertFalse(o["runway"]["burning"])
+        card = {k["id"]: k for k in self.h.api("GET", f"/api/w/{self.ws}/analysis")["kpis"]}["cash_runway"]
+        self.assertEqual((card["value"], card["missing"]), (None, "not_burning"))
+
+
 class Months(unittest.TestCase):
     def test_the_month_the_balance_reaches_zero_in(self) -> None:
         self.assertEqual([add_months("2026-10", n) for n in (0, 2, 3, 14)], ["2026-10", "2026-12", "2027-01", "2027-12"])
@@ -170,7 +198,7 @@ class Months(unittest.TestCase):
                                           (1, 30000, 0.0, "2026-11"), (0, 30000, 0.0, "2026-10"), (-500, 30000, 0.0, "2026-10")):
             p = position(cash, burn, "2026-10")
             self.assertEqual((p["months_left"], p["runs_out"]), (months, month), (cash, burn))
-        self.assertEqual(position(100, 0, "2026-10")["burning"], False)
+        self.assertEqual([position(100, burn, "2026-10")["burning"] for burn in (0, 0.005, 0.01)], [False, False, True])
 
 
 class Offered(Base):

@@ -102,6 +102,8 @@ async def _kpis(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         notes.append(f"Warning: the ledger does not balance (difference {r['balance']['difference']:,.2f}).")
     if r["opening"].get("source") == "balance_sheet" and r["opening"].get("unmatched_accounts"):
         notes.append(f"{r['opening']['unmatched_accounts']} balance-sheet accounts had no opening balance.")
+    if below := [k["name"] for k in cards if k["missing"] == "negative_base"]:
+        notes.append(f"No value because what it is divided by is negative, not because data is missing: {', '.join(below)}.")
     return ToolOutput("\n".join(notes) + "\n" + table_text(cols, rows, 40), [table_block(cols, rows, "KPIs")], r)
 
 
@@ -205,6 +207,7 @@ CF_LABELS = [("opening", "Opening cash"), ("operating", "Operating cash flow"), 
              ("financing", "Financing cash flow"), ("net", "Net change in cash"), ("closing", "Closing cash"),
              ("free", "Free cash flow"), ("cash_in", "Cash received"), ("cash_out", "Cash paid")]
 BUCKET_LABELS = ["0-30 days", "31-60 days", "61-90 days", "Over 90 days"]
+CHANGED_PARTIES, MOVED_DOCUMENTS = 40, 30     # as many as leave the answer whole within what a model is given of it
 
 
 def _provenance_note(r: dict[str, Any]) -> str:
@@ -293,9 +296,13 @@ async def _statements(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                "90 days (each payment settles the oldest open documents first), payments not matched to any document "
                "(advances, overpayments), the oldest open document, and the totals. Use this, not query_dataset, for "
                "who owes what, the largest customer or supplier balance, overdue or old invoices and bills, advances "
-               "and unapplied payments, and ageing: copy the figures as given.",
+               "and unapplied payments, and ageing: copy the figures as given. With changes true it gives instead what "
+               "changed since the month-end before: opening, invoiced, settled and closing by party, the change in each "
+               "age group, and the invoices or bills that moved into an older one.",
                schema({"kind": {"type": "string", "enum": ["receivables", "payables"]},
-                       "month": {"type": "string", "description": "YYYY-MM; the latest month when left out"}}, ["kind"]),
+                       "month": {"type": "string", "description": "YYYY-MM; the latest month when left out"},
+                       "changes": {"type": "boolean", "description": "true for what changed since the month-end before, "
+                                   "in place of the balances by age"}}, ["kind"]),
                available=_has_ledger, offload=True)
 async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     try:
@@ -334,7 +341,53 @@ async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                "closing balance is net of them): " + "; ".join(f"{x['party']} {x['unapplied']:,.2f}" for x in advances) + "."
                if advances else " No unapplied payments.")
             + _provenance_note(r))
-    return ToolOutput(note + "\n" + table_text(cols, rows, 61), [table_block(cols, rows, label)], r)
+    first_month = ""
+    if a.get("changes"):
+        if r["changes"]["since"]:
+            text, blocks = _ageing_changes(r, who, cols[2]["label"])
+            return ToolOutput(note + "\n" + text, blocks, r)
+        first_month = (f"\n{r['month']} is the first month of the ledger, so there is no month before it to compare "
+                       "with and no change is given. Opening is nil because the ledger holds nothing earlier, not "
+                       "because nothing was owed.")
+    return ToolOutput(note + "\n" + table_text(cols, rows, 61) + first_month, [table_block(cols, rows, label)], r)
+
+
+def _ageing_changes(r: dict[str, Any], who: str, raised: str) -> tuple[str, list[dict[str, Any]]]:
+    """What changed since the month end before, from the figures the page shows: the totals first, then the documents
+    that moved into an older group, then the parties."""
+    c, t = r["changes"], r["changes"]["totals"]
+    documents = "invoices" if r["kind"] == "receivables" else "bills"
+    age = [label.lower() for label in BUCKET_LABELS]
+    note = (f"What changed since {c['since']}: opening {t['opening']:,.2f} + {raised.split()[0].lower()} {t['raised']:,.2f} "
+            f"- settled {t['settled']:,.2f} = closing {t['closing']:,.2f}. Settled is payments and credit notes. Change by "
+            "age: " + "; ".join(f"{label} {v:+,.2f}" for label, v in zip(age, t["buckets"], strict=True))
+            + f"; unapplied payments {t['unapplied']:+,.2f}. The changes by age, less the change in unapplied payments, "
+            f"add up to closing less opening. {c['moved_count']} open {documents}, {c['moved_total']:,.2f} still open, "
+            "moved into an older age group."
+            + (" An advance stays unapplied, so a later document of that party is still aged." if r["totals"]["unapplied"] else ""))
+    parties = [[x["party"], x["opening"], x["raised"], x["settled"], x["closing"], *x["buckets"], x["unapplied"]] for x in c["rows"]]
+    moved = [[x["party"], x["entry"], x["date"], x["amount"], BUCKET_LABELS[x["from"]], BUCKET_LABELS[x["to"]]] for x in c["moved"]]
+    left_out = [f"{n - shown} of {n} {what}" for n, shown, what in (
+        (c["moved_count"], min(len(moved), MOVED_DOCUMENTS), f"moved {documents} (the smallest amounts)"),
+        (c["count"], min(len(parties), CHANGED_PARTIES), "parties (the least movement)")) if n > shown]
+    if left_out:
+        note += " Not listed below, but counted in the totals: " + "; ".join(left_out) + "."
+    text = [{"key": k, "label": label, "format": f} for k, label, f in (
+        ("party", who, "text"), ("entry", "Entry", "text"), ("date", "Document date", "date"), ("amount", "Still open", "money"),
+        ("from", f"Age at {c['since']}", "text"), ("to", f"Age at {r['as_of']}", "text"))]
+    cols = [{"key": "party", "label": who, "format": "text"}] + [
+        {"key": k, "label": label, "format": "money"} for k, label in (
+            ("opening", "Opening"), ("raised", raised), ("settled", "Settled in month"), ("closing", "Closing balance"),
+            *((f"b{n}", f"Change {label}") for n, label in enumerate(age)), ("unapplied", "Change in unapplied"))]
+    total = ["Total", t["opening"], t["raised"], t["settled"], t["closing"], *t["buckets"], t["unapplied"]]
+    parts = [note]
+    blocks = []
+    if moved:
+        parts += ["", f"Moved into an older age group ({documents}):", table_text(text, moved[:MOVED_DOCUMENTS])]
+        blocks.append(table_block(text, moved, f"Moved into an older age group since {c['since']}"))
+    parts += ["", "By party:", table_text(cols, [*parties[:CHANGED_PARTIES], total])]
+    blocks.append(table_block(cols, [*parties, total], f"What changed since {c['since']}"))
+    return "\n".join(parts), blocks
 
 
 @registry.tool("ledger_anomalies", "Postings in a month that break the pattern of the previous months, exactly as the "

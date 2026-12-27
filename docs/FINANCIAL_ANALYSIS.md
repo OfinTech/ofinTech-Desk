@@ -67,8 +67,10 @@ entry's other lines:
 - **investing** when they touch fixed or other non-current assets;
 - **operating** otherwise.
 
-A payment to a supplier is split by the mix of that supplier's bills so far. Equipment bought on credit therefore
-counts as investing when it is paid. Transfers between bank accounts are left out.
+A payment to a supplier is split by the mix of that supplier's bills so far, a bill dated the day of the payment
+included. Equipment bought on credit therefore counts as investing when it is paid. When one entry settles or bills
+several suppliers, each line takes its own supplier's part; a debit on a bill that names none of them is shared by
+what each is owed. Transfers between bank accounts are left out.
 
 ## Measures
 
@@ -118,7 +120,7 @@ KPI formulas use these monthly measures:
 | 3 | EBITDA margin (`ebitda_margin`) | `SUMN(ebitda, 3) / SUMN(revenue, 3)` | percent | higher |
 | 4 | Operating margin (`operating_margin`) | `SUMN(operating_profit, 3) / SUMN(revenue, 3)` | percent | higher |
 | 5 | Net profit margin (`net_margin`) | `SUMN(net_profit, 3) / SUMN(revenue, 3)` | percent | higher |
-| 6 | Return on equity (`roe`) | `SUMN(net_profit, 12) / AVGBAL(equity)` | percent | higher |
+| 6 | Return on equity (`roe`) | `SUMN(net_profit, 12) / IFPOS(AVGBAL(equity))` | percent | higher |
 | 7 | Return on assets (`roa`) | `SUMN(net_profit, 12) / AVGBAL(total_assets)` | percent | higher |
 | 8 | Return on capital employed (`roce`) | `SUMN(operating_profit, 12) / AVGBAL(total_assets - current_liabilities)` | percent | higher |
 | | **Liquidity** | | | |
@@ -136,15 +138,15 @@ KPI formulas use these monthly measures:
 | 19 | Payables more than 30 days overdue (`ap_overdue`) | `ap_overdue_pct` | percent | lower |
 | 20 | Collection rate (`collection_rate`) | `SUMN(collections, 3) / (PREV(receivables, 3) + SUMN(invoiced, 3))` | percent | higher |
 | | **Leverage** | | | |
-| 21 | Debt to equity (`debt_to_equity`) | `debt / equity` | ratio | lower |
-| 22 | Net debt to EBITDA (`net_debt_to_ebitda`) | `net_debt / SUMN(ebitda, 12)` | ratio | lower |
+| 21 | Debt to equity (`debt_to_equity`) | `debt / IFPOS(equity)` | ratio | lower |
+| 22 | Net debt to EBITDA (`net_debt_to_ebitda`) | `net_debt / IFPOS(SUMN(ebitda, 12))` | ratio | lower |
 | 23 | Interest cover (`interest_cover`) | `SUMN(operating_profit, 12) / SUMN(interest, 12)` | ratio | higher |
 | 24 | Debt service coverage (DSCR) (`dscr`) | `SUMN(ocf, 12) / (SUMN(debt_repaid, 12) + SUMN(interest, 12))` | ratio | higher |
 | 25 | Equity ratio (`equity_ratio`) | `equity / total_assets` | percent | higher |
 | | **Cash flow** | | | |
 | 26 | Operating cash flow (3 months) (`operating_cash_flow`) | `SUMN(ocf, 3)` | money | higher |
 | 27 | Free cash flow (3 months) (`free_cash_flow`) | `SUMN(ocf, 3) + SUMN(icf, 3)` | money | higher |
-| 28 | Cash runway (`cash_runway`) | `cash / IFPOS(SUMN(burn, 3) / 3)` | months | higher |
+| 28 | Cash runway (`cash_runway`) | `MAX(cash, 0) / IFPOS(SUMN(burn, 3) / 3, 0.005)` | months | higher |
 | 29 | Cash conversion of profit (`earnings_quality`) | `SUMN(ocf, 12) / SUMN(net_profit, 12)` | ratio | higher |
 | | **Cost and control** | | | |
 | 30 | Operating expenses to revenue (`opex_ratio`) | `SUMN(total_opex, 3) / SUMN(revenue, 3)` | percent | lower |
@@ -172,13 +174,16 @@ Notes on some of the formulas:
   - `SUMN(x, n)` and `AVGN(x, n)`: sum or average over the last *n* months;
   - `PREV(x, n)`: *n* months earlier;
   - `AVGBAL(x)` = (x + PREV(x, 12)) ÷ 2;
-  - `IFPOS(x)`: only when positive;
+  - `IFPOS(x)`: only when positive; `IFPOS(x, n)`: only when more than *n*;
   - `ABS`, `MIN`, `MAX`.
 
 It is parsed into a tree and evaluated by walking it, with no `eval`.
 
 **When a KPI has no value.** A value that needs months before the ledger starts, or that would divide by zero, is
-left empty with the reason, instead of being shown as a misleading number.
+left empty with the reason, instead of being shown as a misleading number. So are return on equity, debt to equity
+and net debt to EBITDA when the equity or the EBITDA they divide by is zero or negative: debt of 200,000 on equity of
+−200,000 is −1.0, which would pass for less debt than any target allows. On the overview, negative equity counts
+against the health score ([OVERVIEW.md](OVERVIEW.md#the-health-score)).
 
 **Status.** An administrator (the finance lead) sets a **target** and a **warning level** for each KPI. The card then
 shows:
@@ -228,7 +233,8 @@ KPI 28 gives months of cash. The Overview page and the assistant's `cash_runway`
 (`cash` and `burn`) one step further and give the **month the cash runs out in**: cash at the month end, the
 average burn of the months up to it (three, as the KPI; the tool takes one to twelve), the months left, and the
 month during which the balance reaches zero. Capital paid in and loans are financing, so they add to cash and are
-not burn. A company that is not burning cash gets no month, and is told what comes in on average instead.
+not burn. A company that is not burning cash gets no month, and is told what comes in on average instead; an
+average burn of half a cent a month or less counts as not burning. An overdrawn bank has 0 months left.
 
 The tool also answers "what if": a monthly cost or income added or removed (`cost_added`, `cost_removed`,
 `income_added`, `income_removed`), or one amount received or paid once (`cash_in`, `cash_out`). It reports the

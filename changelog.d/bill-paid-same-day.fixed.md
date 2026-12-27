@@ -1,0 +1,1 @@
+- **A bill paid on the day it is dated.** Whether the payment counted as operating or investing cash flow depended on which of the two came first in the ledger file. Bills of a day are now read before the payments of that day.

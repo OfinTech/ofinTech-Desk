@@ -1,0 +1,17 @@
+{
+  "about": "German headings with money out (Soll) and money in (Haben) as two columns.",
+  "country": "de",
+  "bank": "Sparbank Nordhafen (invented)",
+  "file": "statement.csv",
+  "invented": true,
+  "expect": {
+    "lines": 5,
+    "first_date": "2026-10-01",
+    "last_date": "2026-10-30",
+    "total": 3229.7,
+    "closing": {
+      "date": "2026-10-30",
+      "amount": 11629.7
+    }
+  }
+}
