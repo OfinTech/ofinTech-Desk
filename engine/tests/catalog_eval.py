@@ -34,7 +34,8 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -330,11 +331,47 @@ def evaluate_repetitions(run_once: Callable[[], dict[str, dict[str, Any]]], repe
     return "\n".join(reports) + "\n"
 
 
-def main(argv: list[str] | None = None) -> None:
+@contextmanager
+def live() -> Iterator[Any]:
+    """Same engine as tests/helpers.Harness, but with the real network, so the model's endpoint is reached."""
     from starlette.testclient import TestClient
 
     from desk_engine.app import Engine, create_app
-    from tests.helpers import FakeLLM, Harness, settings
+    from tests.helpers import settings
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = settings(Path(tmp), "desktop")
+        engine = Engine(cfg)
+        client = TestClient(create_app(cfg, engine=engine), base_url="http://localhost")
+        client.__enter__()
+        client.headers["authorization"] = f"Bearer {cfg.local_token}"
+
+        class Live:
+            def __init__(self) -> None:
+                self.client, self.engine = client, engine
+
+            def api(self, method: str, path: str, expect: int | None = 200, **kw: Any) -> Any:
+                resp = self.client.request(method, path, **kw)
+                if expect is not None and resp.status_code != expect:
+                    raise RuntimeError(f"{method} {path} -> {resp.status_code}: {resp.text[:300]}")
+                return resp.json() if resp.content else None
+
+        try:
+            yield Live()
+        finally:
+            client.__exit__(None, None, None)
+            engine.db.close()
+
+
+def add_model(h: Any, ws: str, args: argparse.Namespace) -> None:
+    """The model named on the command line, as the workspace's only one."""
+    h.api("POST", f"/api/w/{ws}/providers", json={
+        "kind": "openai_compatible", "label": "Evaluated model", "base_url": args.base_url,
+        "api_key": os.environ.get(args.api_key_env, "none"), "models": [args.model]})
+
+
+def main(argv: list[str] | None = None) -> None:
+    from tests.helpers import FakeLLM, Harness
 
     parser = argparse.ArgumentParser(description="Runs each agent of the catalog on Alpha Trading's synthetic books "
                                                  "and compares the figures of its result with the worked answers.")
@@ -364,39 +401,14 @@ def main(argv: list[str] | None = None) -> None:
             h.close()
         return
 
-    with tempfile.TemporaryDirectory() as tmp:
-        # Same engine as tests/helpers.Harness, but with the real network, so the model's endpoint is reached.
-        cfg = settings(Path(tmp), "desktop")
-        engine = Engine(cfg)
-        client = TestClient(create_app(cfg, engine=engine), base_url="http://localhost")
-        client.__enter__()
-        client.headers["authorization"] = f"Bearer {cfg.local_token}"
-
-        class Live:
-            def __init__(self) -> None:
-                self.client, self.engine = client, engine
-
-            def api(self, method: str, path: str, expect: int | None = 200, **kw: Any) -> Any:
-                resp = self.client.request(method, path, **kw)
-                if expect is not None and resp.status_code != expect:
-                    raise RuntimeError(f"{method} {path} -> {resp.status_code}: {resp.text[:300]}")
-                return resp.json() if resp.content else None
-
-        h = Live()
-
+    with live() as h:
         def live_run() -> dict[str, dict[str, Any]]:
             ws = new_workspace(h)
-            h.api("POST", f"/api/w/{ws}/providers", json={
-                "kind": "openai_compatible", "label": "Evaluated model", "base_url": args.base_url,
-                "api_key": os.environ.get(args.api_key_env, "none"), "models": [args.model]})
+            add_model(h, ws, args)
             return {entry_id: run_one(h, ws, entry_id) for entry_id in entry_ids()}
 
-        try:
-            print(f"Model {args.model} at {args.base_url}, {time.strftime('%Y-%m-%d')}:\n")
-            print(evaluate_repetitions(live_run, args.repetitions), end="")
-        finally:
-            client.__exit__(None, None, None)
-            engine.db.close()
+        print(f"Model {args.model} at {args.base_url}, {time.strftime('%Y-%m-%d')}:\n")
+        print(evaluate_repetitions(live_run, args.repetitions), end="")
 
 
 if __name__ == "__main__":
