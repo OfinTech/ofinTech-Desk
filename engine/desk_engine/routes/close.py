@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from starlette.responses import Response
 
+from ..close.statement import GROUP_DAYS_MAX
 from ..errors import Invalid
 from ..web import Ctx, Router
 
@@ -42,13 +43,15 @@ async def view(ctx: Ctx) -> dict[str, Any]:
 
 class RefreshIn(BaseModel):
     materiality: float | None = Field(default=None, ge=0, le=1e12)
+    group_days: int | None = Field(default=None, ge=0, le=GROUP_DAYS_MAX, strict=True)     # between a line and those of its group
 
 
 @router.post("/api/w/{ws}/close/{rid}/refresh", role="editor", body=RefreshIn)
 async def refresh(ctx: Ctx) -> dict[str, Any]:
     run = ctx.engine.close._run(ctx.ws_id, ctx.request.path_params["rid"])
     return await asyncio.to_thread(ctx.engine.close.prepare, ctx.ws_id, ctx.user_id, month=run["month"],
-                                   dataset_id=run["dataset_id"], materiality=ctx.body.materiality)
+                                   dataset_id=run["dataset_id"], materiality=ctx.body.materiality,
+                                   group_days=ctx.body.group_days)
 
 
 def _float(v: Any) -> float | None:
@@ -110,7 +113,7 @@ class PeriodIn(BaseModel):
 
 
 class ItemIn(BaseModel):
-    status: Literal["proposed", "approved", "rejected", "open", "explained", "reviewed"] | None = None
+    status: Literal["proposed", "approved", "rejected", "open", "explained", "reviewed", "accepted"] | None = None
     note: str | None = Field(default=None, max_length=1000)
     amount: float | None = Field(default=None, gt=0, le=1e12)
     lines: list[LineChange] | None = Field(default=None, max_length=10)

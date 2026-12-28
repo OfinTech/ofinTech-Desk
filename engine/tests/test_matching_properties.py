@@ -6,7 +6,8 @@ Two pieces of code match a statement to the ledger: the month-end close, and the
 held here to what is true of any match: a line is matched at most once, matched and unmatched lines add up to each
 side's total, a pair agrees to the cent and within the days allowed, the difference between the two balances is
 explained to the cent, and the order of the lines in either file changes nothing. Through the app, a match never
-takes a line of another bank account.
+takes a line of another bank account. The groups the close proposes, one line for several, are held to the same,
+before a person accepts them and after; their statements and ledgers have lines cut in parts, so that there are some.
 
 The generated amounts are small and the dates close together, so that most lines have several others they could be
 matched to. Every name and amount is invented.
@@ -27,7 +28,7 @@ from typing import Any
 from desk_engine.analysis.reconcile import WINDOW_DAYS, reconcile
 from desk_engine.close.compute import Accounts
 from desk_engine.close.service import Close
-from desk_engine.close.statement import MATCH_DAYS
+from desk_engine.close.statement import MATCH_DAYS, propose_groups
 from desk_engine.close.statement import reconcile as close_reconcile
 
 from .helpers import Harness
@@ -57,6 +58,23 @@ def sides(draw: Callable[..., Any]) -> tuple[list[Line], list[Line], list[Line],
     return statement, book, draw(st.permutations(statement)), draw(st.permutations(book))
 
 
+@st.composite
+def cut(draw: Callable[..., Any]) -> tuple[list[Line], list[Line], list[Line], list[Line], int]:
+    """Movements that one side has whole and the other in two to four parts, a few loose lines, the same in another
+    order, and the days to allow."""
+    sides_: tuple[list[Line], list[Line]] = ([], [])
+    cents = st.sampled_from([100, 200, 300]) | st.integers(1, 100_000)
+    for _ in range(draw(st.integers(1, 3))):
+        whole, sign = draw(st.integers(0, 1)), draw(st.sampled_from([1, -1]))
+        parts, day, text = draw(st.lists(cents, min_size=2, max_size=4)), draw(st.integers(4, 9)), draw(st.sampled_from(TEXTS))
+        sides_[whole].append(line(day, sign * sum(parts), text))
+        sides_[1 - whole].extend(line(day + draw(st.integers(-3, 3)), sign * c, text) for c in parts)
+    for side in sides_:
+        side.extend(draw(st.lists(st.builds(line, st.integers(1, 12), cents, st.sampled_from(TEXTS)), max_size=2)))
+    statement, book = ([x | {"id": f"s{n}", "row": n, "entry": f"JV-{n}"} for n, x in enumerate(side)] for side in sides_)
+    return statement, book, draw(st.permutations(statement)), draw(st.permutations(book)), draw(st.integers(0, 6))
+
+
 def net(lines: list[Line]) -> int:
     """Money in less money out, in cents."""
     return sum(round((x["in"] - x["out"]) * 100) for x in lines)
@@ -68,10 +86,11 @@ def compared(statement: list[Line], book: list[Line]) -> dict[str, Any]:
                      book_closing=net(book) / 100)
 
 
-def closed(statement: list[Line], book: list[Line]) -> dict[str, Any]:
-    """What the month-end close works out."""
-    return close_reconcile({"lines": statement}, book, month=MONTH, month_end=f"{MONTH}-31", account={},
-                           book_balance=net(book) / 100, closing_balance=net(statement) / 100)
+def closed(statement: list[Line], book: list[Line], accepted: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """What the month-end close works out. A statement has no entry numbers."""
+    lines = [{k: v for k, v in x.items() if k != "entry"} for x in statement]
+    return close_reconcile({"lines": lines}, book, month=MONTH, month_end=f"{MONTH}-31", account={},
+                           book_balance=net(book) / 100, closing_balance=net(statement) / 100, accepted=accepted or [])
 
 
 def seen(lines: list[Line], *keys: str) -> Counter[tuple[Any, ...]]:
@@ -133,6 +152,59 @@ class EveryMatch(unittest.TestCase):
                          seen(other["statement_only"], "date", "amount", "description"))
         self.assertEqual(seen(one["ledger_only"], "date", "amount", "entry"),
                          seen(other["ledger_only"], "date", "amount", "entry"))
+
+
+class EveryGroup(unittest.TestCase):
+    """What the close proposes as one line for several, and what it works out once a person has accepted it."""
+
+    def hold(self, drawn: tuple[Any, ...]) -> tuple[int, int]:
+        statement, book, statement_again, book_again, days = drawn
+        before = closed(statement, book)
+        groups, rest = propose_groups(before, days)
+        self.assertEqual(before, closed(statement, book))           # a proposal changes nothing
+        left = {"statement": {x["id"] for x in before["statement_only"]}, "ledger": {x["id"] for x in before["ledger_only"]}}
+        for g in groups:
+            one, many = sorted((g["statement"], g["ledger"]), key=len)
+            self.assertEqual(len(one), 1)
+            self.assertGreater(len(many), 1)
+            self.assertEqual(round(one[0]["amount"] * 100), sum(round(x["amount"] * 100) for x in many))
+            for x in many:
+                self.assertLessEqual(abs(int(x["date"][-2:]) - int(one[0]["date"][-2:])), days)
+                self.assertGreater(x["amount"] * one[0]["amount"], 0)
+        unclear = [c for u in rest["unclear"] for c in u["combinations"]]
+        for side in ("statement", "ledger"):
+            used = [x["id"] for g in groups for x in g[side]]
+            self.assertEqual(len(used), len(set(used)))             # a line is in one proposal at most
+            self.assertLessEqual(set(used), left[side])             # and nothing else matched it
+            self.assertFalse(set(used) & {x["id"] for c in unclear for x in c[side]})       # nor could it be another's
+        # the order of either file changes nothing
+        again, rest_again = propose_groups(closed(statement_again, book_again), days)
+        self.assertEqual(sorted(g["key"] for g in groups), sorted(g["key"] for g in again))
+        self.assertEqual([rest[k] for k in ("unclear_count", "unfinished")], [rest_again[k] for k in ("unclear_count", "unfinished")])
+        # accepted, also with the lines in another order: every line once, the pairs and the difference as before
+        for stmt, bk in ((statement, book), (statement_again, book_again)):
+            after = closed(stmt, bk, groups)
+            self.assertEqual(sorted(g["key"] for g in after["accepted_groups"]), sorted(g["key"] for g in groups))
+            for side, given, name in (("statement", stmt, "statement_only"), ("ledger", bk, "ledger_only")):
+                ids = [x["id"] for g in after["accepted_groups"] for x in g[side]] + [x["id"] for x in after[name]] + [
+                    m[side]["id"] for m in after["matched_pairs"]]
+                self.assertEqual((len(ids), len(set(ids))), (len(given), len(given)))
+            self.assertEqual(len(after["matched_pairs"]), len(before["matched_pairs"]))
+            self.assertEqual(after["matched"] + len(after["statement_only"]), len(statement))
+            self.assertEqual(after["difference"], 0.0)
+        return len(groups), len(unclear)
+
+    def test_every_group(self) -> None:
+        seen_: list[tuple[int, int]] = []
+
+        @every(cut())
+        def each(case: Any, drawn: tuple[Any, ...]) -> None:
+            seen_.append(case.hold(drawn))
+
+        each(self)
+        # the cases have what they are for: some with a proposal, some with two combinations for a line
+        self.assertGreater(sum(p > 0 for p, _ in seen_), len(seen_) // 10)
+        self.assertGreater(sum(u > 0 for _, u in seen_), len(seen_) // 50)
 
 
 class ThroughTheApp(unittest.TestCase):

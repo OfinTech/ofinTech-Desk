@@ -202,6 +202,16 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
         _table(bank_ws, ["Date", "Statement row", "Description", "Amount", ""],
                [[x["date"], x["row"], x["description"], x["amount"], ""] for x in b["statement_only"]],
                [38, 22, 46, 14, 16], st, start=row + 1)
+        groups = [i for i in view["items"] if i["kind"] == "bank_group" and i["status"] == "accepted"
+                  and (not tabs or i["data"]["sheet"] == tab["sheet"])]
+        if groups:
+            row += len(b["statement_only"]) + 3
+            bank_ws.cell(row=row, column=1, value="One line matched to several, accepted by a person").font = st["bold"]
+            _table(bank_ws, ["Date", "Entry or statement row", "Description", "Amount", "Accepted by"],
+                   [[x["date"], x["entry"] if side == "ledger" else f"statement row {x['row']}",
+                     x["description"] or x.get("party") or "", x["amount"], i["decided_by_name"] or ""]
+                    for i in groups for side in ("statement", "ledger") for x in i["data"][side]],
+                   [38, 22, 46, 14, 16], st, start=row + 1)
         bank_ws.freeze_panes = None
 
     # variances

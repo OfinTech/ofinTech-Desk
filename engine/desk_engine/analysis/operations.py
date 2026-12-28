@@ -268,7 +268,7 @@ class Operations:
                 break
         # open close items by kind, and who is sitting on them
         open_items = db.all("SELECT i.kind, i.status, COUNT(*) AS n FROM close_items i JOIN close_runs r ON r.id = i.run_id WHERE "
-                            "i.workspace_id = ? AND r.status = 'open' AND i.status IN ('proposed', 'open') GROUP BY i.kind, i.status", (ws_id,))
+                            "i.workspace_id = ? AND r.status = 'open' AND i.status IN ('proposed', 'open') AND i.kind != 'bank_group' GROUP BY i.kind, i.status", (ws_id,))
         approvals = db.all("SELECT a.id, a.summary, a.tool, a.created_at, u.name AS requested_by FROM approvals a LEFT JOIN users u ON "
                            "u.id = a.requested_by WHERE a.workspace_id = ? AND a.status = 'pending' ORDER BY a.created_at ASC LIMIT 20", (ws_id,))
         forecasts = db.all("SELECT id, name, scenario, version, updated_at FROM forecasts WHERE workspace_id = ? AND status = 'submitted' "

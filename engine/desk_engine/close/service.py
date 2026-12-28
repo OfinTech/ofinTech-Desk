@@ -18,13 +18,14 @@ from ..errors import Conflict, Invalid, NotFound
 from . import assets, compute
 from .pack import ENTRY_KINDS
 from .period import MAX_YEARS
-from .statement import read_statements, reconcile, statement_proposals, turned
+from .statement import MATCH_DAYS, propose_groups, read_statements, reconcile, statement_proposals, turned
 
 if TYPE_CHECKING:
     from ..app import Engine
 
 MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 OPEN_STATES = {"proposed", "open"}
+GROUP = "bank_group"      # one bank line that is several ledger lines, or the reverse: accepted by a person or not
 CHECK_LABELS = {
     "balanced": "Every entry in the month balances",
     "roles": "Account roles confirmed",
@@ -96,7 +97,7 @@ class Close:
 
     # -- preparing ---------------------------------------------------------------------------------------------------
     def prepare(self, ws_id: str, user_id: str | None, *, month: str | None = None, dataset_id: str | None = None,
-                via: str = "person", materiality: float | None = None) -> dict[str, Any]:
+                via: str = "person", materiality: float | None = None, group_days: int | None = None) -> dict[str, Any]:
         did = self.engine.analysis.ledger_id(ws_id, dataset_id)
         month = month or self.suggested_month(ws_id, did)
         if not month or not MONTH.match(month):
@@ -114,6 +115,8 @@ class Close:
             if materiality < 0:
                 raise Invalid("Materiality is zero or more.")
             settings["materiality"] = float(materiality)
+        if group_days is not None:
+            settings["group_days"] = group_days
         self._compute(ws_id, run, settings, user_id, via)
         self.engine.audit(ws_id, user_id, "close.prepare", run["id"], {"month": month, "via": via})
         return self.view(ws_id, run["id"])
@@ -135,6 +138,7 @@ class Close:
         banks = {}
         bank = None
         cash_keys = {a["key"] for a in res["cash_accounts"]}
+        accepted = self._accepted(run["id"])
         for part in tabs or ([stmt] if stmt else []):
             if part.get("excluded"):
                 continue
@@ -143,11 +147,13 @@ class Close:
             if tabs and part.get("account_key") not in cash_keys:
                 banks[parsed["sheet"]] = None
                 continue
-            bank = self._reconcile(lines, accts, res, part, month, parsed)
+            bank = self._reconcile(lines, accts, res, part, month, parsed, accepted)
             if tabs:
                 banks[parsed["sheet"]] = bank
             if bank:
                 entries, review = statement_proposals(bank, accts, res["month_end"])
+                found, bank["groups"] = propose_groups(bank, settings.get("group_days", MATCH_DAYS))
+                fresh.extend(g | {"sheet": parsed["sheet"] if tabs else None} for g in bank.pop("accepted_groups") + found)
                 if tabs:
                     # Identical fees on different accounts need separate decisions.
                     for item in entries + review:
@@ -250,8 +256,14 @@ class Close:
         self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
         return self.view(ws_id, run_id)
 
+    def _accepted(self, run_id: str) -> list[dict[str, Any]]:
+        """The groups of bank lines a person accepted in this close."""
+        return [loads(r["data"], {}) for r in self.engine.db.all(
+            "SELECT data FROM close_items WHERE run_id = ? AND kind = ? AND status = 'accepted' ORDER BY key", (run_id, GROUP))]
+
     def _reconcile(self, lines: list[dict[str, Any]], accts: compute.Accounts, res: dict[str, Any],
-                   stmt: dict[str, Any], month: str, parsed: dict[str, Any]) -> dict[str, Any] | None:
+                   stmt: dict[str, Any], month: str, parsed: dict[str, Any],
+                   accepted: list[dict[str, Any]]) -> dict[str, Any] | None:
         """The month's statement lines (``parsed``) against the ledger lines of the bank account the statement is
         for; None when the ledger has no account to hold it against."""
         cash = {a["key"]: a for a in res["cash_accounts"]}
@@ -262,7 +274,7 @@ class Close:
         book = sum(ln["debit"] - ln["credit"] for ln in acc_lines if ln["date"] <= res["month_end"])
         return reconcile(parsed, acc_lines, month=month, month_end=res["month_end"],
                          account={"key": acc["key"], "code": acc["code"], "name": acc["name"]},
-                         book_balance=book, closing_balance=stmt.get("closing_balance"))
+                         book_balance=book, closing_balance=stmt.get("closing_balance"), accepted=accepted)
 
     def other_reading(self, ws_id: str, run_id: str) -> dict[str, Any] | None:
         """How much of a close's bank reconciliation rests on an order of the statement's dates that nothing
@@ -291,9 +303,10 @@ class Close:
         settings = loads(run["settings"], {}) or {}
         res = compute.prepare(lines, chosen, run["month"], materiality=settings.get("materiality"))
         accts = compute.Accounts(lines, chosen)
+        accepted = self._accepted(run_id)
 
         def figures(parsed: dict[str, Any]) -> dict[str, Any] | None:
-            bank = self._reconcile(lines, accts, res, stmt, run["month"], parsed)
+            bank = self._reconcile(lines, accts, res, stmt, run["month"], parsed, accepted)
             return None if bank is None else {
                 "statement_lines": bank["statement_lines"], "matched": bank["matched"],
                 "statement_only": len(bank["statement_only"]), "statement_only_total": bank["statement_only_total"],
@@ -327,7 +340,7 @@ class Close:
                 continue
             seen.add(key)
             old = existing.get(key)
-            first_status = "proposed" if f["kind"] in ENTRY_KINDS else "open"
+            first_status = "proposed" if f["kind"] in ENTRY_KINDS or f["kind"] == GROUP else "open"
             if old is None:
                 self.engine.db.insert("close_items", {
                     "id": new_id("ci_"), "run_id": run_id, "workspace_id": ws_id, "kind": f["kind"], "key": key,
@@ -337,14 +350,19 @@ class Close:
             if data.get("edited") and f.get("lines"):  # keep what a person changed: amount and accounts
                 f = f | {"lines": data["lines"], "amount": data["amount"], "edited": True, "warning": data.get("warning")}
             status = old["status"]
-            if status == "resolved":
-                status = data.get("was") or first_status
+            if status == "resolved":        # a group that no longer held is a proposal again, also when its lines are back
+                status = first_status if f["kind"] == GROUP else data.get("was") or first_status
             if f["kind"] == "prepayment" and status == "approved" and f["amount"] != data.get("amount"):
                 status = "proposed"     # what was approved is not what is proposed now
-            self.engine.db.update("close_items", old["id"], {"data": dumps(f), "position": pos, "status": status,
-                                                             "updated_at": ts})
+            sets = {"data": dumps(f), "position": pos, "status": status, "updated_at": ts}
+            if f["kind"] == GROUP and status == "proposed":
+                sets |= {"decided_by": None, "decided_at": None}
+            self.engine.db.update("close_items", old["id"], sets)
         for key, old in existing.items():
             if key in seen or old["status"] == "resolved":
+                continue
+            if old["kind"] == GROUP and old["status"] != "accepted":
+                self.engine.db.execute("DELETE FROM close_items WHERE id = ?", (old["id"],))    # nobody decided it
                 continue
             data = loads(old["data"], {}) or {}
             data["was"] = old["status"]
@@ -358,7 +376,8 @@ class Close:
         return rows
 
     def _readiness(self, run_id: str, result: dict[str, Any]) -> dict[str, Any]:
-        items = [i for i in self._items(run_id) if i["status"] != "resolved"]
+        # a group is not counted: the lines it is made of are, until it is accepted
+        items = [i for i in self._items(run_id) if i["status"] != "resolved" and i["kind"] != GROUP]
         h = result["health"]
         entries = [i for i in items if i["kind"] in ENTRY_KINDS]
         bank_entries = [i for i in entries if i["kind"] in ("bank_fee", "bank_interest")]
@@ -513,6 +532,8 @@ class Close:
             raise Conflict("The ledger no longer calls for this item.", code="resolved")
         data = loads(item["data"], {}) or {}
         sets: dict[str, Any] = {"updated_at": now()}
+        if item["kind"] == GROUP:
+            return self._set_group(ws_id, user_id, run, item, data, body)
         if body.get("period"):
             return self._set_period(ws_id, user_id, run, item, data, body["period"])
         if item["kind"] == "prepayment" and not data["lines"] and (
@@ -566,6 +587,26 @@ class Close:
         self.engine.audit(ws_id, user_id, "close.item", item_id, {"run_id": run_id, "kind": item["kind"],
                                                                   "status": sets.get("status"), "month": run["month"]})
         return self.view(ws_id, run_id)
+
+    def _set_group(self, ws_id: str, user_id: str, run: dict[str, Any], item: dict[str, Any], data: dict[str, Any],
+                   body: dict[str, Any]) -> dict[str, Any]:
+        """A person accepts a group of bank lines, or takes that back. The bank is worked out again with it."""
+        status = body.get("status")
+        if set(body) != {"status"} or status not in ("accepted", "proposed"):
+            raise Invalid("A match is accepted, or proposed again.")
+        was = {k: item[k] for k in ("status", "decided_by", "decided_at", "updated_at")}
+        ts, done = now(), status == "accepted"
+        self.engine.db.update("close_items", item["id"], {"status": status, "decided_by": user_id if done else None,
+                                                          "decided_at": ts if done else None, "updated_at": ts})
+        try:
+            self._compute(ws_id, run, loads(run["settings"], {}) or {}, user_id, "person")
+        except Exception:
+            self.engine.db.update("close_items", item["id"], was)       # not worked out, so not decided
+            raise
+        self.engine.audit(ws_id, user_id, "close.item", item["id"], {
+            "run_id": run["id"], "kind": GROUP, "status": status, "month": run["month"], "amount": data["amount"],
+            "date": data["date"], "lines": [len(data["statement"]), len(data["ledger"])]})
+        return self.view(ws_id, run["id"])
 
     def _set_period(self, ws_id: str, user_id: str, run: dict[str, Any], item: dict[str, Any], data: dict[str, Any],
                     period: dict[str, date]) -> dict[str, Any]:

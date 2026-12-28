@@ -252,6 +252,45 @@ account the difference keeps its sign.
 (to the cent) dated within five days, nearest first. For a single statement, the default is the account with
 the most lines in the month. You can choose a different one.
 
+**One line for several.** What is left over is then searched for one line that is several on the other side: a deposit
+that the ledger has as five receipts, or a payment that the bank made in three transfers. The Desk proposes it with every
+line and the sum. **A person accepts it; the Desk never does.**
+
+| Bank | Ledger | |
+|---|---|---|
+| 5 Dec, 1,500.00 | 3 Dec, five receipts of 300.00 | proposed: 0 of 1 matched. Accepted: 1 of 1 matched |
+
+- **What is proposed.** Two to eight lines on one side whose sum is the line on the other, to the cent, all money in or
+  all money out. Each is within the days allowed of that line: five at first, and a person can set 0 to 31 for the month.
+  The lines can be of one party or of several, as in a payment run.
+- **Two combinations are never proposed as one.** When a line was found in more than one, for example two deposits of
+  1,500.00 and one set of receipts, they are all shown and none is proposed.
+- **A search that did not finish proposes nothing** for that line, and the page says for how many lines that is so.
+- **Accepting** counts the lines as matched and takes them off the two lists. The difference stays as it was, because both
+  sides lose the same amount. An entry proposed for one of the lines, such as a bank charge, goes too, also when it was
+  approved. *Undo* takes all of that back. Until then the lines stay under *To review*, and a proposal is not counted as one
+  more item to decide.
+- **An acceptance is kept with the month,** with who gave it, and is known by what its lines say (date, amount, entry
+  number, description, party), not by their place in a file. When a refresh or a new statement finds one of them changed,
+  gone or matched to a line of its own, the acceptance no longer holds: its lines are unmatched again, and the page
+  lists it with its lines as they were. If they come back, it is proposed again. Other days do not end an acceptance.
+
+**How much of it is found, and how long it takes,** on invented months, half of the lines on each side
+([run](https://github.com/davidcelekli/ofinTech-Desk/actions/runs/52201360645), a GitHub Actions machine):
+
+| Lines, and what they are | One to one | One for several | Proposed |
+|---|---|---|---|
+| 1,000: most pair, 10 deposits are five receipts each, 10 payments are three transfers each | under 0.1 s | under 0.1 s | 10 of 10 deposits, 10 of 10 payments |
+| 20,000: the same, 200 of each | 0.1 s | 2.0 s | 152 of 200 deposits, 0 of 200 payments |
+| 20,000: twenty prices over and over | 5.0 s | 0.1 s | none |
+| 20,000: nothing pairs | 0.1 s | 3.3 s | 7, all by chance |
+
+A deposit is found by the party of its receipts. A bank line names no party that the Desk knows, so a payment in several
+transfers is hidden by the other lines of its days once there are many. The last row is why a person decides: lines that
+have nothing to do with each other can add up to the cent.
+
+`DESK_BANK_LINES=20000 python -m unittest tests.test_close_groups.Time` measures it again.
+
 **The reconciliation:**
 
 ```
@@ -285,7 +324,7 @@ statement date). Import it into the accounting system with that system's journal
 
 - **Summary:** the readiness score and checklist;
 - **Proposed entries:** with status and reasons;
-- **Bank reconciliation:** with outstanding items;
+- **Bank reconciliation:** with outstanding items, and the matches of one line to several with who accepted them;
 - **Variances:** with explanations;
 - **To review;**
 - **Evidence:** every ledger line behind a proposal or variance. The other sheets link to it.
@@ -349,8 +388,11 @@ The assistant has two tools:
 
 - A ledger uploaded *as a new ledger* is not compared with the one that was closed. The close pack and the assistant's
   summary of a closed month do not mention later changes; the page does.
-- Matching is one statement line to one ledger line; a deposit that the ledger records as several receipts is shown
-  on both sides as unmatched.
+- One line for several: only lines that nothing else matched, in the same month and on the same bank account, up to eight
+  for one. Several for several is not looked for, nor a card settlement paid out less its fee, because the receipts then do
+  not add up to it. Of lines of one party, and of lines of any party, the 24 largest that are smaller than the line are
+  looked at; when there are more, or too many ways to add them up, nothing is proposed unless the lines of one party settle
+  it. So a large month with many lines left over hides groups of several parties and payments in several transfers. The search stops at two combinations, so there can be more than are shown.
 - Recurring costs are found by account. A cost posted to a different account this month shows as a missing cost and
   as a variance on the other account.
 - A prepayment is known by its account's name or by its line; a cost charged in full in an earlier month, and never

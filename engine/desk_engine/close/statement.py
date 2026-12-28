@@ -5,6 +5,9 @@ Matching is by amount (to the cent) and date (within five days, nearest first). 
 * in the ledger, not yet on the statement: cheques and transfers not cleared, deposits in transit;
 * on the statement, not in the ledger: bank charges, interest, receipts nobody recorded.
 
+One line that is several on the other side (a deposit of five receipts, a payment the bank made in three transfers) is
+looked for among what is left and proposed (``propose_groups``). It counts as matched once a person accepts it.
+
 With the statement's closing balance:  statement + ledger-only items = ledger balance + statement-only items.
 Whatever does not agree is shown as the unexplained difference.
 """
@@ -13,12 +16,16 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter, defaultdict
 from collections.abc import Collection
 from datetime import date
+from hashlib import sha256
 from typing import Any
 
+from ..analysis.reconcile import combinations
 from ..costcentres.rules import norm
 from ..data.importer import parse_number
+from ..db import dumps
 from ..errors import Invalid
 from .camt053 import is_camt, read_camt053
 from .compute import r2
@@ -67,6 +74,9 @@ BANK_CHARGE_ACCOUNT = [norm(w) for w in ("bank charge", "bank charges", "bank fe
 INTEREST_INCOME_ACCOUNT = [norm(w) for w in ("interest income", "interest received", "ايرادات فوائد", "ايراد فوائد",
                                              "ingresos por intereses", "produits financiers", "interets recus")]
 MATCH_DAYS = 5
+GROUP_DAYS_MAX = 31     # the most days a person can allow between a line and the lines of its group
+GROUP_PARTIES = 500     # a bank line names no party the Desk knows, so all parties of its days are looked at
+UNCLEAR_SHOWN = 20      # lines with more than one combination, and combinations shown for each of them
 #: How many of the rows that could not be read are kept to be shown. All of them are counted.
 UNREAD_SHOWN = 20
 #: Where a statement is written month first. Used only when no date in the file shows the order.
@@ -450,9 +460,17 @@ def _match(stmt: list[dict[str, Any]], book: list[dict[str, Any]]) -> list[tuple
     Each statement line, in date order, tries its candidates nearest date first; when the one it wants is taken, the
     line holding it looks for another (an augmenting path). Taking the nearest line greedily could leave a later
     statement line with nothing although a full pairing existed, and report two false exceptions."""
-    cands = {s["id"]: sorted((b for b in book if abs(b["amount"] - s["amount"]) < 0.005
-                              and _days(b["date"], s["date"]) <= MATCH_DAYS),
-                             key=lambda b: (_days(b["date"], s["date"]), b["date"])) for s in stmt}
+    by_amount: dict[int, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
+    for n, b in enumerate(book):
+        by_amount[round(b["amount"] * 100)].append((n, b))
+
+    def candidates(s: dict[str, Any]) -> list[dict[str, Any]]:
+        cents = round(s["amount"] * 100)        # a cent to either side: a bank may write a third decimal
+        near = [(_days(b["date"], s["date"]), b["date"], n, b) for c in (cents - 1, cents, cents + 1)
+                for n, b in by_amount.get(c, ()) if abs(b["amount"] - s["amount"]) < 0.005]
+        return [x[3] for x in sorted(x for x in near if x[0] <= MATCH_DAYS)]
+
+    cands = {s["id"]: candidates(s) for s in stmt}
     owner: dict[str, dict[str, Any]] = {}          # ledger id -> statement line
 
     def place(start: dict[str, Any]) -> None:
@@ -486,9 +504,88 @@ def _match(stmt: list[dict[str, Any]], book: list[dict[str, Any]]) -> list[tuple
     return sorted(pairs, key=lambda p: (p[0]["date"], p[0]["id"]))
 
 
+def _said(line: dict[str, Any]) -> tuple[Any, ...]:
+    """What a line says, by which it is known again in another import or statement: never its place in the file."""
+    entry = str(line.get("entry") or "")
+    return (line["date"], round(line["amount"], 3), "" if entry.startswith("row ") else entry,
+            line.get("description") or "", line.get("party") or "")
+
+
+def _group(statement: list[dict[str, Any]], ledger: list[dict[str, Any]], account: dict[str, Any]) -> dict[str, Any]:
+    """One line of one side and the several of the other that add up to it, as an item of the close. Its key is what
+    the lines say, so a group with a line that says something else is another group."""
+    one, many = (statement[0], ledger) if len(statement) == 1 else (ledger[0], statement)
+    said = [account.get("key"), sorted(map(_said, statement)), sorted(map(_said, ledger))]
+    where = ("ledger", "statement") if many is ledger else ("statement", "ledger")
+    return {"key": "bank_group:" + sha256(dumps(said).encode()).hexdigest(), "kind": "bank_group",
+            "amount": r2(one["amount"]), "date": one["date"], "account_key": account.get("key"),
+            "statement": statement, "ledger": ledger, "days": max(_days(one["date"], x["date"]) for x in many),
+            "title": f"{one['date']} {one['amount']:,.2f}: {len(many)} lines in the {where[0]} for one in the {where[1]}"}
+
+
+def _apply(accepted: Collection[dict[str, Any]], stmt_only: list[dict[str, Any]], ledger_only: list[dict[str, Any]],
+           account: dict[str, Any]) -> list[dict[str, Any]]:
+    """The accepted groups whose lines are all among those left over, as they were, with the lines of today."""
+    left: dict[str, dict[Any, list[dict[str, Any]]]] = {"statement": defaultdict(list), "ledger": defaultdict(list)}
+    for side, lines in (("statement", stmt_only), ("ledger", ledger_only)):
+        for x in reversed(lines):       # taken from the end: the first of several that say the same goes first
+            left[side][_said(x)].append(x)
+    out = []
+    for g in accepted:
+        wanted = {side: Counter(_said(x) for x in g[side]) for side in left}
+        if g["account_key"] != account.get("key") or any(len(left[side].get(w, ())) < n for side in left
+                                                         for w, n in wanted[side].items()):
+            continue
+        out.append(_group(*([left[side][w].pop() for w, n in wanted[side].items() for _ in range(n)] for side in left),
+                          account))
+    return out
+
+
+def propose_groups(rec: dict[str, Any], days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Among the lines of a reconciliation that are left over: one line that is several on the other side, to the cent
+    and within ``days`` of each of them. Returns the groups to propose, and what cannot be proposed.
+
+    A line that was found in two combinations is in no proposal: nothing says which of them is right, so they are
+    shown. Nothing here changes the reconciliation; a person accepts a group (``reconcile``, ``accepted``)."""
+    sides = {"statement": rec["statement_only"], "ledger": rec["ledger_only"]}
+
+    def moves(side: str) -> list[dict[str, Any]]:
+        return [{"at": (side, n), "date": x["date"], "in": max(x["amount"], 0.0), "out": max(-x["amount"], 0.0),
+                 "text": x["description"], "entry": _said(x)[2], "party": x.get("party")} for n, x in enumerate(sides[side])]
+
+    found, unfinished = combinations(moves("statement"), moves("ledger"), days, max_parties=GROUP_PARTIES)
+    groups = []
+    for pair in found:
+        s, b = ([sides[side][n] for side, n in (x["at"] for x in part)] for part in pair)
+        if abs(sum(x["amount"] for x in s) - sum(x["amount"] for x in b)) < 0.005:     # also with a third decimal
+            groups.append(([x["at"] for part in pair for x in part], _group(s, b, rec["account"])))
+    held = Counter(at for places, _ in groups for at in places)
+    proposed = [g for places, g in groups if all(held[at] == 1 for at in places)]
+    # the others by the lines they share, each set once
+    root: dict[Any, Any] = {}
+
+    def top(at: Any) -> Any:
+        while root.setdefault(at, at) != at:
+            at = root[at]
+        return at
+
+    for places, _ in groups:
+        for at in places[1:]:
+            root[top(at)] = top(places[0])
+    unclear: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for places, g in groups:
+        if any(held[at] > 1 for at in places):
+            unclear[top(places[0])].append({k: g[k] for k in ("amount", "date", "statement", "ledger")})
+    shown = sorted(unclear.values(), key=lambda c: (c[0]["date"], -abs(c[0]["amount"])))
+    return proposed, {"days": days, "unfinished": unfinished, "unclear_count": len(shown),
+                      "unclear": [{"count": len(c), "combinations": c[:UNCLEAR_SHOWN]} for c in shown[:UNCLEAR_SHOWN]]}
+
+
 def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, month: str, month_end: str,
-              account: dict[str, Any], book_balance: float, closing_balance: float | None) -> dict[str, Any]:
-    """Match the month's statement lines to the month's ledger lines on the bank account and reconcile."""
+              account: dict[str, Any], book_balance: float, closing_balance: float | None,
+              accepted: Collection[dict[str, Any]] = ()) -> dict[str, Any]:
+    """Match the month's statement lines to the month's ledger lines on the bank account and reconcile. Lines are paired
+    first; an accepted group then takes its lines from what is left, if they are all there as they were."""
     stmt = [x for x in statement["lines"] if x["date"][:7] == month]
     # by what the lines say and not by their place in the files, so that the order of either file changes nothing
     book = [{"id": f"l{ln['row']}", "date": ln["date"], "amount": r2(ln["debit"] - ln["credit"]), "entry": ln["entry"],
@@ -503,13 +600,17 @@ def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, 
     matched_ids = {m["statement"]["id"] for m in matched}
     stmt_only = [s for s in stmt if s["id"] not in matched_ids]
     ledger_only = sorted(free.values(), key=lambda b: b["date"])
+    groups = _apply(accepted, stmt_only, ledger_only, account)
+    used = {x["id"] for g in groups for side in ("statement", "ledger") for x in g[side]}
+    stmt_only, ledger_only = ([x for x in lines if x["id"] not in used] for lines in (stmt_only, ledger_only))
     for b in ledger_only:
         b["age_days"] = _days(b["date"], month_end)
     closing = closing_balance
     if closing is None and statement.get("closing") and statement["closing"]["date"][:7] == month:
         closing = statement["closing"]["amount"]
     out: dict[str, Any] = {
-        "account": account, "statement_lines": len(stmt), "ledger_lines": len(book), "matched": len(matched),
+        "account": account, "statement_lines": len(stmt), "ledger_lines": len(book),
+        "matched": len(matched) + sum(len(g["statement"]) for g in groups), "accepted_groups": groups,
         "unread": (statement.get("unread") or {}).get("count", 0),      # rows of the file, whatever their month
         "matched_pairs": matched[:500], "statement_only": stmt_only, "ledger_only": ledger_only,
         "statement_in": r2(sum(s["amount"] for s in stmt if s["amount"] > 0)),

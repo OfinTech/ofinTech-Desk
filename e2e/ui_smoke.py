@@ -572,8 +572,12 @@ def run_steps(pg, base, out, xlsx):
     pg.screenshot(path=str(out / "forecast.png"))
     pg.set_viewport_size({"width": 1360, "height": 860})
     # month-end close: a ledger uploaded, September prepared, the statement matched, entries decided
+    from tests import test_close
     from tests.test_close import ledger_xlsx as close_ledger, statement_csv
 
+    for n in range(1, 6):       # the 1,500.00 the bank shows as one transfer
+        test_close.entry("2026-09-27", f"RCPT-C{n}", "Acme Trading", (test_close.BANK, 300, 0, f"Invoice {n}"),
+                         (test_close.AR, 0, 300, f"Invoice {n}"))
     (out / "Close GL.xlsx").write_bytes(close_ledger())
     (out / "september-statement.csv").write_bytes(statement_csv(None))
     pg.goto(f"{base}/#/costcentres")
@@ -591,6 +595,18 @@ def run_steps(pg, base, out, xlsx):
     pg.set_input_files("label:has-text('Upload statement') input[type=file]", str(out / "september-statement.csv"))
     pg.wait_for_selector("text=Adjusted ledger balance")
     pg.wait_for_selector(".close-item:has-text('Bank charge')")
+    # one transfer that is five receipts in the ledger: proposed, accepted, taken back and accepted again
+    several = pg.locator(".bank-groups .close-item:has-text('RCPT-C5')")
+    pg.wait_for_selector("text=3 of 5 statement lines matched")
+    several.get_by_role("button", name="Accept").click()
+    pg.wait_for_selector("text=4 of 5 statement lines matched")
+    several.get_by_role("button", name="Undo").click()
+    pg.wait_for_selector("text=3 of 5 statement lines matched")
+    several.get_by_role("button", name="Accept").click()
+    pg.wait_for_selector(".bank-groups .close-item.approved:has-text('RCPT-C5')")
+    pg.get_by_label("Days allowed between the line and each of the others").fill("1")
+    pg.get_by_role("button", name="Search again").click()
+    pg.wait_for_selector(".bank-groups .close-item.approved:has-text('RCPT-C5')")
     rent = pg.locator(".close-item:has-text('Accrue Rent')")
     rent.get_by_role("button", name="Approve").click()
     pg.wait_for_selector(".close-item.approved:has-text('Accrue Rent')")
@@ -634,7 +650,6 @@ def run_steps(pg, base, out, xlsx):
     pg.screenshot(path=str(out / "close-list.png"))
     # the month closed, then the ledger uploaded again with a credit note and a bill dated in it
     from unittest.mock import patch
-    from tests import test_close
 
     pg.locator("tr.clickable:has-text('September 2026')").click()
     pg.get_by_role("button", name="Close the month").click()
