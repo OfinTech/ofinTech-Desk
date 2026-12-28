@@ -90,6 +90,11 @@ class Formulas(unittest.TestCase):
         self.assertEqual(X.to_excel(X.parse("-(a + b) * 2"), lambda n: n.key.upper() + "1"), "=-(A1+B1)*2")
         self.assertEqual(X.evaluate(X.parse("ROUND(2.5, 0)"), lambda n: 0), 3)  # half away from zero, like Excel
         self.assertEqual(X.evaluate(X.parse("ROUND(-2.345, 2)"), lambda n: 0), -2.35)
+        # Excel leaves blank cells out of these four; inside arithmetic a blank is still zero
+        for text, shown in [("AVERAGE(a, b)", 10), ("MIN(a, b)", 10), ("MAX(-a, b)", -10), ("MIN(a, b + 0)", 0),
+                            ("SUM(a, b)", 10), ("MAX(b, b)", 0), ("AVERAGE(b, b)", None), ("MIN(a, t)", 10)]:
+            self.assertEqual(X.evaluate(X.parse(text), lambda n: {"a": 10, "b": None, "t": "n/a"}[n.key]), shown, text)
+        self.assertEqual(X.to_excel(X.parse("AVERAGE(a, b)"), lambda n: n.key.upper() + "1"), '=IFERROR(AVERAGE(A1,B1),"")')
         ref = X.parse("[pl:Gross profit:amount] / pl.total.amount")
         self.assertEqual(X.references(ref), [X.Ref("pl", "Gross profit", "amount"), X.Ref("pl", "total", "amount")])
         for bad in ("__import__('os')", "a ** 2", "open(1)", "a; b", "[x]", "1 +"):
