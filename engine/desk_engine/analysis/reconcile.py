@@ -187,6 +187,23 @@ def _cents(v: float) -> int:
     return round(v * 100)
 
 
+def _moves(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The movements by date and then by what they say, never by their place in the file: a statement printed
+    newest first is ticked off as the same one printed oldest first is. ``_n`` is a movement's place in that order."""
+    out = [dict(x, _dir="in" if x["in"] else "out", _c=_cents(x["in"] or x["out"]),
+                _party=_party(x), _used=False)
+           for x in items if _cents(x["in"]) or _cents(x["out"])]
+    out.sort(key=lambda x: (x["date"], str(x.get("entry") or ""), x["_dir"], x["_c"], x["_party"],
+                            str(x.get("text") or "")))
+    for n, x in enumerate(out):
+        x["_n"] = n
+    return out
+
+
+def _clean(x: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in x.items() if not k.startswith("_")}
+
+
 def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, statement_opening: float | None,
               statement_closing: float | None, book_opening: float | None, book_closing: float | None,
               window: int = WINDOW_DAYS) -> dict[str, Any]:
@@ -194,18 +211,7 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
 
     Each movement has ``date``, ``in`` and ``out`` (one of them zero) and whatever identifies it. Signs follow the
     account holder: ``in`` raises the balance on both sides."""
-    def moves(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """The movements by date and then by what they say, never by their place in the file: a statement printed
-        newest first is ticked off as the same one printed oldest first is. ``_n`` is a movement's place in that order."""
-        out = [dict(x, _dir="in" if x["in"] else "out", _c=_cents(x["in"] or x["out"]),
-                    _party=_party(x), _used=False)
-               for x in items if _cents(x["in"]) or _cents(x["out"])]
-        out.sort(key=lambda x: (x["date"], str(x.get("entry") or ""), x["_dir"], x["_c"], x["_party"],
-                                str(x.get("text") or "")))
-        for n, x in enumerate(out):
-            x["_n"] = n
-        return out
-    s_moves, b_moves = moves(statement), moves(book)
+    s_moves, b_moves = _moves(statement), _moves(book)
     open_book: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for b in b_moves:
         open_book[(b["_dir"], b["_c"])].append(b)
@@ -223,9 +229,8 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
             pool.remove(b)
             matched.append({"statement": s, "book": b, "how": how, "days": _gap(s["date"], b["date"])})
         left = still
-    def clean(x: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in x.items() if not k.startswith("_")}
-    grouped_matches, ambiguous_groups, cut_short = _run_grouped_passes(left, open_book, window, clean)
+    clean = _clean
+    grouped_matches, ambiguous_groups, unfinished = _run_grouped_passes(left, open_book, window, clean)
     book_only = sorted((b for pool in open_book.values() for b in pool), key=lambda x: x["_n"])
     bank_only = left
 
@@ -250,7 +255,7 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
             "matched_by": dict(by_how), "window_days": window,
             "grouped_matches": grouped_matches,
             "ambiguous_groups": ambiguous_groups,
-            "grouped_search_cut_short": cut_short,
+            "grouped_search_cut_short": len(unfinished),
             "amount_only": [{"statement": clean(m["statement"]), "book": clean(m["book"]), "days": m["days"]}
                             for m in matched if m["how"] == "amount only"],
             "book_only": [clean(b) for b in book_only], "bank_only": [clean(s) for s in bank_only]}
@@ -415,27 +420,28 @@ def _candidate_blocks(target: dict[str, Any], by_day_party: Any, days: tuple[str
 
 
 def _grouped_pass(targets: list[dict[str, Any]], by_day_party: dict[tuple[str, str], dict[str, list[dict[str, Any]]]],
-                  days_of: Any, *, target_is_bank: bool, budget: list[int], clean: Any,
-                  take: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+                  days_of: Any, *, target_is_bank: bool, budget: list[int], clean: Any, take: Any,
+                  max_parties: int = MAX_PARTIES_PER_MOVEMENT,
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """One grouped pass over ``targets``. ``take`` marks a matched group as used on both sides.
 
     A group is reported only when the search finished: one combination, the work limit untouched, and nothing left
     out of the candidates. A single combination found over a capped list is not proof that it is the only one, so
-    it is left unmatched and counted as cut short, which is what the count in the result means."""
+    it is left unmatched and returned as not finished, which is what the count in the result means."""
     grouped: list[dict[str, Any]] = []
     ambiguous: list[dict[str, Any]] = []
     kind = "one_bank_to_many_book" if target_is_bank else "one_book_to_many_bank"
-    cut_short = 0
+    unfinished: list[dict[str, Any]] = []
     for t in targets:
         if t["_used"]:
             continue
         if budget[0] <= 0:
-            cut_short += 1          # the work ran out before this movement was looked at
+            unfinished.append(t)    # the work ran out before this movement was looked at
             continue
-        blocks, left_out = _candidate_blocks(t, by_day_party, days_of(t["date"]))
+        blocks, left_out = _candidate_blocks(t, by_day_party, days_of(t["date"]), max_parties=max_parties)
         if not blocks:
             if left_out:
-                cut_short += 1
+                unfinished.append(t)
             continue
         sols: list[list[dict[str, Any]]] = []
         hit_limit = False
@@ -459,12 +465,16 @@ def _grouped_pass(targets: list[dict[str, Any]], by_day_party: dict[tuple[str, s
                               "candidates": [[clean(x) for x in grp] for grp in sols],
                               "why": f"multiple matching {side} combinations within date window"})
         elif hit_limit or left_out:
-            cut_short += 1
-    return grouped, ambiguous, cut_short
+            unfinished.append(t)
+    return grouped, ambiguous, unfinished
 
 
 def _run_grouped_passes(left: list[dict[str, Any]], open_book: dict[tuple[str, int], list[dict[str, Any]]],
-                        window: int, clean: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+                        window: int, clean: Any, *, take: bool = True,
+                        max_parties: int = MAX_PARTIES_PER_MOVEMENT,
+                        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Both directions, the statement's movements first. Without ``take`` no line is used up, so that a line two
+    combinations could have shows in both."""
     budget = [MAX_TOTAL_WORK]
     day_cache: dict[str, tuple[str, ...]] = {}
 
@@ -491,24 +501,62 @@ def _run_grouped_passes(left: list[dict[str, Any]], open_book: dict[tuple[str, i
         return out
 
     def take_book(s: dict[str, Any], chosen: list[dict[str, Any]]) -> None:
+        if not take:
+            return
         s["_used"] = True
         for b in chosen:
             b["_used"] = True
             open_book[(b["_dir"], b["_c"])].remove(b)
 
     def take_bank(b: dict[str, Any], chosen: list[dict[str, Any]]) -> None:
+        if not take:
+            return
         b["_used"] = True
         open_book[(b["_dir"], b["_c"])].remove(b)
         for s in chosen:
             s["_used"] = True
 
     book_lines = [b for pool in open_book.values() for b in pool]
-    grouped, ambiguous, cut_short = _grouped_pass(
+    grouped, ambiguous, unfinished = _grouped_pass(
         sorted(left, key=lambda x: x["_n"]), index(book_lines), near_days,
-        target_is_bank=True, budget=budget, clean=clean, take=take_book)
+        target_is_bank=True, budget=budget, clean=clean, take=take_book, max_parties=max_parties)
     left[:] = [s for s in left if not s["_used"]]
     more = sorted((b for b in book_lines if not b["_used"]), key=lambda x: x["_n"])
     g2, a2, c2 = _grouped_pass(more, index(left), near_days, target_is_bank=False, budget=budget,
-                               clean=clean, take=take_bank)
+                               clean=clean, take=take_bank, max_parties=max_parties)
     left[:] = [s for s in left if not s["_used"]]
-    return grouped + g2, ambiguous + a2, cut_short + c2
+    return grouped + g2, ambiguous + a2, unfinished + c2
+
+
+def combinations(statement: list[dict[str, Any]], book: list[dict[str, Any]], window: int, *, max_parties: int,
+                 ) -> tuple[list[tuple[list[dict[str, Any]], list[dict[str, Any]]]], int]:
+    """The combinations of one line with several of the other side that the search above finds among lines nothing
+    else matched, as (statement lines, ledger lines), and for how many lines it did not finish and found none.
+
+    It looks twice: at lines of one party, then at all of them, because a card settlement or a payment run is of
+    many. No line is used up, so a line that two combinations could have is in both of them; which one holds, if
+    any, is for the caller and a person."""
+    s_moves, b_moves = _moves(statement), _moves(book)
+    on_statement = {id(x) for x in s_moves}
+
+    def place(x: dict[str, Any]) -> tuple[bool, int]:
+        return id(x) in on_statement, x["_n"]
+
+    open_book: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for b in b_moves:
+        open_book[(b["_dir"], b["_c"])].append(b)
+    found: dict[frozenset[tuple[bool, int]], tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
+    unfinished: list[dict[str, Any]] = []
+    for one_party in (True, False):
+        if not one_party:
+            for x in (*s_moves, *b_moves):
+                x["_party"] = ""
+        grouped, ambiguous, unfinished = _run_grouped_passes(list(s_moves), open_book, window, lambda x: x, take=False,
+                                                             max_parties=max_parties)
+        for g in grouped + [{**a, side: c} for a in ambiguous for c in a["candidates"]
+                            for side in ("statement", "book") if side not in a]:
+            sides = [sorted(g[k], key=lambda x: x["_n"]) if isinstance(g[k], list) else [g[k]] for k in ("statement", "book")]
+            found.setdefault(frozenset(place(x) for side in sides for x in side), (sides[0], sides[1]))
+    seen = {p for combination in found for p in combination}
+    return ([([_clean(x) for x in s], [_clean(x) for x in b]) for s, b in found.values()],
+            sum(place(x) not in seen for x in unfinished))

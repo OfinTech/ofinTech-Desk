@@ -7,6 +7,7 @@ import { fmtDate, fmtMoney, fmtNumber, fmtRelative, formatLocale } from "../lib/
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad, useToast } from "../components/ui";
 import { N, lang, tr } from "../lib/i18n";
 import { AssetRegister } from "../components/asset-register";
+import { BankGroups, LostGroups } from "../components/bank-groups";
 import { LedgerChanges } from "../components/ledger-changes";
 
 const ENTRY_KINDS = ["accrual", "depreciation", "prepayment", "bank_fee", "bank_interest"];
@@ -175,7 +176,7 @@ function RunView({ id }: { id: string }): ReactNode {
   const entries = live.filter((i) => ENTRY_KINDS.includes(i.kind));
   const variances = live.filter((i) => i.kind === "variance");
   const review = live.filter((i) => i.kind === "unbilled" || i.kind === "bank_unknown");
-  const resolved = items.filter((i) => i.status === "resolved");
+  const resolved = items.filter((i) => i.status === "resolved" && i.kind !== "bank_group");
   const set = (r: any) => { if (r) setV(r); return r; };
   const decide = (item: any, body: any, msg?: string) => run(() => patch(wsPath(ws, `/close/${id}/items/${item.id}`), body), msg).then(set);
   const r = v.readiness;
@@ -445,6 +446,9 @@ function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNod
     onChange(await run(() => put(wsPath(ws, `/close/${v.id}/statement`), { sheet, excluded: !excluded }), tr("Saved")));
   }
   const accounts: any[] = v.cash_accounts || [];
+  const setGroup = (item: any, status: string) => run(() => patch(wsPath(ws, `/close/${v.id}/items/${item.id}`), { status }),
+    status === "accepted" ? tr("Accepted") : undefined).then((r) => r && onChange(r));
+  const setDays = (group_days: number) => run(() => post(wsPath(ws, `/close/${v.id}/refresh`), { group_days }), tr("Saved")).then((r) => r && onChange(r));
   return (
     <section className="cc-section">
       <h2 className="h3">{tr("Bank against the statement")}</h2>
@@ -494,6 +498,7 @@ function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNod
           </ul>
         </div>
       )}
+      <LostGroups items={v.items} cur={cur} />
       {b && (
         <div className="cc-cols">
           <table className="ledger">
@@ -524,6 +529,8 @@ function BankSheet({ v, canEdit, cur, onChange, tabs, setSheet }: any): ReactNod
           </div>
         </div>
       )}
+      {b && <BankGroups items={v.items.filter((i: any) => !multi || i.data.sheet === sheet)} search={b.groups} cur={cur} busy={busy} canEdit={canEdit}
+        onSet={setGroup} onDays={setDays} />}
     </section>
   );
 }
