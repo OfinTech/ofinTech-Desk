@@ -1208,6 +1208,12 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, dataset_id, kind, key)
     );
     """,
+    # 42 — a second model an agent run moves to when the first provider is out or rate-limited (desk_engine/agent/
+    #      harness.py). Off while empty.
+    """
+    ALTER TABLE workspaces ADD COLUMN fallback_provider_id TEXT;
+    ALTER TABLE workspaces ADD COLUMN fallback_model TEXT;
+    """,
 ]
 
 

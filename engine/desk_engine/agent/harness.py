@@ -23,7 +23,7 @@ from ..metrics import model_label, tool_label
 from ..errors import AppError, Conflict, NotFound
 from ..llm.arguments import fit_arguments
 from ..llm.base import ChatMessage, ImageInput, ToolCall, Usage
-from ..llm.registry import build_model, resolve_choice
+from ..llm.registry import build_model, fallback_choice, resolve_choice
 from ..skills.loader import enabled_index, get_enabled_skill
 from .context import available_groups, choose_tools, compact, select_groups
 from .prompts import system_parts, workspace_context
@@ -61,6 +61,17 @@ ANSWER_NOW = ("\n\nYou have asked for the same result several times in this turn
 # nothing of the answer has been shown yet (a partial answer is never replayed). Tools are never retried here.
 TRANSIENT_MODEL_ERRORS = {"llm_rate_limited", "llm_unavailable", "llm_timeout", "llm_network", "llm_incomplete",
                           "llm_malformed"}
+# When those retries are used up on one of these, the provider is out or overloaded, and a run moves to the
+# workspace's second model, if one is named, provided nothing of the answer was shown. An error about the request
+# itself (a bad key, a refused prompt, a model that does not exist) never moves to another provider.
+FALLBACK_MODEL_ERRORS = {"llm_rate_limited", "llm_unavailable", "llm_timeout", "llm_network"}
+
+VISION_POLICY_NOTE = (
+    "[Note: Sending document images to cloud models is off by default for this workspace "
+    "(Settings -> Data boundaries). Rely on any extracted/OCR text above; if no text layer was "
+    "extracted, explain that cloud vision is disabled for this workspace or use a local model / "
+    "Tesseract OCR.]"
+)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -443,7 +454,15 @@ class Agent:
         # 1. finish pending tool calls decided by approvers
         await self._resolve_pending(ctx, run, state, tools)
 
-        provider_id, model_name = resolve_choice(engine, workspace, thread["provider_id"], thread["model"])
+        switched = state.get("model_switch")
+        if switched:
+            # the run moved to the workspace's second model earlier (see _switch_model) and stays on it, also after
+            # an approval pause or a restart
+            provider_id, model_name = switched["provider_id"], switched["model"]
+            fallback = None
+        else:
+            provider_id, model_name = resolve_choice(engine, workspace, thread["provider_id"], thread["model"])
+            fallback = fallback_choice(workspace, provider_id, model_name)
         model = build_model(engine, workspace["id"], provider_id, model_name)
         # the prompt's context (skills, connections, datasets, memories) is a dozen reads: built in a worker thread
         system, dynamic, context, datasets, memories = await engine.read(
@@ -501,6 +520,19 @@ class Agent:
                     )
                     step -= 1
                     continue
+                if fallback and exc.code in FALLBACK_MODEL_ERRORS and not getattr(exc, "answer_shown", True):
+                    second = self._switch_model(run, state, workspace, (provider_id, model_name), fallback, exc)
+                    if second is None:
+                        raise
+                    model, (provider_id, model_name), fallback = second, fallback, None
+                    if vision_allowed and not getattr(model, "allow_images", True):
+                        # the second model may not be sent what the first could (Settings -> Data boundaries)
+                        vision_allowed, vision_blocked_by_policy = False, True
+                        if turn_images:
+                            turn_images.clear()
+                            vision_fallback_note = VISION_POLICY_NOTE
+                    step -= 1
+                    continue
                 raise
             usage.add(result.usage)
             engine.record_usage(workspace["id"], provider_id, model_name, result.usage, "chat")
@@ -510,6 +542,8 @@ class Agent:
                                        "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments}
                                                       for c in result.tool_calls],
                                        "timing": timing, "finish": result.finish_reason}
+            if state.get("model_switch"):
+                payload["switched_from"] = state["model_switch"]["from_model"]
             if not result.tool_calls and not result.text.strip():
                 raise AppError("The model returned an empty answer. Nothing was stored as an answer; try again.",
                                code="answer_empty")
@@ -639,12 +673,7 @@ class Agent:
                         img_key = str(call.arguments.get("document_id") or call.id)
                         turn_images[img_key] = out.images
                     elif vision_blocked_by_policy and vision_fallback_note is None:
-                        vision_fallback_note = (
-                            "[Note: Sending document images to cloud models is off by default for this workspace "
-                            "(Settings -> Data boundaries). Rely on any extracted/OCR text above; if no text layer was "
-                            "extracted, explain that cloud vision is disabled for this workspace or use a local model / "
-                            "Tesseract OCR.]"
-                        )
+                        vision_fallback_note = VISION_POLICY_NOTE
             if pending:
                 state.update(step=step, pending=pending)
                 engine.db.execute("UPDATE agent_runs SET status = 'waiting_approval', state = ?, usage = ?, "
@@ -656,6 +685,44 @@ class Agent:
 
         raise AppError(f"Stopped after {MAX_STEPS} steps without a final answer. Try a narrower request.",
                        code="too_many_steps")
+
+    def _switch_model(self, run: dict[str, Any], state: dict[str, Any], workspace: dict[str, Any],
+                      first: tuple[str, str], second: tuple[str, str], exc: AppError) -> Any:
+        """Moves the run to the workspace's second model after the first failed with ``exc``. The second is built the
+        same way as the first, so the workspace's data boundary applies to it unchanged; when it may not be used
+        (a sealed workspace and a cloud model, no key), None, and the first model's error stands. The switch is kept
+        in the run's state and told in the conversation, and the answer names the model that wrote it."""
+        engine = self.engine
+        try:
+            model = build_model(engine, workspace["id"], *second)
+        except AppError as refused:
+            log.warning("second model not used after %s: %s", exc.code, refused.code)
+            engine.metrics.inc("desk_llm_fallbacks_total", outcome=refused.code or "refused")
+            return None
+        engine.metrics.inc("desk_llm_fallbacks_total", outcome="switched")
+        log.warning("model %s failed (%s), the run goes on with %s", model_label(first[1]), exc.code,
+                    model_label(second[1]))
+
+        def label(choice: tuple[str, str]) -> str:
+            row = engine.db.one("SELECT label FROM llm_providers WHERE id = ? AND workspace_id = ?",
+                                (choice[0], workspace["id"]))
+            return f"{choice[1]} ({row['label']})" if row else choice[1]
+
+        switch = {"provider_id": second[0], "model": second[1], "from_provider_id": first[0], "from_model": first[1],
+                  "code": exc.code}
+        state["model_switch"] = switch
+        engine.db.execute("UPDATE agent_runs SET state = ?, updated_at = ? WHERE id = ?",
+                          (dumps(state), now(), run["id"]))
+        msg_id = new_id("m_")
+        why = exc.message.rstrip(". ")
+        text = (f"{label(first)} could not answer ({why}). This run goes on with the workspace's second model, "
+                f"{label(second)}.")
+        engine.db.insert("messages", {"id": msg_id, "thread_id": run["thread_id"], "role": "event", "author_id": None,
+                                      "content": text, "payload": dumps({"kind": "model_switch", "run_id": run["id"],
+                                                                         **switch}),
+                                      "created_at": now()})
+        engine.events.publish(run["thread_id"], {"type": "message", "message": self._message_out(msg_id)})
+        return model
 
     def _repair_calls(self, calls: list[ToolCall], tools: dict[str, Tool], model_name: str) -> None:
         """Puts the form of the arguments right where the tool's schema leaves no doubt. What is stored, shown to an
@@ -717,6 +784,7 @@ class Agent:
                     await asyncio.sleep(wait)
                     continue
                 self.engine.metrics.inc("desk_llm_calls_total", outcome=exc.code or "llm_error")
+                exc.answer_shown = shown    # type: ignore[attr-defined]  # read by _run: see FALLBACK_MODEL_ERRORS
                 raise
             if result is None:
                 raise AppError("The model's response ended without a result.", code="llm_incomplete")

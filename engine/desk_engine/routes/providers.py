@@ -45,7 +45,9 @@ async def list_providers(ctx: Ctx) -> dict[str, Any]:
     return {"providers": [_out(r) for r in rows], "default_provider_id": ctx.workspace["default_provider_id"],
             "default_model": ctx.workspace["default_model"],
             "utility_provider_id": ctx.workspace.get("utility_provider_id"),
-            "utility_model": ctx.workspace.get("utility_model")}
+            "utility_model": ctx.workspace.get("utility_model"),
+            "fallback_provider_id": ctx.workspace.get("fallback_provider_id"),
+            "fallback_model": ctx.workspace.get("fallback_model")}
 
 
 class OCIIn(BaseModel):
@@ -211,6 +213,8 @@ async def delete_provider(ctx: Ctx) -> None:
     ctx.engine.db.execute("DELETE FROM llm_providers WHERE id = ? AND workspace_id = ?", (pid, ctx.ws_id))
     if ctx.workspace["default_provider_id"] == pid:
         ctx.engine.db.update("workspaces", ctx.ws_id, {"default_provider_id": None, "default_model": None})
+    if ctx.workspace.get("fallback_provider_id") == pid:
+        ctx.engine.db.update("workspaces", ctx.ws_id, {"fallback_provider_id": None, "fallback_model": None})
     if ctx.workspace.get("rerank_provider_id") == pid:
         # otherwise every later search would try a provider that no longer exists and fall back, silently
         ctx.engine.db.update("workspaces", ctx.ws_id, {"rerank_provider_id": None, "rerank_model": None})
@@ -276,4 +280,27 @@ async def set_utility(ctx: Ctx) -> dict[str, Any]:
     values = {"utility_provider_id": b.provider_id or None, "utility_model": (b.model or None) if b.provider_id else None}
     ctx.engine.db.update("workspaces", ctx.ws_id, values)
     ctx.audit("provider.utility", b.provider_id or "-", {"model": b.model})
+    return values
+
+
+class FallbackIn(BaseModel):
+    provider_id: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.put("/api/w/{ws}/fallback-model", role="admin", body=FallbackIn)
+async def set_fallback(ctx: Ctx) -> dict[str, Any]:
+    """A second model for agent runs: when the first provider is out or rate-limited after its retries, the run goes
+    on with this one. Empty: off. The provider test and the model refresh never use it."""
+    b: FallbackIn = ctx.body
+    model = (b.model or "").strip()
+    if b.provider_id:
+        if not ctx.engine.db.one("SELECT 1 FROM llm_providers WHERE id = ? AND workspace_id = ?",
+                                 (b.provider_id, ctx.ws_id)):
+            raise NotFound("Provider not found.")
+        if not model:
+            raise Invalid("Name the second model.", code="no_model")
+    values = {"fallback_provider_id": b.provider_id or None, "fallback_model": model if b.provider_id else None}
+    ctx.engine.db.update("workspaces", ctx.ws_id, values)
+    ctx.audit("provider.fallback", b.provider_id or "-", {"model": values["fallback_model"]})
     return values

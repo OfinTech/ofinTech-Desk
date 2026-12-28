@@ -110,7 +110,7 @@ function Models(): ReactNode {
   const [editing, setEditing] = useState<any>(null);
   // A provider somebody picked whose model they have not named yet. Nothing is saved while it is here: a provider
   // that lists hundreds of models has no first one worth guessing (lib/models.ts).
-  const [staged, setStaged] = useState<{ which: "default" | "utility"; id: string } | null>(null);
+  const [staged, setStaged] = useState<{ which: "default" | "utility" | "fallback"; id: string } | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
   const admin = can(ws, "admin");
@@ -118,6 +118,7 @@ function Models(): ReactNode {
   const d = data.data;
   const defaultId: string = (staged?.which === "default" ? staged.id : d.default_provider_id) || "";
   const utilityId: string = (staged?.which === "utility" ? staged.id : d.utility_provider_id) || "";
+  const fallbackId: string = (staged?.which === "fallback" ? staged.id : d.fallback_provider_id) || "";
   const provider = (id: string) => d.providers.find((x: any) => x.id === id);
   // The staged choice is dropped only once the save has gone through; a refused one stays for another try.
   const save = (fn: () => Promise<unknown>, ok?: string) =>
@@ -155,6 +156,20 @@ function Models(): ReactNode {
                 if (model && (staged?.which === "utility" || model !== d.utility_model))
                   save(() => put(wsPath(ws, "/utility-model"), { provider_id: utilityId, model }), tr("Saved")); }} />
             <datalist id="util-models">{(provider(utilityId)?.models || []).map((m: string) => <option key={m} value={m} />)}</datalist></Field>}
+          <Field label={tr("Second model if the default is down")} hint={tr("When the default model's provider is down or rate-limited, an agent run goes on with this model.")}>
+            <select className="select" value={fallbackId} disabled={!admin}
+              onChange={(e) => { const id = e.target.value; const model = id ? modelOnSwitch(provider(id), d.fallback_model) : null;
+                if (id === (d.fallback_provider_id || "")) setStaged(null);
+                else if (!id || model) save(() => put(wsPath(ws, "/fallback-model"), { provider_id: id || null, model }), tr("Saved"));
+                else setStaged({ which: "fallback", id }); }}>
+              <option value="">{tr("No second model")}</option>{d.providers.map((p: any) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
+          {fallbackId && <Field label={tr("Second model")} hint={staged?.which === "fallback" ? nameIt : undefined}>
+            <input className="input" list="fallback-models" disabled={!admin} autoFocus={staged?.which === "fallback"}
+              defaultValue={staged?.which === "fallback" ? "" : d.fallback_model || ""} key={`${fallbackId}:${d.fallback_model}`}
+              onBlur={(e) => { const model = e.target.value.trim();
+                if (model && (staged?.which === "fallback" || model !== d.fallback_model))
+                  save(() => put(wsPath(ws, "/fallback-model"), { provider_id: fallbackId, model }), tr("Saved")); }} />
+            <datalist id="fallback-models">{(provider(fallbackId)?.models || []).map((m: string) => <option key={m} value={m} />)}</datalist></Field>}
         </div>
       )}
       <ul className="list panel">

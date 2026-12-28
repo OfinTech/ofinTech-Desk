@@ -3338,5 +3338,9 @@ const d: Record<string, string> = {
   "These lines add up in more than one way. Nothing says which is right, so none is proposed:": "يتساوى مجموع هذه السطور بأكثر من طريقة. لا شيء يبيّن أيها الصحيح، لذلك لا يُقترح أي منها:",
   "{0} combinations found": "التركيبات التي عُثر عليها: {0}",
   "Lines with more possible combinations than the search goes through, so nothing is proposed for them: {0}. Fewer days leave fewer to try.": "سطور لها تركيبات ممكنة أكثر مما يمر عليه البحث، لذلك لا يُقترح لها شيء: {0}. أيام أقل تترك تركيبات أقل للتجربة.",
+  "Second model if the default is down": "نموذج ثانٍ إذا تعطّل النموذج الافتراضي",
+  "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "عندما يتعطّل مزوّد النموذج الافتراضي أو يحدّ من عدد الطلبات، يكمل الوكيل عمله بهذا النموذج.",
+  "No second model": "بلا نموذج ثانٍ",
+  "Second model": "النموذج الثاني",
 };
 export default d;

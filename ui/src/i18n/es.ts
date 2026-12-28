@@ -3338,5 +3338,9 @@ const d: Record<string, string> = {
   "These lines add up in more than one way. Nothing says which is right, so none is proposed:": "Estas líneas suman lo mismo de más de una manera. Nada dice cuál es la correcta, así que no se propone ninguna:",
   "{0} combinations found": "{0} combinaciones encontradas",
   "Lines with more possible combinations than the search goes through, so nothing is proposed for them: {0}. Fewer days leave fewer to try.": "Líneas con más combinaciones posibles de las que recorre la búsqueda, por lo que no se propone nada para ellas: {0}. Con menos días hay menos que probar.",
+  "Second model if the default is down": "Segundo modelo si el predeterminado falla",
+  "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "Si el proveedor del modelo predeterminado no responde o limita las solicitudes, la ejecución del agente continúa con este modelo.",
+  "No second model": "Sin segundo modelo",
+  "Second model": "Segundo modelo",
 };
 export default d;
