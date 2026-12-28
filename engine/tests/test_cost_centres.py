@@ -528,6 +528,23 @@ class AccountClassWords(unittest.TestCase):
         self.assertEqual(["cash", "revenue", "opex", "payables"],
                          [roles.suggest(row[5], row[4]) for row in parsed["rows"]])
 
+    def test_the_file_says_its_date_order_and_its_decimal_mark(self) -> None:
+        from desk_engine.costcentres.templates import read_ledger_file
+
+        def read(mark: str, *lines: tuple[str, str]) -> list[tuple[str, float]]:
+            text = mark.join(c["name"] for c in GL_COLUMNS) + "\n"
+            for n, (day, amount) in enumerate(lines):
+                amount = f'"{amount}"'
+                for row in ((day, f"JV-{n}", "", "6500", "Rent", "Expense", amount, "", "", "", ""),
+                            (day, f"JV-{n}", "", "1220", "Bank", "Bank", "", amount, "", "", "")):
+                    text += mark.join(row) + "\n"
+            return [(r[0], r[6]) for r in read_ledger_file(text.encode(), "ledger.csv")["rows"][::2]]
+
+        self.assertEqual(read(";", ("02/01/2026", "1.250,50"), ("25/01/2026", "2,5")),
+                         [("2026-01-02", 1250.5), ("2026-01-25", 2.5)])
+        self.assertEqual(read(",", ("02/01/2026", "1,250.50"), ("01/25/2026", "12,500")),
+                         [("2026-02-01", 1250.5), ("2026-01-25", 12500.0)])
+
 
 class ConnectorLines(unittest.TestCase):
     def test_xero_journals(self) -> None:
