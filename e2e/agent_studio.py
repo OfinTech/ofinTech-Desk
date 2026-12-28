@@ -1657,9 +1657,11 @@ def from_something_saved(pg: Page, base: str, out: Path, ws: str) -> None:
     assert pg.evaluate(wider) == on_a_phone, (on_a_phone, pg.evaluate(wider))
     pg.set_viewport_size({"width": 1360, "height": 900})
     pg.goto(f"{base}/#/dashboards")
+    # The button was taken out of the page by hand, and only a page drawn afresh has it again. On a slow machine the two
+    # addresses are read as one, the board is never left and the button never comes back, so the list is waited for.
+    pg.wait_for_selector("h1:text-is('Dashboards')")
     pg.goto(f"{base}/#/dashboards/{board}")
     pg.wait_for_selector("h1:text-is('Ledger at a glance')")
-    # the button comes with the board's own data, a moment after its title: wait for it, then check it is there
     pg.get_by_role("button", name="Turn into an agent").wait_for(state="visible")
 
     # -- its page offers to turn it into an agent: a draft, and nothing else ---------------------------------------------
