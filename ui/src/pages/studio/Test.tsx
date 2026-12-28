@@ -10,8 +10,8 @@ import { lang, tr } from "../../lib/i18n";
 import { Markdown } from "../../lib/markdown";
 import { ErrorBox, Icon, Loading, Modal, StatusTag, useAction, useLoad } from "../../components/ui";
 import {
-  TEST_DAYS, TEST_WORKING, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords, testReasonWords,
-  type Agent, type BankFigures, type Firmness, type TestAsk, type TestCall, type TestReport, type TestRow,
+  TEST_DAYS, TEST_WORKING, callWords, cutWords, leftOutWords, limitWords, orderWords, testDataWords, testReasonWords, testsTookWords,
+  type Agent, type BankFigures, type Estimate, type Firmness, type TestAsk, type TestCall, type TestReport, type TestRow,
 } from "../../lib/studio";
 import { FiguresLine, filled, translated } from "./parts";
 
@@ -87,6 +87,8 @@ export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: stri
         <div className="panel-pad spread"><h2 className="h3" style={{ margin: 0 }}>{tr("Tests")}</h2>
           <span className="xs muted">{tr("A test does nothing for real.")}{list.data && <>{" "}{tr("Kept: the newest {n}.", { n: list.data.kept })}</>}</span></div>
         <ErrorBox error={list.error} />
+        {rows.length > 0 && agent.kind !== "team" && <div className="panel-pad" style={{ paddingTop: 0 }}>
+          <Estimated agent={agent} stamp={rows.filter((t) => t.status === "done").map((t) => t.id).join()} /></div>}
         {rows.length === 0 ? <p className="panel-pad small muted" style={{ paddingTop: 0 }}>{tr("No tests yet.")}</p> : (
           <ul className="list">
             {rows.map((t) => (
@@ -102,6 +104,45 @@ export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: stri
         )}
       </section>
       {open && <TestPanel agentId={agent.id} runId={open} mayStop={agent.can.stop} onClose={() => onOpen(null)} onSettled={list.reload} />}
+    </div>
+  );
+}
+
+/** An amount too small for two decimals is written with the ones it has, and not as nothing. */
+function amount(v: number, currency: string): string {
+  return v > 0 && v < 0.005 ? `${fmtNumber(v, 6)} ${currency}` : fmtMoney(v, currency);
+}
+
+/** What a month of the newest version would cost, worked out from its tests. It is shown before the agent is
+ *  switched on and beside its tests, always as an estimate and with what it rests on. */
+export function Estimated({ agent, stamp = "" }: { agent: Agent; stamp?: string }): ReactNode {
+  const { ws } = useApp();
+  const seen = useLoad(() => get<Estimate>(wsPath(ws, `/agents/${agent.id}/estimate`)), [ws.id, agent.id, agent.current_version, stamp]);
+  const e = seen.data;
+  if (!e) return seen.error ? <ErrorBox error={seen.error} /> : null;
+  const { money, month, tokens } = e;
+  const took = e.seconds && testsTookWords(e.seconds, tr);
+  const leftOut = e.left_out > 0 && <>{" "}{tr("Tests left out, because they used another model or reported no tokens: {n}.", { n: e.left_out })}</>;
+  return (
+    <div className="studio-estimate">
+      <h4 className="small studio-part">{month ? tr("Estimate for next month") : tr("Estimate for one run")}</h4>
+      {!tokens ? <p className="small muted" style={{ margin: 0 }}>{tr("Nothing to work it out from yet: version {n} has no finished test that says how many tokens it used.", { n: e.version })}</p> : <>
+        <p className="small" style={{ margin: 0 }}>
+          {money && money.month && <><strong>{filled(tr("About {amount}."), { amount: amount(money.month.mean, money.currency) })}</strong>{" "}</>}
+          {money && money.month && e.tests > 1 && <>{filled(tr("{least} if every run were like the cheapest test, {most} if every run were like the dearest."),
+            { least: amount(money.month.least, money.currency), most: amount(money.month.most, money.currency) })}{" "}</>}
+          {month && <>{filled(tr("Runs on its timetable from {from} to {to}: {n}."), { from: fmtDate(month.from), to: fmtDate(month.to), n: fmtNumber(month.runs, 0) })}{" "}</>}
+          {money ? filled(tr("One run: about {amount}."), { amount: amount(money.run.mean, money.currency) })
+            : filled(tr("No rate is entered for the model {model}, so no price can be given."), { model: e.model || "—" })}{" "}
+          {filled(tr("Tokens of one run: about {in} in and {out} out."), { in: fmtNumber(tokens.input_tokens, 0), out: fmtNumber(tokens.output_tokens, 0) })}
+          {took && <>{" "}{took}</>}</p>
+        <p className="xs muted" style={{ margin: "2px 0 0" }}>
+          {tr("An estimate, not a figure from your books.")}{" "}
+          {filled(tr("Tests of version {version} it rests on: {n}, with the model {model}."), { version: e.version, n: e.tests, model: e.model || "—" })}{leftOut}
+          {money && <>{" "}{filled(tr("Rate for a million tokens, entered from {date}: {in} in, {out} out."), { date: fmtDate(money.rate.effective_from),
+            in: fmtMoney(money.rate.input_per_m, money.currency), out: fmtMoney(money.rate.output_per_m, money.currency) })}</>}{" "}
+          {tr("A real run may use more: a test only stands in for some abilities, and nobody asks it for changes.")}</p>
+      </>}
     </div>
   );
 }

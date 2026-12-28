@@ -692,6 +692,19 @@ def a_test(pg: Page, base: str, out: Path, ws: str) -> None:
     shot(pg, out / "studio-test-report.png")
     whole(pg, report, out / "studio-test-report-panel.png")
 
+    # what a month would cost, from that test: tokens alone until a rate is entered, and always called an estimate
+    estimate = pg.locator(".studio-estimate")
+    for said in ("No rate is entered for the model", "so no price can be given.", "An estimate, not a figure from your books."):
+        assert said in estimate.inner_text(), f"the estimate without a rate does not say {said!r}:\n{estimate.inner_text()}"
+    model = api(base, "GET", f"/api/w/{ws}/agents/{agent['id']}/estimate")["model"]
+    rate = api(base, "POST", f"/api/w/{ws}/prices", {"model": model, "currency": "USD", "input_per_m": 3, "output_per_m": 15,
+                                                      "effective_from": "2026-01-01"})
+    pg.reload()
+    pg.wait_for_selector(".studio-estimate >> text=One run: about")
+    assert "An estimate, not a figure from your books." in estimate.inner_text()
+    whole(pg, pg.locator(".studio-tests .panel").first, out / "studio-estimate.png")
+    api(base, "DELETE", f"/api/w/{ws}/prices/{rate['id']}")                    # the rest of the journey has no rate, as before
+
     # the workspace's own data, up to a day in the past: what is dated later is not in the copy, and the page says how much
     pg.get_by_role("button", name="Test", exact=True).click()
     modal.get_by_label("This workspace's own data").check()

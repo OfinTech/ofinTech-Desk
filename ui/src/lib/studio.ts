@@ -1383,6 +1383,15 @@ export type TestReport = TestRow & { time_given: number | null; result: string |
   not_today: Named[]; figures: { in_result: number; not_traced: string[] } | null; firmness: Firmness[] | null;
   cost: { model: string | null; model_calls: number; money: { amount: number; currency: string } | null;
     tokens: { input_tokens: number; output_tokens: number; cache_read: number; cache_write: number } }; limits: string[] };
+type Spread = { mean: number; least: number; most: number };
+/** What the next month of an agent would cost and how long a run takes, worked out from the tests of its newest
+ *  version (studio/estimate.py). `money` is null where no rate is entered, `month` where a person starts it. */
+export type Estimate = {
+  estimated: true; version: number; tests: number; left_out: number; model: string | null;
+  month: { from: string; to: string; timezone: string; runs: number } | null;
+  tokens: { input_tokens: number; output_tokens: number; cache_read: number; cache_write: number } | null;
+  seconds: Span | null;
+  money: { currency: string; run: Spread; month: Spread | null; rate: { input_per_m: number; output_per_m: number; effective_from: string } } | null };
 export type TestAsk = { data: "sample" } | { data: "workspace"; days: number } | { data: "workspace"; from: string; to: string };
 
 export const TEST_DAYS = [7, 30, 90];
@@ -1737,6 +1746,14 @@ export function tookWords(span: Span, what: "decisions" | "runs", tr: Tr): strin
   return span.count === 1 ? tr("One run ended. It took {median} from start to end, the time it waited for a person included.", { median })
     : tr("Half of the {n} runs that ended took {median} or less from start to end, the time they waited for a person included. The longest took {longest}.",
       { n: span.count, median, longest });
+}
+
+/** The same for the tests an estimate rests on. */
+export function testsTookWords(span: Span, tr: Tr): string | null {
+  if (span.count < 1 || span.median === null || span.longest === null) return null;
+  const median = spanWords(span.median, tr), longest = spanWords(span.longest, tr);
+  return span.count === 1 ? tr("The test took {median}.", { median })
+    : tr("Half of the tests took {median} or less. The longest took {longest}.", { median, longest });
 }
 
 /** What ended more than one run the same way: the Studio's own reason in the reader's words where it gave one, the

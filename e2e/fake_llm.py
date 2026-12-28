@@ -10,7 +10,7 @@ async def models(request):
 
 def sse(chunks):
     async def gen():
-        for c in chunks:
+        for c in [*chunks, {"choices": [], "usage": {"prompt_tokens": 9000, "completion_tokens": 400}}]:
             yield f"data: {json.dumps(c)}\n\n"
         yield "data: [DONE]\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream")

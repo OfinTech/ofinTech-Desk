@@ -579,6 +579,12 @@ What a test cannot tell you is written at the end of every report. The two that 
 model may word its result differently the next time; and a copy of your data up to a past day is your data as it
 stands today less the later rows, not your data as it stood on that day.
 
+**What it will cost.** Above the list of tests, and again when you switch the agent on, the Desk says what the next
+month would cost: the runs of its timetable in that month, each at what a run cost in the tests of the newest
+version. It is an estimate, and it says how many tests it rests on, which model and which rate. If no rate is
+entered for the model under Settings, it gives the tokens and no price. For an agent you start yourself it speaks of
+one run. A real run may cost more than a test, so try the agent more than once, on your own data.
+
 The newest twenty tests of an agent are kept. One test of an agent runs at a time. A test that is under way has a
 **Stop the test** button, for the owner and for admins, and a test that has not finished after an hour is ended.
 

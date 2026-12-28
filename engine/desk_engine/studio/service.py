@@ -45,7 +45,7 @@ from ..errors import AppError, Conflict, Forbidden, Invalid, NotFound
 from ..skills.loader import enabled_index, list_skills
 from ..web import role_at_least
 from ..workflows.engine import WorkflowDef
-from . import (activity, figures, governance, memory as agent_memory, performance, portable, retention, review,
+from . import (activity, estimate, figures, governance, memory as agent_memory, performance, portable, retention, review,
                sandbox as sandboxes, schedule, trial)
 from .abilities import NOT_ABILITY_CATEGORIES, ability_tools, kind as abilities_kind, switched_off, title as abilities_title
 from .compile import DELIVER, DELIVER_MESSAGE, WORK, compile_agent
@@ -1517,6 +1517,14 @@ class Studio:
             test = (loads(r.pop("trigger"), {}) or {}).get("test") or {}
             r["data"] = {k: test.get(k) for k in ("kind", "company", "from", "to")}
         return {"tests": rows, "kept": self.engine.settings.studio_tests_kept}
+
+    def estimate(self, workspace: dict[str, Any], agent_id: str, user_id: str, role: str) -> dict[str, Any]:
+        """What the next month of the newest version would cost and how long a run takes, worked out from its tests
+        (``estimate``). It is read by whoever reads the tests."""
+        agent = self._row(workspace["id"], agent_id)
+        self._reads_tests(agent, user_id, role)
+        version = agent["current_version"]
+        return estimate.of_agent(self.engine, workspace, agent_id, version, self._config(workspace["id"], agent_id, version))
 
     def test_report(self, ws_id: str, agent_id: str, run_id: str, user_id: str, role: str,
                     lang: str | None, *, own: bool = False) -> dict[str, Any]:
