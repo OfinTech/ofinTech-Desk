@@ -538,7 +538,9 @@ class AccountClassWords(unittest.TestCase):
                 for row in ((day, f"JV-{n}", "", "6500", "Rent", "Expense", amount, "", "", "", ""),
                             (day, f"JV-{n}", "", "1220", "Bank", "Bank", "", amount, "", "", "")):
                     text += mark.join(row) + "\n"
-            return [(r[0], r[6]) for r in read_ledger_file(text.encode(), "ledger.csv")["rows"][::2]]
+            rows = read_ledger_file(text.encode(), "ledger.csv")["rows"]
+            self.assertEqual([r[7] for r in rows[1::2]], [r[6] for r in rows[::2]], "the credits as the debits")
+            return [(r[0], r[6]) for r in rows[::2]]
 
         self.assertEqual(read(";", ("02/01/2026", "1.250,50"), ("25/01/2026", "2,5")),
                          [("2026-01-02", 1250.5), ("2026-01-25", 2.5)])
