@@ -544,6 +544,14 @@ class AccountClassWords(unittest.TestCase):
                          [("2026-01-02", 1250.5), ("2026-01-25", 2.5)])
         self.assertEqual(read(",", ("02/01/2026", "1,250.50"), ("01/25/2026", "12,500")),
                          [("2026-02-01", 1250.5), ("2026-01-25", 12500.0)])
+        # nothing settles the mark or every date: read as before, with the point as the decimal mark
+        self.assertEqual(read(",", ("2026-01-02", "12.500"), ("2026-01-03", "7.250")),
+                         [("2026-01-02", 12.5), ("2026-01-03", 7.25)])
+        self.assertEqual(read(",", ("02/01/2026", "5"), ("01/25/2026", "5"), ("25/01/2026", "5")),
+                         [("2026-01-02", 5.0), ("2026-01-25", 5.0), ("2026-01-25", 5.0)])
+        # what shows them may come late in a long file
+        late = read(";", *[("02/01/2026", "300")] * 600, ("01/25/2026", "1.250,50"))
+        self.assertEqual((late[0], late[-1]), (("2026-02-01", 300.0), ("2026-01-25", 1250.5)))
 
 
 class ConnectorLines(unittest.TestCase):

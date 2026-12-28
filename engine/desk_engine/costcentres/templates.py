@@ -261,7 +261,8 @@ def _date(v: Any, order: str) -> str | None:
         return v.isoformat()
     from ..data.importer import parse_date
 
-    parsed = parse_date(v, order) if v not in (None, "") else None
+    # A date that is none in the file's order is still read the one way it can be.
+    parsed = (parse_date(v, order) or parse_date(v)) if v not in (None, "") else None
     return parsed.isoformat() if parsed else None
 
 
@@ -283,7 +284,7 @@ def read_ledger_file(data: bytes, filename: str) -> dict[str, Any]:
 
     Checks: dates, numbers, account classes (aliases such as 'Accounts receivable' are accepted), an account on every
     line, and that every entry balances. Problems name the row, so they can be fixed in the file."""
-    from ..data.importer import guess_date_order, guess_decimal_comma, read_workbook
+    from ..data.importer import guess_date_order, money_decimal_comma, read_workbook
 
     tables = read_workbook(data, filename)
     want = [n.lower() for n in GL_NAMES]
@@ -300,10 +301,11 @@ def read_ledger_file(data: bytes, filename: str) -> dict[str, Any]:
     if chosen is None:
         raise Invalid("No general-ledger sheet was found. The first row must have these columns in this order: "
                       + ", ".join(GL_NAMES) + ". Download the template to see an example.", code="not_a_ledger")
-    # One date order and one decimal mark for the whole file, found as an import finds them.
+    # One date order and one decimal mark for the whole file. Nobody sees a preview here, so "12.500" alone stays
+    # twelve and a half, as in a bank statement.
     body = chosen.raw[header_at + 1:]
-    order = guess_date_order([raw[:1] for raw in body])
-    comma = guess_decimal_comma([raw[6:8] for raw in body], chosen.delimiter)[0]
+    order = guess_date_order([[v for raw in body for v in raw[:1]]])
+    comma = money_decimal_comma([v for raw in body for v in raw[6:8]])[0]
     rows: list[list[Any]] = []
     problems: list[str] = []
     sums: dict[str, list[float]] = {}
