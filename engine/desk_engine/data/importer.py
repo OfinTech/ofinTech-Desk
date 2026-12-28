@@ -18,7 +18,7 @@ MAX_ROWS = 200_000
 MAX_COLS = 200
 
 _NUM_CLEAN = re.compile(r"[\s '’]")
-_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr|zł|Rp|RM|S\$|A\$|C\$")
+_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr\.?|zł|Rp\.?|RM|S\$|A\$|C\$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 _US_NUMBER = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$")
 # Lakh and crore grouping, as India, Pakistan, Nepal and Bangladesh write it: three digits, then pairs. "1,23,456.00"
@@ -71,8 +71,9 @@ def parse_number(value: Any, decimal_comma: bool = False) -> float | None:
         s = (side.group("num") or side.group("num2") or "").strip()
         if (side.group("side") or side.group("side2") or "").upper().startswith("D"):
             negative = True
-    if s.startswith("(") and s.endswith(")"):
-        negative, s = True, s[1:-1]
+    bare = _CURRENCY.sub("", s).strip()        # "$(1,234.50)" and "(500) SAR": the currency outside the brackets
+    if bare.startswith("(") and bare.endswith(")"):
+        negative, s = True, bare[1:-1]
     trailing = _TRAIL_SIGN.match(s)
     if trailing:                   # the sign written after the figure, which some ledgers and many banks do
         negative, s = trailing.group("sign") == "-", trailing.group("num")
@@ -189,6 +190,9 @@ class Table:
     delimiter: str = ""   # what separates the fields of a text file; "" for a workbook
     # The first number whose comma or point nothing in the file settled: as it is written, and as it was read.
     assumed: tuple[str, float] | None = None
+    # How the file was read, for what is read later: period headings, and figures in a column of text.
+    decimal_comma: bool = False
+    date_order: str = "auto"
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -455,7 +459,7 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
     assumed = None if shown else next(
         ((r[i].strip(), row[k]) for r, row in zip(body[:500], rows, strict=False) for k, i in enumerate(keep)
          if columns[k].type == "number" and isinstance(r[i], str) and _LONE_MARK.match(r[i].strip())), None)
-    return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed)
+    return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed, dc, order)
 
 
 def _header_text(v: Any) -> str:
@@ -502,7 +506,7 @@ def unpivot(table: Table, id_columns: list[str], value_name: str = "Amount",
     value_cols = [(i, c) for i, c in enumerate(table.columns) if c.name not in id_columns]
     if not value_cols:
         raise Invalid("Choose at least one column to keep and leave the period columns to unpivot.")
-    period_dates = {c.name: parse_date(c.name) for _, c in value_cols}
+    period_dates = {c.name: parse_date(c.name, table.date_order) for _, c in value_cols}
     all_dates = all(period_dates.values())
     cols = [Column(f"c{k}", table.columns[by_name[n][0]].name, table.columns[by_name[n][0]].type)
             for k, n in enumerate(id_columns)]
@@ -516,12 +520,13 @@ def unpivot(table: Table, id_columns: list[str], value_name: str = "Amount",
             if v is None:
                 continue
             if not isinstance(v, (int, float)):
-                v = parse_number(v)
+                v = parse_number(v, table.decimal_comma)
                 if v is None:
                     continue
             period = period_dates[c.name].isoformat() if all_dates else c.name
             rows.append([*ids, period, float(v)])
-    return Table(table.name, table.raw, table.header_row, cols, rows, table.delimiter, table.assumed)
+    return Table(table.name, table.raw, table.header_row, cols, rows, table.delimiter, table.assumed,
+                 table.decimal_comma, table.date_order)
 
 
 def preview(table: Table, limit: int = 20) -> dict[str, Any]:

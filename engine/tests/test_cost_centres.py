@@ -252,6 +252,26 @@ class BudgetFiles(unittest.TestCase):
         self.assertIn("72,000.50", r["check"])
         self.assertEqual(match_accounts(r["lines"], [("5200", "المواد"), (None, "إيجار الموقع")])[0]["accounts"], ["5200"])
 
+    def test_amounts_written_as_text(self) -> None:
+        from docx import Document
+
+        def read(*amounts: str) -> list[float]:
+            d = Document()
+            t = d.add_table(rows=len(amounts) + 1, cols=2)
+            for i, (a, b) in enumerate([("Partida", "Presupuesto"), *((f"Linea {n}", a) for n, a in enumerate(amounts))]):
+                t.cell(i, 0).text, t.cell(i, 1).text = a, b
+            buf = io.BytesIO()
+            d.save(buf)
+            return [x["amount"] for x in parse_docx(buf.getvalue())["lines"]]
+
+        self.assertEqual(read("12.500,00", "1.250,50 €", "800"), [12500.0, 1250.5, 800.0])
+        self.assertEqual(read("12.500", "8.000"), [12500.0, 8000.0])
+        self.assertEqual(read("1\u00a0250,50", "12\u202f000,00 EUR"), [1250.5, 12000.0], "spaces that do not break")
+        self.assertEqual(read("12,500.00", "1,250.50"), [12500.0, 1250.5])
+        self.assertEqual(read("Rs. 500", "SAR 1,200", "700 per month"), [500.0, 1200.0, 700.0])
+        self.assertEqual(read("$(1,200)", "(300)", "500-", "-SAR 40"), [-1200.0, -300.0, -500.0, -40.0])
+        self.assertEqual(read("0.50", ".50", "to 3 or 4", "12 500"), [0.5, 0.5, 12500.0])
+
 
 class Api(unittest.TestCase):
     def setUp(self) -> None:
