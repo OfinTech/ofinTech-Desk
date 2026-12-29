@@ -3354,5 +3354,6 @@ const d: Record<string, string> = {
   "A real run may use more: a test only stands in for some abilities, and nobody asks it for changes.": "Una ejecución real puede usar más: una prueba solo simula algunas capacidades y nadie le pide cambios.",
   "The test took {median}.": "La prueba duró {median}.",
   "Half of the tests took {median} or less. The longest took {longest}.": "La mitad de las pruebas duró {median} o menos. La más larga duró {longest}.",
+  "From a document or a message, not from the books:": "De un documento o un mensaje, no de la contabilidad:",
 };
 export default d;

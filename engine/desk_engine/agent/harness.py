@@ -525,7 +525,7 @@ class Agent:
                 raise AppError(f"The answer {why} before it was finished. It is kept above, marked incomplete; do not "
                                "rely on it. Ask for a shorter answer or split the question.", code="answer_incomplete")
             if not result.tool_calls:
-                from .figures import is_calculator, report
+                from .figures import ECHO_TOOLS, TEXT_TOOLS, is_calculator, report
                 # a calculator's result is evidence only when what went into it has a source: its calls are passed
                 # with their arguments, apart from the other tools' results
                 asked = {c.id: c for m in past if m.role == "assistant" for c in m.tool_calls}
@@ -534,28 +534,34 @@ class Agent:
                 calcs = [(asked[past[i].tool_call_id].arguments, past[i].content) for i in calc_at]
                 this_turn = max((i for i, m in enumerate(past) if m.role == "user"), default=-1)
                 # what a search of the workspace returned is not all something read: the lines of earlier
-                # conversations are what somebody said, and the lines of memories are memories
+                # conversations are what somebody said, and the lines of memories are memories. What a document or an
+                # e-mail says is kept apart from what the books say
                 from .knowledge_tools import what_a_search_read
-                read, said, remembered = [], [], []
+                read, said, remembered, written = [], [], [], []
                 for m in past:
                     if m.role != "tool" or (m.tool_call_id in asked and is_calculator(asked[m.tool_call_id].name)):
                         continue
-                    if m.tool_call_id in asked and asked[m.tool_call_id].name == "search_workspace":
+                    name = asked[m.tool_call_id].name if m.tool_call_id in asked else ""
+                    if name == "search_workspace":
                         found, heard, kept = what_a_search_read(m.content)
                         read.append(found)
                         said += heard
                         remembered += kept
-                    else:
+                    elif name in TEXT_TOOLS:
+                        written.append(m.content)
+                    elif name not in ECHO_TOOLS:
                         read.append(m.content)
                 payload.update(report(result.text, read, [m.content for m in past if m.role == "user"],
                                       [m["content"] for m in memories] + remembered, calcs=calcs,
-                                      calcs_since=sum(1 for i in calc_at if i < this_turn), said_texts=said))
+                                      calcs_since=sum(1 for i in calc_at if i < this_turn), said_texts=said,
+                                      document_texts=written))
                 # citations: [n] refers to the passages of this turn's searches, or of the latest earlier one
                 from .citations import check as check_citations, passages
                 searches = [i for i, m in enumerate(past) if m.role == "tool" and m.tool_call_id in asked
                             and asked[m.tool_call_id].name == "search_documents"]
                 recent = [i for i in searches if i > this_turn] or searches[-1:]
-                not_in_passage = {p["figure"] for p in payload["figure_provenance"] if p["source"] in ("derived", "user")}
+                not_in_passage = {p["figure"] for p in payload["figure_provenance"]
+                                  if p["source"] in ("derived", "user") or "via" in p}
                 cites = check_citations(result.text, passages([past[i].content for i in recent]), exempt=not_in_passage)
                 if cites:
                     payload["citation_issues"] = cites

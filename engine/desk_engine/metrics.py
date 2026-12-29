@@ -51,7 +51,7 @@ HELP = {
     "desk_llm_history_budget_ratio": ("histogram", "Share of the history budget a request used (1 = at the budget)."),
     # financial reliability
     "desk_figures_total": ("counter", "Figures in final answers by provenance (tool, derived, "
-                                      "memory, user, unsupported)."),
+                                      "document, memory, user, conversation, unsupported)."),
     "desk_answers_total": ("counter", "Final answers by figure check result (verified, unsupported, no_figures)."),
     "desk_reconciliation_lines_total": ("counter", "Bank reconciliation lines by result "
                                                    "(matched, statement_only, ledger_only)."),

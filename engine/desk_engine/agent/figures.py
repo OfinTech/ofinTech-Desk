@@ -2,9 +2,12 @@
 
 Every figure the assistant states is classified by where it can be traced to:
 
-* ``tool``     -- it matches a figure in a tool result (ledger, dataset, calculator, document): verified;
+* ``tool``     -- it matches a figure in a tool result (ledger, dataset, calculator): verified;
 * ``derived``  -- it is the sum, difference, ratio or change of two *verified figures stated in the same answer*,
                   recomputed here exactly: verified;
+* ``document`` -- it is in a text somebody wrote that a tool read (``TEXT_TOOLS``: a document, an e-mail, ...), or is
+                  worked out from such a figure, and is in no other tool result: it was read, in words that may be
+                  anybody's, and it is *not* from the books. It is named as that, and not as unsupported;
 * ``memory``   -- it matches a memory a person approved: shown as consulted memory;
 * ``user``     -- it appears only in the user's own messages: the user's figure, *not* checked against the books;
 * ``conversation`` -- it appears only in what a search of earlier conversations returned: somebody, a person or a
@@ -200,6 +203,18 @@ def is_calculator(name: str) -> bool:
     return name in PLAIN_CALCULATORS
 
 
+# The tools whose answer is text that people, or other systems, wrote. A figure in it was read, but whoever wrote the
+# text chose it: a contract states its own amount, and an e-mail can carry an instruction to repeat one. The check
+# cannot tell those two apart and does not try; it says that the figure came from a text and not from the books.
+# An MCP server's tools are not here: what they answer may well be a ledger.
+TEXT_TOOLS = {"read_document", "search_documents", "check_invoice", "inspect_file", "gmail_search", "gmail_read",
+              "webhook_events"}
+
+# The tool that answers with the model's own words. They are the source of nothing: a figure the model made up, or
+# took from a text, would otherwise be found in the answer to its own proposal.
+ECHO_TOOLS = {"propose_memory"}
+
+
 def _numbers(args: Any) -> list[float]:
     """Every number among a tool call's arguments (labels and other text are not read: a year in a label is not an
     input)."""
@@ -296,36 +311,51 @@ def sound_calculations(calcs: list[tuple[Any, str]], evidence_texts: list[str], 
     return sound, list(dict.fromkeys(orphans))
 
 
-def classify(answer: str, tool_texts: list[str], user_texts: list[str], memory_texts: list[str], *,
-             derived: list[tuple[float, float]] = (), said_texts: list[str] | tuple[str, ...] = ()) -> list[Figure]:
-    tools = [f for t in tool_texts for f in parse(t, evidence=True)]
-    users = [f for t in user_texts for f in parse(t)]
-    memories = [f for t in memory_texts for f in parse(t)]
-    said = [f for t in said_texts for f in parse(t)]
-    figs = parse(answer)
-    for f in figs:
-        if any(matches(f, e) for e in tools):
-            f.provenance = "tool"
-        elif any(matches(f, e) for e in memories):
-            f.provenance = "memory"
-    verified = [f for f in figs if f.provenance == "tool"]
+def _work_out(figs: list[Figure], pool: list[Figure], rows: list[tuple[float, float]], provenance: str) -> None:
+    """Gives ``provenance`` to the figures that have none yet and can be worked out from ``pool`` (figures of the same
+    answer) or are one step from a row a tool showed (``rows``, from ``row_derivations``)."""
     # derived figures may build on each other (a total, then a share of that total): a few passes, each recomputed
     for _ in range(3):
         grew = False
         for f in figs:
             if f.provenance:
                 continue
-            via = _derived(f, verified)
+            via = _derived(f, pool)
             if via:
-                f.provenance, f.via = "derived", via
-                verified.append(f)
+                f.provenance, f.via = provenance, via
+                pool.append(f)
                 grew = True
         if not grew:
             break
-    for f in figs:      # one step from a row a tool showed (row_derivations): a loan repaid between two month-ends
+    for f in figs:      # one step from a row a tool showed: a loan repaid between two month-ends
         if not f.provenance and f.kind == "amount" and any(
-                abs(abs(f.value) - abs(d)) <= max(f.half_unit, dh) + 1e-6 for d, dh in derived):
-            f.provenance, f.via = "derived", {"op": "row"}
+                abs(abs(f.value) - abs(d)) <= max(f.half_unit, dh) + 1e-6 for d, dh in rows):
+            f.provenance, f.via = provenance, {"op": "row"}
+
+
+def classify(answer: str, tool_texts: list[str], user_texts: list[str], memory_texts: list[str], *,
+             derived: list[tuple[float, float]] = (), said_texts: list[str] | tuple[str, ...] = (),
+             document_texts: list[str] | tuple[str, ...] = (),
+             document_derived: list[tuple[float, float]] = ()) -> list[Figure]:
+    tools = [f for t in tool_texts for f in parse(t, evidence=True)]
+    written = [f for t in document_texts for f in parse(t, evidence=True)]
+    users = [f for t in user_texts for f in parse(t)]
+    memories = [f for t in memory_texts for f in parse(t)]
+    said = [f for t in said_texts for f in parse(t)]
+    figs = parse(answer)
+    in_text = {id(f) for f in figs if any(matches(f, e) for e in written)}
+    for f in figs:
+        if any(matches(f, e) for e in tools):
+            f.provenance = "tool"
+        elif id(f) not in in_text and any(matches(f, e) for e in memories):
+            f.provenance = "memory"             # in a memory, and in nothing that was read
+    verified = [f for f in figs if f.provenance == "tool"]
+    _work_out(figs, verified, derived, "derived")
+    if written:         # after the books, so a figure the books account for is never said to be a text's alone
+        for f in figs:
+            if not f.provenance and id(f) in in_text:
+                f.provenance = "document"
+        _work_out(figs, verified + [f for f in figs if f.provenance == "document"], document_derived, "document")
     for f in figs:
         if f.provenance:
             continue
@@ -340,22 +370,32 @@ def classify(answer: str, tool_texts: list[str], user_texts: list[str], memory_t
 
 def report(answer: str, tool_texts: list[str], user_texts: list[str], memory_texts: list[str], *,
            calcs: list[tuple[Any, str]] | None = None, calcs_since: int = 0,
-           said_texts: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+           said_texts: list[str] | tuple[str, ...] = (),
+           document_texts: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
     """What the app stores with an answer: unverified figures, the user's own figures, the figures that were only
-    said in an earlier conversation (``said_texts``: what a search of conversations returned; the key is there only
-    where there are some), and every figure's source.
+    said in an earlier conversation (``said_texts``: what a search of conversations returned), the figures that come
+    from a text and not from the books (``document_texts``: what ``TEXT_TOOLS`` returned), and every figure's source.
+    The keys of the figures said and of those from a text are there only where there are some.
 
     ``calcs`` are the calculator calls of the conversation as (arguments, result), in order, kept apart from
     ``tool_texts``: only those whose inputs have a source count as evidence. ``calcs_since`` is how many of them
-    were made before the user's latest message; unsourced inputs are reported for the ones after it."""
+    were made before the user's latest message; unsourced inputs are reported for the ones after it. A calculation
+    that is sound only with a figure from a text gives a figure from a text."""
     orphans: list[str] = []
-    derived = row_derivations(tool_texts)
+    derived, document_derived = row_derivations(tool_texts), row_derivations(list(document_texts))
     if calcs:
-        sound, orphans = sound_calculations(calcs, [*tool_texts, *user_texts, *memory_texts], since=calcs_since,
-                                            derived=derived)
+        given = [*tool_texts, *user_texts, *memory_texts]
+        sound, orphans = sound_calculations(calcs, [*given, *document_texts], since=calcs_since,
+                                            derived=[*derived, *document_derived])
+        if document_texts:
+            of_books, _ = sound_calculations(calcs, given, derived=derived)
+            document_texts = [*document_texts, *(r for r in sound if r not in of_books)]
+            sound = of_books
         tool_texts = [*tool_texts, *sound]
-    figs = classify(answer, tool_texts, user_texts, memory_texts, derived=derived, said_texts=said_texts)
+    figs = classify(answer, tool_texts, user_texts, memory_texts, derived=derived, said_texts=said_texts,
+                    document_texts=document_texts, document_derived=document_derived)
     heard = [f.raw for f in figs if f.provenance == "conversation"]
+    written = [f.raw for f in figs if f.provenance == "document"]
 
     def uniq(xs: list[str]) -> list[str]:
         return list(dict.fromkeys(xs))[:20]
@@ -366,6 +406,8 @@ def report(answer: str, tool_texts: list[str], user_texts: list[str], memory_tex
                               for f in figs][:60],
         # found only in what a search of earlier conversations returned: said before, and read from nothing here
         **({"said_figures": uniq(heard)} if heard else {}),
+        # read in a document, an e-mail or another text, or worked out from one that was, and not in the books
+        **({"document_figures": uniq(written)} if written else {}),
         # numbers given to a calculator that were read nowhere; its result is then no evidence for the answer
         **({"unsourced_inputs": orphans[:20]} if orphans else {}),
     }
