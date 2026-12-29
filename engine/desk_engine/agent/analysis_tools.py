@@ -8,6 +8,8 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from ..analysis.kpis import CATALOG
+from ..analysis.units import SHARES
+from ..currency import decimals, half_unit
 from ..errors import Invalid, NotFound
 from .tools import ToolContext, ToolOutput, registry, schema, table_block, table_text
 
@@ -60,7 +62,7 @@ def _month_problem(r: dict[str, Any], asked: str | None) -> str | None:
     return None
 
 
-def fmt(v: float | None, unit: str) -> str:
+def fmt(v: float | None, unit: str, places: int = 2) -> str:
     if v is None:
         return "—"
     if unit == "percent":
@@ -71,7 +73,7 @@ def fmt(v: float | None, unit: str) -> str:
         return f"{v:,.1f} months"
     if unit == "ratio":
         return f"{v:,.2f}×"
-    return f"{v:,.2f}"
+    return f"{v:,.{places}f}"
 
 
 @registry.tool("financial_kpis", "The company's KPI scorecard from the general ledger: growth and profitability, "
@@ -89,17 +91,18 @@ async def _kpis(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput(exc.message)
     if problem := _month_problem(r, a.get("month")):
         return ToolOutput(problem, [], {"month": a.get("month"), "available": False})
+    places = decimals(ctx.workspace.get("base_currency"))
     cards = [k for k in r["kpis"] if not a.get("category") or k["category"] == a["category"]]
     cols = [{"key": k, "label": label, "format": "text"} for k, label in (
         ("name", "KPI"), ("value", "Value"), ("previous", "Previous month"), ("target", "Target"), ("status", "Status"),
         ("formula", "Formula"))]
-    rows = [[k["name"], fmt(k["value"], k["unit"]), fmt(k["previous"], k["unit"]),
-             fmt(k["target"], k["unit"]) if k["target"] is not None else "—", k["status"] or "—", k["formula"]]
+    rows = [[k["name"], fmt(k["value"], k["unit"], places), fmt(k["previous"], k["unit"], places),
+             fmt(k["target"], k["unit"], places) if k["target"] is not None else "—", k["status"] or "—", k["formula"]]
             for k in cards]
     notes = [f"Ledger “{r['ledger']['name']}”, month {r['month']}, lines from {r['ledger']['first_date']} to "
              f"{r['ledger']['last_date']}. Account roles confirmed: {r['roles']['confirmed']} of {r['roles']['accounts']}."]
     if not r["balance"]["balanced"]:
-        notes.append(f"Warning: the ledger does not balance (difference {r['balance']['difference']:,.2f}).")
+        notes.append(f"Warning: the ledger does not balance (difference {r['balance']['difference']:,.{places}f}).")
     if r["opening"].get("source") == "balance_sheet" and r["opening"].get("unmatched_accounts"):
         notes.append(f"{r['opening']['unmatched_accounts']} balance-sheet accounts had no opening balance.")
     if below := [k["name"] for k in cards if k["missing"] == "negative_base"]:
@@ -125,13 +128,18 @@ async def _detail(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         d = await ctx.engine.analysis.detail(ctx.ws_id, k["id"], a.get("month"))
     except (Invalid, NotFound) as exc:
         return ToolOutput(exc.message)
+    places = decimals(ctx.workspace.get("base_currency"))
     unit = d["kpi"]["unit"]
-    lines = [f"{d['kpi']['name']} = {d['kpi']['formula']}; {d['month']}: {fmt(d['value'], unit)}.",
-             "Last months: " + ", ".join(f"{s['month']} {fmt(s['value'], unit)}" for s in d["series"][-12:])]
+    lines = [f"{d['kpi']['name']} = {d['kpi']['formula']}; {d['month']}: {fmt(d['value'], unit, places)}.",
+             "Last months: " + ", ".join(f"{s['month']} {fmt(s['value'], unit, places)}" for s in d["series"][-12:])]
+    units = {x["id"]: x["unit"] for x in sc["kpis"]}
     for p in d["parts"]:
-        shown = "—" if p["value"] is None else f"{p['value']:,.2f}"
+        amount = (units.get(p["name"]) == "money" if p["kind"] == "kpi" else
+                  p["kind"] != "snapshot" and p["name"] not in SHARES)
+        part_places = places if amount else 2
+        shown = "—" if p["value"] is None else f"{p['value']:,.{part_places}f}"
         lines.append(f"- {p['name']} ({p['description']}): {shown}"
-                     + ("; accounts: " + "; ".join(f"{x['account']} {x['amount']:,.2f}" for x in p["accounts"][:6])
+                     + ("; accounts: " + "; ".join(f"{x['account']} {x['amount']:,.{places}f}" for x in p["accounts"][:6])
                         if p["accounts"] else ""))
     return ToolOutput("\n".join(lines), [], d)
 
@@ -157,11 +165,12 @@ async def _forecast(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if f is None:
         return ToolOutput(f"No forecast matches “{a['forecast']}”.")
     v = await ctx.engine.analysis.forecast_view(ctx.ws_id, f["id"])
+    places = decimals(ctx.workspace.get("base_currency"))
     s, res = v["result"]["summary"], v["result"]
     out = [f"{f['name']} · {f['scenario']} v{f['version']}, {f['status']}{' (the plan)' if f['is_plan'] else ''}; "
            f"{res['months'][0]} to {res['months'][-1]}.",
-           f"Revenue {s['revenue']:,.2f}; net profit {s['net_profit']:,.2f}; ending cash {s['ending_cash']:,.2f}; lowest "
-           f"cash {s['lowest_cash']:,.2f} in {s['lowest_cash_month']}"
+           f"Revenue {s['revenue']:,.{places}f}; net profit {s['net_profit']:,.{places}f}; ending cash {s['ending_cash']:,.{places}f}; lowest "
+           f"cash {s['lowest_cash']:,.{places}f} in {s['lowest_cash_month']}"
            + (f"; cash goes below zero from {s['cash_negative_from']}." if s["cash_negative_from"] else "."),
            "Assumptions: " + "; ".join(f"{line} {x['method']}" + (f" {x.get('value')}" if x.get("value") is not None else "")
                                        + (f" of {x['of']}" if x.get("of") else "")
@@ -171,15 +180,15 @@ async def _forecast(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if c := res.get("capped"):
         out.append("In the ledger " + " and ".join(f"{k.upper()} is {days:,.1f} days" for k, days in c["days"].items())
                    + f"; the forecast uses {c['used']}, the most it takes, so cash at the end of {c['month']} is "
-                     f"{c['cash']:,.2f} where the ledger's days would give {c['cash_at_ledger_days']:,.2f}.")
+                     f"{c['cash']:,.{places}f} where the ledger's days would give {c['cash_at_ledger_days']:,.{places}f}.")
     ref = res.get("reference")
     if ref:
-        out.append(f"Statistical reference ({ref['method']}): revenue {sum(ref['values']):,.2f} over the period"
+        out.append(f"Statistical reference ({ref['method']}): revenue {sum(ref['values']):,.{places}f} over the period"
                    + (f"; its error on the last {ref['backtest_months']} months was {ref['backtest_mape'] * 100:.1f}%."
                       if ref.get("backtest_mape") is not None else "."))
     if v["accuracy"] and v["accuracy"]["revenue_mape"] is not None:
         out.append(f"Accuracy so far: revenue error {v['accuracy']['revenue_mape'] * 100:.1f}% over "
-                   f"{len(v['accuracy']['months'])} closed months (average bias {v['accuracy']['revenue_bias']:,.2f}).")
+                   f"{len(v['accuracy']['months'])} closed months (average bias {v['accuracy']['revenue_bias']:,.{places}f}).")
     return ToolOutput("\n".join(out), [{"type": "kpis", "items": [
         {"label": "Revenue", "value": s["revenue"], "format": "money"},
         {"label": "Net profit", "value": s["net_profit"], "format": "money"},
@@ -229,6 +238,7 @@ def _percent(share: float) -> str:
 def _statement_rows(r: dict[str, Any], statement: str) -> list[list[Any]]:
     """The rows of one statement, in the order of the page: a label, then one value per month in r["columns"]."""
     if statement == "profit_and_loss":
+        places = decimals(r.get("currency"))
         pl = r["profit_and_loss"]
         rows: list[list[Any]] = []
         costs = [0.0] * len(r["columns"])
@@ -242,7 +252,7 @@ def _statement_rows(r: dict[str, Any], statement: str) -> list[list[Any]]:
         ytd_costs = sum(ln["ytd"] or 0.0 for ln in pl["lines"] if ln["kind"] == "cost")
         # the Overview's "Expenses": every cost line together (cost of sales, payroll, other operating expenses,
         # depreciation, other expenses, interest and tax), so that revenue less this is net profit
-        rows.append(["Total expenses (all cost lines)", *[round(c, 2) for c in costs], round(ytd_costs, 2)])
+        rows.append(["Total expenses (all cost lines)", *[round(c, places) for c in costs], round(ytd_costs, places)])
         return rows
     if statement == "balance_sheet":
         bs = r["balance_sheet"]
@@ -290,7 +300,7 @@ async def _statements(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             f"in {r.get('currency') or 'the base currency'}."
             + {"profit_and_loss": " Costs are positive amounts.", "balance_sheet": " Balances are month-end.",
                "cash_flow": ""}[statement] + _provenance_note(r))
-    return ToolOutput(note + "\n" + table_text(cols, rows, 60), [table_block(cols, rows, title)],
+    return ToolOutput(note + "\n" + table_text(cols, rows, 60, currency=r.get("currency")), [table_block(cols, rows, title)],
                       {"statement": statement, "columns": r["columns"], "rows": rows, "currency": r.get("currency")})
 
 
@@ -315,6 +325,7 @@ async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput(exc.message)
     if problem := _month_problem(r, a.get("month")):
         return ToolOutput(problem, [], {"month": a.get("month"), "available": False})
+    places = decimals(r.get("currency"))
     who = "Customer" if r["kind"] == "receivables" else "Supplier"
     cols = [{"key": "party", "label": who, "format": "text"}] + [
         {"key": k, "label": label, "format": "money"} for k, label in (
@@ -332,17 +343,17 @@ async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     # A payment that settled no document: an advance, an overpayment, a credit not yet matched. The page keeps it
     # per party and the closing balance is already net of it; until 23 Nov 2026 this tool dropped the column, so
     # the assistant, asked whether any customer had paid in advance, could only say the data did not show it.
-    advances = [x for x in r["rows"] if (x["unapplied"] or 0) > 0.005]
+    advances = [x for x in r["rows"] if (x["unapplied"] or 0) > half_unit(places)]
     paid_by = "received from" if r["kind"] == "receivables" else "paid to"
     label = "Owed by customers" if r["kind"] == "receivables" else "Owed to suppliers"
-    note = (f"{label} at {r['as_of']}: {t['closing']:,.2f} {r.get('currency') or ''}".rstrip()
-            + f" across {r['count']} parties; over 30 days {t['overdue_30']:,.2f}; over 90 days {t['buckets'][3]:,.2f}. "
-            + (f"Agrees with the ledger balance of {r['ledger_balance']:,.2f}."
-               if abs(r["difference"] or 0) < 0.005 else
-               f"The ledger balance is {r['ledger_balance']:,.2f}: {r['difference']:,.2f} is not explained by party.")
+    note = (f"{label} at {r['as_of']}: {t['closing']:,.{places}f} {r.get('currency') or ''}".rstrip()
+            + f" across {r['count']} parties; over 30 days {t['overdue_30']:,.{places}f}; over 90 days {t['buckets'][3]:,.{places}f}. "
+            + (f"Agrees with the ledger balance of {r['ledger_balance']:,.{places}f}."
+               if abs(r["difference"] or 0) < half_unit(places) else
+               f"The ledger balance is {r['ledger_balance']:,.{places}f}: {r['difference']:,.{places}f} is not explained by party.")
             + " Aged from the document date, not from a due date."
             + (" Unapplied payments (advances or overpayments " + paid_by + " a party and matched to no document; the "
-               "closing balance is net of them): " + "; ".join(f"{x['party']} {x['unapplied']:,.2f}" for x in advances) + "."
+               "closing balance is net of them): " + "; ".join(f"{x['party']} {x['unapplied']:,.{places}f}" for x in advances) + "."
                if advances else " No unapplied payments.")
             + _provenance_note(r))
     first_month = ""
@@ -353,20 +364,21 @@ async def _ageing(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         first_month = (f"\n{r['month']} is the first month of the ledger, so there is no month before it to compare "
                        "with and no change is given. Opening is nil because the ledger holds nothing earlier, not "
                        "because nothing was owed.")
-    return ToolOutput(note + "\n" + table_text(cols, rows, 61) + first_month, [table_block(cols, rows, label)], r)
+    return ToolOutput(note + "\n" + table_text(cols, rows, 61, currency=r.get("currency")) + first_month, [table_block(cols, rows, label)], r)
 
 
 def _ageing_changes(r: dict[str, Any], who: str, raised: str) -> tuple[str, list[dict[str, Any]]]:
     """What changed since the month end before, from the figures the page shows: the totals first, then the documents
     that moved into an older group, then the parties."""
+    places = decimals(r.get("currency"))
     c, t = r["changes"], r["changes"]["totals"]
     documents = "invoices" if r["kind"] == "receivables" else "bills"
     age = [label.lower() for label in BUCKET_LABELS]
-    note = (f"What changed since {c['since']}: opening {t['opening']:,.2f} + {raised.split()[0].lower()} {t['raised']:,.2f} "
-            f"- settled {t['settled']:,.2f} = closing {t['closing']:,.2f}. Settled is payments and credit notes. Change by "
-            "age: " + "; ".join(f"{label} {v:+,.2f}" for label, v in zip(age, t["buckets"], strict=True))
-            + f"; unapplied payments {t['unapplied']:+,.2f}. The changes by age, less the change in unapplied payments, "
-            f"add up to closing less opening. {c['moved_count']} open {documents}, {c['moved_total']:,.2f} still open, "
+    note = (f"What changed since {c['since']}: opening {t['opening']:,.{places}f} + {raised.split()[0].lower()} {t['raised']:,.{places}f} "
+            f"- settled {t['settled']:,.{places}f} = closing {t['closing']:,.{places}f}. Settled is payments and credit notes. Change by "
+            "age: " + "; ".join(f"{label} {v:+,.{places}f}" for label, v in zip(age, t["buckets"], strict=True))
+            + f"; unapplied payments {t['unapplied']:+,.{places}f}. The changes by age, less the change in unapplied payments, "
+            f"add up to closing less opening. {c['moved_count']} open {documents}, {c['moved_total']:,.{places}f} still open, "
             "moved into an older age group."
             + (" An advance stays unapplied, so a later document of that party is still aged." if r["totals"]["unapplied"] else ""))
     parties = [[x["party"], x["opening"], x["raised"], x["settled"], x["closing"], *x["buckets"], x["unapplied"]] for x in c["rows"]]
@@ -387,9 +399,9 @@ def _ageing_changes(r: dict[str, Any], who: str, raised: str) -> tuple[str, list
     parts = [note]
     blocks = []
     if moved:
-        parts += ["", f"Moved into an older age group ({documents}):", table_text(text, moved[:MOVED_DOCUMENTS])]
+        parts += ["", f"Moved into an older age group ({documents}):", table_text(text, moved[:MOVED_DOCUMENTS], currency=r.get("currency"))]
         blocks.append(table_block(text, moved, f"Moved into an older age group since {c['since']}"))
-    parts += ["", "By party:", table_text(cols, [*parties[:CHANGED_PARTIES], total])]
+    parts += ["", "By party:", table_text(cols, [*parties[:CHANGED_PARTIES], total], currency=r.get("currency"))]
     blocks.append(table_block(cols, [*parties, total], f"What changed since {c['since']}"))
     return "\n".join(parts), blocks
 
@@ -409,6 +421,7 @@ async def _anomalies(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput(exc.message)
     if problem := _month_problem(r, a.get("month")):
         return ToolOutput(problem, [], {"month": a.get("month"), "available": False})
+    places = decimals(r.get("currency"))
     lines = []
     for x in r["items"]:
         line = PL_LABELS.get(x["measure"], x["measure"])
@@ -416,21 +429,21 @@ async def _anomalies(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             change = "" if x.get("change") is None else f" ({x['change'] * 100:+.0f}%)"
             # the average is over the six months before it, or over as many as the ledger has
             span = "six months" if r["history_months"] >= 6 else f"{r['history_months']} months"
-            lines.append(f"- Unusual amount, {x['account']} ({line}): {x['value']:,.2f} this month against an average of "
-                         f"{x['average']:,.2f} over the previous {span}{change}.")
+            lines.append(f"- Unusual amount, {x['account']} ({line}): {x['value']:,.{places}f} this month against an average of "
+                         f"{x['average']:,.{places}f} over the previous {span}{change}.")
         elif x["kind"] == "missing_posting":
             lines.append(f"- Nothing posted, {x['account']} ({line}): posted every month recently (about "
-                         f"{x['average']:,.2f} a month) but nothing this month.")
+                         f"{x['average']:,.{places}f} a month) but nothing this month.")
         elif x["kind"] == "new_account":
-            lines.append(f"- New account, {x['account']} ({line}): {x['value']:,.2f} this month, nothing before.")
+            lines.append(f"- New account, {x['account']} ({line}): {x['value']:,.{places}f} this month, nothing before.")
         elif x["kind"] == "duplicate_payment":
-            lines.append(f"- Possibly paid twice, {x['party']}: {x['value']:,.2f} left the bank against {x['account']} in "
+            lines.append(f"- Possibly paid twice, {x['party']}: {x['value']:,.{places}f} left the bank against {x['account']} in "
                          f"entries {x['entries'][0]} and {x['entries'][1]} ({x['dates'][0]}, {x['dates'][1]}).")
         else:
-            lines.append(f"- Possible duplicate, {x['account']} ({line}): {x['value']:,.2f}"
+            lines.append(f"- Possible duplicate, {x['account']} ({line}): {x['value']:,.{places}f}"
                          + (f" to {x['party']}" if x.get("party") else "")
                          + f" in entries {x['entries'][0]} and {x['entries'][1]} ({x['dates'][0]}, {x['dates'][1]}).")
-    head = (f"Anomalies in {r['month']}: {r['count']} found; amounts under {r['materiality']:,.2f} are ignored."
+    head = (f"Anomalies in {r['month']}: {r['count']} found; amounts under {r['materiality']:,.{places}f} are ignored."
             + _provenance_note(r))
     return ToolOutput(head + ("\n" + "\n".join(lines) if lines else " Nothing breaks the pattern of the previous months."),
                       [], r)
@@ -576,23 +589,23 @@ def _period(first: str, last: str) -> str:
     return first if first == last else f"{first} to {last}"
 
 
-def _side(v: float | None) -> str:
+def _side(v: float | None, places: int) -> str:
     """A balance as a ledger shows it: the amount and the side it sits on."""
     if v is None:
         return "—"
-    return "0.00" if abs(v) < 0.005 else f"{abs(v):,.2f} {'debit' if v > 0 else 'credit'}"
+    return f"{0:.{places}f}" if abs(v) < half_unit(places) else f"{abs(v):,.{places}f} {'debit' if v > 0 else 'credit'}"
 
 
-def _moved(change: float) -> str:
-    return "unchanged" if abs(change) < 0.005 else f"{'higher' if change > 0 else 'lower'} by {abs(change):,.2f}"
+def _moved(change: float, places: int) -> str:
+    return "unchanged" if abs(change) < half_unit(places) else f"{'higher' if change > 0 else 'lower'} by {abs(change):,.{places}f}"
 
 
-def _amounts(a: dict[str, float] | None) -> str:
-    return "" if not a else (f" Before tax {a['before_tax']:,.2f}, tax {a['tax']:,.2f}, total {a['total']:,.2f}.")
+def _amounts(a: dict[str, float] | None, places: int) -> str:
+    return "" if not a else (f" Before tax {a['before_tax']:,.{places}f}, tax {a['tax']:,.{places}f}, total {a['total']:,.{places}f}.")
 
 
-def _legs(rows: list[dict[str, Any]], limit: int) -> str:
-    shown = "; ".join(f"{x['account']} " + (f"debit {x['debit']:,.2f}" if x["debit"] else f"credit {x['credit']:,.2f}")
+def _legs(rows: list[dict[str, Any]], limit: int, places: int) -> str:
+    shown = "; ".join(f"{x['account']} " + (f"debit {x['debit']:,.{places}f}" if x["debit"] else f"credit {x['credit']:,.{places}f}")
                       for x in rows[:limit])
     return shown + (f"; and {len(rows) - limit} more lines" if len(rows) > limit else "")
 
@@ -619,6 +632,7 @@ async def _profit_drivers(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput(exc.message)
     if problem := _month_problem(r, month):
         return ToolOutput(problem, [], {"month": month, "available": False})
+    places = decimals(r.get("currency"))
     base = r["baseline_months"]
     versus = {"previous_month": f"the month before it ({base[0]})",
               "last_year": f"the same month a year earlier ({base[0]})"}.get(
@@ -627,12 +641,12 @@ async def _profit_drivers(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     net = r["net_profit"]
     out = [f"What moved profit in {r['month']}, against {versus}, in {r.get('currency') or 'the base currency'}, from "
            f"the general ledger “{r['ledger']['name']}”. Costs are positive amounts." + _provenance_note(r),
-           f"Net profit: {net['value']:,.2f} against {net['baseline']:,.2f}, {_moved(net['change'])}."]
+           f"Net profit: {net['value']:,.{places}f} against {net['baseline']:,.{places}f}, {_moved(net['change'], places)}."]
 
     def row(label: str, x: dict[str, Any]) -> str:
-        return (f"- {label}: {x['value']:,.2f} against {x['baseline']:,.2f} ({_moved(x['change'])}): profit "
-                f"{_moved(x['effect'])}.")
-    moved = sorted((x for x in r["lines"] if x["effect"] is not None and abs(x["effect"]) >= 0.005),
+        return (f"- {label}: {x['value']:,.{places}f} against {x['baseline']:,.{places}f} ({_moved(x['change'], places)}): profit "
+                f"{_moved(x['effect'], places)}.")
+    moved = sorted((x for x in r["lines"] if x["effect"] is not None and abs(x["effect"]) >= half_unit(places)),
                    key=lambda x: -abs(x["effect"]))
     out.append("By line, the largest effect on profit first:" if moved else "No line of the profit and loss moved.")
     out += [row(PL_LABELS.get(x["measure"], x["measure"]), x) for x in moved]
@@ -641,7 +655,7 @@ async def _profit_drivers(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         out += [row(f"{x['account']} ({PL_LABELS.get(x['measure'], x['measure'])})", x) for x in r["accounts"]]
         if r["accounts_count"] > len(r["accounts"]):
             out.append(f"… and {r['accounts_count'] - len(r['accounts'])} accounts that moved less.")
-    losses = "; ".join(f"{x['month']} ({x['net_profit']:,.2f})" for x in r["loss_months"])
+    losses = "; ".join(f"{x['month']} ({x['net_profit']:,.{places}f})" for x in r["loss_months"])
     out.append(f"Months with a loss between {r['year'][0]} and {r['year'][1]}: " + (losses or "none") + ".")
     cols = [{"key": "what", "label": "Line or account", "format": "text"},
             {"key": "value", "label": r["month"], "format": "money"},
@@ -678,6 +692,7 @@ async def _account_activity(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if not r["matches"]:
         return ToolOutput(f"No account in the general ledger “{r['ledger']['name']}” matches “{r['asked']}”. Its "
                           f"accounts are: {listed}. Ask again with one of these codes or names.", [], r)
+    places = decimals(r.get("currency"))
     cur = r.get("currency") or "the base currency"
     out: list[str] = []
     if len(r["matches"]) > 1:
@@ -691,28 +706,28 @@ async def _account_activity(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                    + (f", lines with {x['party']} only" if x["party"] else "") + f", in {cur}, from the general ledger "
                    f"“{r['ledger']['name']}”." + _provenance_note(r))
         if x["opening"] is not None:
-            out.append(f"Balance at the start: {_side(x['opening'])}. Debits {x['debit']:,.2f}, credits "
-                       f"{x['credit']:,.2f}. Balance at the end of {x['last']}: {_side(x['closing'])}.")
+            out.append(f"Balance at the start: {_side(x['opening'], places)}. Debits {x['debit']:,.{places}f}, credits "
+                       f"{x['credit']:,.{places}f}. Balance at the end of {x['last']}: {_side(x['closing'], places)}.")
         else:
-            out.append(f"Debits {x['debit']:,.2f}, credits {x['credit']:,.2f} in the period (net {_side(x['net'])}).")
+            out.append(f"Debits {x['debit']:,.{places}f}, credits {x['credit']:,.{places}f} in the period (net {_side(x['net'], places)}).")
         if x["paid_from_bank"] is not None and x["count"]:
-            out.append(f"Paid from the bank in the same entry: {x['paid_from_bank']:,.2f} of the debits. Received into "
-                       f"the bank in the same entry: {x['received_into_bank']:,.2f} of the credits.")
+            out.append(f"Paid from the bank in the same entry: {x['paid_from_bank']:,.{places}f} of the debits. Received into "
+                       f"the bank in the same entry: {x['received_into_bank']:,.{places}f} of the credits.")
         if not x["count"]:
             out.append("No lines in the period.")
         elif x["count"] > MAX_LINES:
             out.append(f"{x['count']} lines, too many to list; by month (ask for one month to see its lines):")
-            out += [f"- {m['month']}: debits {m['debit']:,.2f}, credits {m['credit']:,.2f}"
-                    + (f", balance at the month end {_side(m['closing'])}" if m["closing"] is not None else "")
+            out += [f"- {m['month']}: debits {m['debit']:,.{places}f}, credits {m['credit']:,.{places}f}"
+                    + (f", balance at the month end {_side(m['closing'], places)}" if m["closing"] is not None else "")
                     for m in x["by_month"]]
         else:
             out.append(f"Lines ({x['count']}):")
             for ln in x["lines"]:
-                amount = f"debit {ln['debit']:,.2f}" if ln["debit"] else f"credit {ln['credit']:,.2f}"
+                amount = f"debit {ln['debit']:,.{places}f}" if ln["debit"] else f"credit {ln['credit']:,.{places}f}"
                 head = ", ".join(v for v in (ln["date"], ln["entry"], ln["type"], ln["party"]) if v)
                 out.append(f"- {head}: {amount}" + (f", {ln['description']}" if ln["description"] else "")
-                           + (f"; in the same entry: {_legs(ln['with'], 4)}." if ln["with"] else ".")
-                           + _amounts(ln["amounts"]))
+                           + (f"; in the same entry: {_legs(ln['with'], 4, places)}." if ln["with"] else ".")
+                           + _amounts(ln["amounts"], places))
         rows += [[acct["label"], ln["date"], ln["entry"], ln["party"], ln["description"], ln["debit"] or None,
                   ln["credit"] or None] for ln in x["lines"]]
     cols = [{"key": "account", "label": "Account", "format": "text"}, {"key": "date", "label": "Date", "format": "date"},
@@ -739,6 +754,7 @@ async def _ledger_entries(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                                                  _ym(a.get("from_month")), _ym(a.get("to_month")))
     except (Invalid, NotFound) as exc:
         return ToolOutput(exc.message)
+    places = decimals(r.get("currency"))
     where = f"the general ledger “{r['ledger']['name']}”"
     asked = f"entry “{r['entry']}”" if r["entry"] else f"“{r['search']}” between {r['first']} and {r['last']}"
     if not r["entries"]:
@@ -751,7 +767,7 @@ async def _ledger_entries(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     rows = []
     for e in r["entries"]:
         head = ", ".join(v for v in (e["entry"], e["date"], e["type"], e["party"]) if v)
-        out.append(f"- {head}: {_legs(e['lines'], 12)}." + _amounts(e["amounts"]))
+        out.append(f"- {head}: {_legs(e['lines'], 12, places)}." + _amounts(e["amounts"], places))
         rows += [[e["entry"], e["date"], e["type"], ln["party"] or e["party"], ln["account"], ln["description"],
                   ln["debit"] or None, ln["credit"] or None] for ln in e["lines"]]
     cols = [{"key": "entry", "label": "Entry", "format": "text"}, {"key": "date", "label": "Date", "format": "date"},
@@ -771,11 +787,11 @@ _CHANGE_WORDS = {"cost_added": "a cost of {0} a month added", "cost_removed": "a
                  "cash_in": "{0} received once", "cash_out": "{0} paid out once"}
 
 
-def _runway_line(p: dict[str, Any]) -> str:
+def _runway_line(p: dict[str, Any], places: int) -> str:
     if not p["burning"]:
-        return (f"not burning cash: {abs(p['burn']):,.2f} a month comes in on average, so there is no month in which "
-                f"the cash of {p['cash']:,.2f} runs out at this rate")
-    return (f"burn {p['burn']:,.2f} a month, cash {p['cash']:,.2f}, which lasts {p['months_left']:,.1f} months and runs "
+        return (f"not burning cash: {abs(p['burn']):,.{places}f} a month comes in on average, so there is no month in which "
+                f"the cash of {p['cash']:,.{places}f} runs out at this rate")
+    return (f"burn {p['burn']:,.{places}f} a month, cash {p['cash']:,.{places}f}, which lasts {p['months_left']:,.1f} months and runs "
             f"out in {p['runs_out']}")
 
 
@@ -807,6 +823,7 @@ async def _cash_runway(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         return ToolOutput(exc.message)
     if problem := _month_problem(r, month):
         return ToolOutput(problem, [], {"month": month, "available": False})
+    places = decimals(r.get("currency"))
     w = r["window"]
     over = f"the month {w[0]}" if len(w) == 1 else f"the {len(w)} months {w[0]} to {w[-1]}"
     short = ("" if len(w) >= r["asked_months"] else
@@ -814,14 +831,14 @@ async def _cash_runway(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     out = [f"Cash runway at the end of {r['month']}, in {r.get('currency') or 'the base currency'}, from the general "
            f"ledger “{r['ledger']['name']}”. Burn is the net cash out from operating and investing, averaged over "
            f"{over}.{short} This is the current rate carried forward, not a forecast." + _provenance_note(r),
-           "At the current rate: " + _runway_line(r) + ".",
+           "At the current rate: " + _runway_line(r, places) + ".",
            "Burn by month (negative is cash coming in): "
-           + "; ".join(f"{x['month']} {x['burn']:,.2f}" for x in r["by_month"]) + "."]
+           + "; ".join(f"{x['month']} {x['burn']:,.{places}f}" for x in r["by_month"]) + "."]
     s = r["scenario"]
     if s:
-        said = "; ".join(_CHANGE_WORDS[c["kind"]].format(f"{c['amount']:,.2f}") + (f" ({c['label']})" if c["label"] else "")
+        said = "; ".join(_CHANGE_WORDS[c["kind"]].format(f"{c['amount']:,.{places}f}") + (f" ({c['label']})" if c["label"] else "")
                          for c in s["changes"])
-        out.append(f"With {said}: " + _runway_line(s) + ".")
+        out.append(f"With {said}: " + _runway_line(s, places) + ".")
         if s["months_change"] is not None:
             d = s["months_change"]
             out.append("The cash runs out at the same time." if abs(d) < 0.05 else
@@ -835,18 +852,18 @@ async def _cash_runway(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
 # --- thirteen weeks of cash, by the direct method ------------------------------------------------------------------
 # Week by week from what is owed, what is owing and what is paid every month (analysis/weekly_cash.py). It is in the
 # "analysis" group: the words forecast, cash flow and liquidity bring it in.
-def _placed_by(part: dict[str, Any], who: str, verb: str, weeks: int) -> str:
+def _placed_by(part: dict[str, Any], who: str, verb: str, weeks: int, places: int) -> str:
     named = [f"{p['party']} ({p['days']} days over {p['settled_documents']} settled)" for p in part["parties"]
              if p["basis"] == "history"][:8]
     out = (f"{part['by_history']} {who} placed by the days they have taken to {verb}"
            + (": " + "; ".join(named) if named else "") + f". {part['by_terms']} placed by terms of "
            f"{part['terms_days']} days, an assumption: the ledger carries no due date.")
     if part["overdue"]:
-        out += f" {part['overdue']:,.2f} is already past that date and is put in week 1."
+        out += f" {part['overdue']:,.{places}f} is already past that date and is put in week 1."
     if part["later"]:
-        out += f" {part['later']:,.2f} falls after week {weeks} and is not in the weeks."
+        out += f" {part['later']:,.{places}f} falls after week {weeks} and is not in the weeks."
     if part["credit"]:
-        out += f" {part['credit']:,.2f} was settled ahead of any document and is not a forecast either way."
+        out += f" {part['credit']:,.{places}f} was settled ahead of any document and is not a forecast either way."
     return out
 
 
@@ -880,48 +897,49 @@ async def _weekly_cash_forecast(ctx: ToolContext, a: dict[str, Any]) -> ToolOutp
         return ToolOutput(exc.message)
     if problem := _month_problem(r, month):
         return ToolOutput(problem, [], {"month": month, "available": False})
+    places = decimals(r.get("currency"))
     weeks, st = r["weeks"], r["standing"]
     out = [f"Cash for the {r['weeks_ahead']} weeks from {weeks[0]['start']} to {weeks[-1]['end']}, by the direct method, "
            f"in {r.get('currency') or 'the base currency'}, from the general ledger “{r['ledger']['name']}” as it stood "
-           f"at {r['as_of']}. Cash at that date: {r['opening_cash']:,.2f}." + _provenance_note(r)]
+           f"at {r['as_of']}. Cash at that date: {r['opening_cash']:,.{places}f}." + _provenance_note(r)]
     if r["complete"]:
         t, rc = r["totals"], st["recent"]
         # The closing balance and what it leaves out are one paragraph, so the balance is not quoted without them:
         # asked for this forecast, a model gave the balance and dropped a "for scale" line that stood further down.
-        out.append(f"Over the {r['weeks_ahead']} weeks: receipts {t['receipts']:,.2f}, less bills {t['bills']:,.2f} and "
-                   f"standing payments {t['standing']:,.2f}, leaves {t['closing']:,.2f} at {weeks[-1]['end']}. That "
+        out.append(f"Over the {r['weeks_ahead']} weeks: receipts {t['receipts']:,.{places}f}, less bills {t['bills']:,.{places}f} and "
+                   f"standing payments {t['standing']:,.{places}f}, leaves {t['closing']:,.{places}f} at {weeks[-1]['end']}. That "
                    f"balance counts only what is already invoiced, already billed or paid every month: it is not what "
                    f"the bank will hold. Sales not yet invoiced, bills not yet received and payments with no pattern "
                    f"are not in it. For scale, a month of {st['window'][0]} to {st['window'][-1]} on average: "
-                   f"{rc['supplier_payments']:,.2f} paid to suppliers and {rc['other_payments']:,.2f} in other payments "
-                   f"that are not carried forward, against {rc['customer_receipts']:,.2f} received from customers and "
-                   f"{rc['other_receipts']:,.2f} of other money received.")
+                   f"{rc['supplier_payments']:,.{places}f} paid to suppliers and {rc['other_payments']:,.{places}f} in other payments "
+                   f"that are not carried forward, against {rc['customer_receipts']:,.{places}f} received from customers and "
+                   f"{rc['other_receipts']:,.{places}f} of other money received.")
         low, b = r["floor"], r["first_week_below"]
-        mark = "zero" if low == 0 else f"the floor of {low:,.2f}"
+        mark = "zero" if low == 0 else f"the floor of {low:,.{places}f}"
         out.append(f"The balance first falls below {mark} in week {b['week']} ({b['start']} to {b['end']}), which ends "
-                   f"at {b['closing']:,.2f}." if b else f"The balance stays at or above {mark} in every week.")
+                   f"at {b['closing']:,.{places}f}." if b else f"The balance stays at or above {mark} in every week.")
         out.append("By week (receipts; bills; standing payments; balance at the end): " + " | ".join(
-            f"{w['week']} to {w['end']}: {w['receipts']:,.2f}; {w['bills']:,.2f}; {w['standing']:,.2f}; {w['closing']:,.2f}"
+            f"{w['week']} to {w['end']}: {w['receipts']:,.{places}f}; {w['bills']:,.{places}f}; {w['standing']:,.{places}f}; {w['closing']:,.{places}f}"
             for w in weeks))
     else:
         out.append("No weekly balance is given: see what could not be worked out. Receipts and bills by week "
-                   "(receipts; bills): " + " | ".join(f"{w['week']} to {w['end']}: {w['receipts']:,.2f}; {w['bills']:,.2f}"
+                   "(receipts; bills): " + " | ".join(f"{w['week']} to {w['end']}: {w['receipts']:,.{places}f}; {w['bills']:,.{places}f}"
                                                       for w in weeks))
         out.append("These are the open invoices and bills only: sales not yet invoiced, bills not yet received and "
                    "payments made straight from the bank are not in them.")
-    out.append("Receipts are the open customer invoices only: " + _placed_by(r["receipts"], "customer(s)", "pay", r["weeks_ahead"]))
-    out.append("Bills are the open supplier bills only: " + _placed_by(r["bills"], "supplier(s)", "be paid", r["weeks_ahead"]))
+    out.append("Receipts are the open customer invoices only: " + _placed_by(r["receipts"], "customer(s)", "pay", r["weeks_ahead"], places))
+    out.append("Bills are the open supplier bills only: " + _placed_by(r["bills"], "supplier(s)", "be paid", r["weeks_ahead"], places))
     if st is not None:
         if st["found"]:
             out.append("Standing payments carried forward at the latest amount, on the same days: " + "; ".join(
-                f"{x['label']} {x['amount']:,.2f} every {x['every']} (paid "
-                + ", ".join(f"{b['month']} {b['amount']:,.2f}" for b in x["by_month"]) + ")" for x in st["found"][:12]) + ".")
+                f"{x['label']} {x['amount']:,.{places}f} every {x['every']} (paid "
+                + ", ".join(f"{b['month']} {b['amount']:,.{places}f}" for b in x["by_month"]) + ")" for x in st["found"][:12]) + ".")
         else:
             out.append(f"No standing payment was found: nothing was paid straight from the bank to the same account "
                        f"in each of {', '.join(st['window'])} for about the same amount, or every third month.")
         if st["varying"]:
             out.append("Paid every month but for amounts too far apart to carry forward, so not in the forecast: "
-                       + "; ".join(f"{x['label']} (" + ", ".join(f"{b['amount']:,.2f}" for b in x["by_month"]) + ")"
+                       + "; ".join(f"{x['label']} (" + ", ".join(f"{b['amount']:,.{places}f}" for b in x["by_month"]) + ")"
                                    for x in st["varying"][:8]) + ".")
     if r["could_not_work_out"]:
         out.append("Could not be worked out: " + " ".join(r["could_not_work_out"]))

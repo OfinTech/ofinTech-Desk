@@ -17,6 +17,7 @@ from statistics import mean
 from typing import Any
 
 from ..costcentres.rules import norm
+from ..currency import rounding
 from ..errors import Invalid
 from .ledger import EntryKey, Ledger
 from .overview import PL_LINES
@@ -70,10 +71,6 @@ def _related(asked: str) -> list[tuple[str, ...]]:
     """The concepts a question names, each with its words in every language, the more specific first (the order
     of CONCEPTS): "VAT payable" is the tax account before it is a payable."""
     return [group for group in _CONCEPTS if any(_has(asked, w) for w in group)]
-
-
-def _r(v: float | None) -> float | None:
-    return None if v is None else round(v, 2)
 
 
 def chart(led: Ledger) -> dict[str, dict[str, Any]]:
@@ -141,12 +138,12 @@ def entry_amounts(led: Ledger, lines: list[dict[str, Any]]) -> dict[str, float] 
     if not (tax and goods and settled):
         return None
     net, vat, total = (sum(ln["debit"] - ln["credit"] for ln in group) for group in (goods, tax, settled))
-    if net * vat <= 0 or abs(net + vat + total) > 0.005:
+    if net * vat <= 0 or abs(net + vat + total) > led.half_unit:
         return None
-    return {"before_tax": round(abs(net), 2), "tax": round(abs(vat), 2), "total": round(abs(total), 2)}
+    return {"before_tax": round(abs(net), led.places), "tax": round(abs(vat), led.places), "total": round(abs(total), led.places)}
 
 
-def _others(lines: list[dict[str, Any]], this_key: str, names: dict[str, str]) -> list[dict[str, Any]]:
+def _others(lines: list[dict[str, Any]], this_key: str, led: Ledger) -> list[dict[str, Any]]:
     """The other accounts of an entry, one row each."""
     sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for ln in lines:
@@ -154,7 +151,7 @@ def _others(lines: list[dict[str, Any]], this_key: str, names: dict[str, str]) -
         if key != this_key:
             sums[key][0] += ln["debit"]
             sums[key][1] += ln["credit"]
-    return [{"account": names.get(k, k), "debit": round(d, 2), "credit": round(c, 2)}
+    return [{"account": led.names.get(k, k), "debit": round(d, led.places), "credit": round(c, led.places)}
             for k, (d, c) in sorted(sums.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))]
 
 
@@ -165,10 +162,10 @@ def _bank_share(led: Ledger, lines: list[dict[str, Any]], ln: dict[str, Any]) ->
     rest = [x for x in lines if led.role_of(x) != "cash"]
     out_ = sum(x["credit"] - x["debit"] for x in cash)
     paid = received = 0.0
-    if out_ > 0.005 and ln["debit"] > 0:
+    if out_ > led.half_unit and ln["debit"] > 0:
         debits = sum(x["debit"] for x in rest)
         paid = ln["debit"] * min(1.0, out_ / debits) if debits else 0.0
-    if out_ < -0.005 and ln["credit"] > 0:
+    if out_ < -led.half_unit and ln["credit"] > 0:
         credits = sum(x["credit"] for x in rest)
         received = ln["credit"] * min(1.0, -out_ / credits) if credits else 0.0
     return paid, received
@@ -176,6 +173,7 @@ def _bank_share(led: Ledger, lines: list[dict[str, Any]], ln: dict[str, Any]) ->
 
 def account_activity(led: Ledger, key: str, first: str, last: str, party: str | None = None) -> dict[str, Any]:
     """One account between two months: where it stood, every line with the rest of its entry, and where it ended."""
+    money = rounding(led.currency)
     accounts = chart(led)
     acct = accounts[key]
     entries = _entries(led)
@@ -194,10 +192,10 @@ def account_activity(led: Ledger, key: str, first: str, last: str, party: str | 
         months[ln["date"][:7]][0] += ln["debit"]
         months[ln["date"][:7]][1] += ln["credit"]
         rows.append({"date": ln["date"], "entry": ln["entry"], "type": ln.get("type") or "", "party": ln.get("party") or "",
-                     "description": ln.get("description") or "", "debit": round(ln["debit"], 2),
-                     "credit": round(ln["credit"], 2), "with": _others(whole, key, led.names),
-                     "amounts": entry_amounts(led, whole), "paid_from_bank": round(p, 2),
-                     "received_into_bank": round(r, 2)})
+                     "description": ln.get("description") or "", "debit": round(ln["debit"], led.places),
+                     "credit": round(ln["credit"], led.places), "with": _others(whole, key, led),
+                     "amounts": entry_amounts(led, whole), "paid_from_bank": round(p, led.places),
+                     "received_into_bank": round(r, led.places)})
     opening = closing = None
     if acct["role"] in BALANCE_ROLES and key in led.balances and not want:
         i = led.months.index(first)
@@ -205,11 +203,11 @@ def account_activity(led: Ledger, key: str, first: str, last: str, party: str | 
         closing = led.balances[key][last]
     debit, credit = sum(x["debit"] for x in rows), sum(x["credit"] for x in rows)
     return {"account": acct, "first": first, "last": last, "party": party, "lines": rows, "count": len(rows),
-            "debit": _r(debit), "credit": _r(credit), "net": _r(debit - credit), "opening": _r(opening),
-            "closing": _r(closing), "paid_from_bank": None if is_cash else _r(paid),
-            "received_into_bank": None if is_cash else _r(received),
-            "by_month": [{"month": m, "debit": _r(d), "credit": _r(c),
-                          "closing": _r(led.balances[key][m]) if closing is not None else None}
+            "debit": money(debit), "credit": money(credit), "net": money(debit - credit), "opening": money(opening),
+            "closing": money(closing), "paid_from_bank": None if is_cash else money(paid),
+            "received_into_bank": None if is_cash else money(received),
+            "by_month": [{"month": m, "debit": money(d), "credit": money(c),
+                          "closing": money(led.balances[key][m]) if closing is not None else None}
                          for m, (d, c) in months.items()]}
 
 
@@ -246,7 +244,7 @@ def find_entries(led: Ledger, first: str, last: str, entry: str | None = None,
                     "type": next((ln["type"] for ln in ls if ln.get("type")), ""),
                     "party": max(set(parties), key=parties.count) if parties else "",
                     "lines": [{"account": led.names.get(account_key(ln["account_code"], ln["account"]), ln["account"]),
-                               "debit": round(ln["debit"], 2), "credit": round(ln["credit"], 2),
+                               "debit": round(ln["debit"], led.places), "credit": round(ln["credit"], led.places),
                                "description": ln.get("description") or "", "party": ln.get("party") or ""} for ln in ls],
                     "amounts": entry_amounts(led, ls)})
     types = sorted({ln["type"] for ln in led.lines if ln.get("type")})
@@ -258,6 +256,7 @@ def profit_drivers(led: Ledger, month: str, against: str = "average", span: int 
     """A month's profit and loss against a baseline, line by line and account by account, with each one's effect
     on net profit. The baseline is the average of the months before it (six unless asked otherwise), the month
     before it, or the same month a year earlier. The effects of the lines add up to the change in net profit."""
+    money = rounding(led.currency)
     months = led.months
     i = months.index(month)
     if against == "previous_month":
@@ -280,8 +279,8 @@ def profit_drivers(led: Ledger, month: str, against: str = "average", span: int 
     for name, kind, _ in PL_LINES:
         value, usual = led.value(name, month) or 0.0, over_base(lambda m, n=name: led.value(n, m) or 0.0)
         change = value - usual
-        lines.append({"measure": name, "kind": kind, "value": _r(value), "baseline": _r(usual), "change": _r(change),
-                      "effect": _r(-change if kind == "cost" else change) if kind in ("income", "cost") else None})
+        lines.append({"measure": name, "kind": kind, "value": money(value), "baseline": money(usual), "change": money(change),
+                      "effect": money(-change if kind == "cost" else change) if kind in ("income", "cost") else None})
     accounts = []
     for role in PL_ROLES:
         per_month = led.by_account.get(role, {})
@@ -289,16 +288,16 @@ def profit_drivers(led: Ledger, month: str, against: str = "average", span: int 
             value = per_month.get(month, {}).get(key, 0.0)
             usual = over_base(lambda m, k=key, p=per_month: p.get(m, {}).get(k, 0.0))
             change = value - usual
-            if abs(change) < 0.005:
+            if abs(change) < led.half_unit:
                 continue
-            accounts.append({"measure": role, "key": key, "account": led.names.get(key, key), "value": _r(value),
-                             "baseline": _r(usual), "change": _r(change),
-                             "effect": _r(change if role in INCOME_ROLES else -change)})
+            accounts.append({"measure": role, "key": key, "account": led.names.get(key, key), "value": money(value),
+                             "baseline": money(usual), "change": money(change),
+                             "effect": money(change if role in INCOME_ROLES else -change)})
     accounts.sort(key=lambda a: -abs(a["effect"] or 0))
     year = months[-12:]
     return {"month": month, "against": against, "baseline_months": base, "lines": lines, "accounts": accounts[:12],
             "accounts_count": len(accounts),
             "net_profit": next(ln for ln in lines if ln["measure"] == "net_profit"),
             "year": [year[0], year[-1]],
-            "loss_months": [{"month": m, "net_profit": _r(led.value("net_profit", m) or 0.0)} for m in year
-                            if (led.value("net_profit", m) or 0.0) < -0.005]}
+            "loss_months": [{"month": m, "net_profit": money(led.value("net_profit", m) or 0.0)} for m in year
+                            if (led.value("net_profit", m) or 0.0) < -led.half_unit]}

@@ -23,6 +23,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..costcentres.rules import norm
+from ..currency import rounding
 from ..errors import Invalid
 from .ledger import EntryKey, Ledger, open_item_order
 from .roles import INCOME_ROLES, PL_ROLES, account_key
@@ -37,7 +38,7 @@ NAMED_SHARE = 0.5       # the share of revenue lines that must name a customer b
 SLOW_MIN_SHARE = 0.01   # a customer is "the slowest" only on at least this share of what was settled in the year
 
 
-def _r(v: float | None, digits: int = 2) -> float | None:
+def _r(v: float | None, digits: int) -> float | None:
     return None if v is None else round(v, digits)
 
 
@@ -88,6 +89,7 @@ def _roles(led: Ledger) -> Any:
 def review(led: Ledger, year: int) -> dict[str, Any]:
     """The cards for one calendar year of a ledger. Pure: the same ledger and year give the same cards."""
     role_of = _roles(led)
+    money = rounding(led.currency)
     months = [m for m in led.months if m.startswith(f"{year}-")]
     before = [f"{year - 1}-{m[5:]}" for m in months]
     comparable = bool(before) and all(m in led.months for m in before)
@@ -146,18 +148,18 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
 
     # -- revenue, and the month it peaked in ---------------------------------------------------------------------
     revenue = flow("revenue", months)
-    by_month = [{"month": m, "amount": _r(led.value("revenue", m) or 0.0)} for m in months]
-    if revenue > 0.005:
+    by_month = [{"month": m, "amount": money(led.value("revenue", m) or 0.0)} for m in months]
+    if revenue > led.half_unit:
         prior = flow("revenue", before) if comparable else None
-        cards.append({"id": "revenue", "total": _r(revenue), "months": by_month, "previous": _r(prior),
+        cards.append({"id": "revenue", "total": money(revenue), "months": by_month, "previous": money(prior),
                       "change": _change(revenue, prior), "lines": by_role["revenue"]})
-        earning = [b for b in by_month if (b["amount"] or 0) > 0.005]
+        earning = [b for b in by_month if (b["amount"] or 0) > led.half_unit]
         if len(earning) >= MIN_MONTHS:
             best = max(earning, key=lambda b: b["amount"])
             quiet = min(earning, key=lambda b: b["amount"])
             cards.append({"id": "best_month", "months": by_month,
                           "best": {**best, "share": _share(best["amount"], revenue)}, "quietest": quiet,
-                          "ratio": _r(best["amount"] / quiet["amount"], 1) if quiet["amount"] > 0.005 else None,
+                          "ratio": _r(best["amount"] / quiet["amount"], 1) if quiet["amount"] > led.half_unit else None,
                           "lines": by_role["revenue"]})
         else:
             left_out.append({"id": "best_month", "reason": "few_months"})
@@ -169,11 +171,11 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
     pl_lines = sum(by_role[r] for r in PL_ROLES)
     if pl_lines:
         net = flow("net_profit", months)
-        margin = net / revenue if revenue > 0.005 else None
+        margin = net / revenue if revenue > led.half_unit else None
         prior_margin = None
-        if comparable and (rev0 := flow("revenue", before)) > 0.005:
+        if comparable and (rev0 := flow("revenue", before)) > led.half_unit:
             prior_margin = flow("net_profit", before) / rev0
-        cards.append({"id": "profit", "net_profit": _r(net), "revenue": _r(revenue), "costs": _r(costs),
+        cards.append({"id": "profit", "net_profit": money(net), "revenue": money(revenue), "costs": money(costs),
                       "margin": _r(margin, 4), "previous_margin": _r(prior_margin, 4),
                       "margin_change": _r(margin - prior_margin, 4) if margin is not None and prior_margin is not None else None,
                       "lines": pl_lines})
@@ -181,30 +183,30 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
         left_out.append({"id": "profit", "reason": "no_profit_and_loss"})
 
     # -- customers --------------------------------------------------------------------------------------------------
-    if revenue <= 0.005:
+    if revenue <= led.half_unit:
         left_out.append({"id": "customers", "reason": "no_revenue"})
     elif not by_role["revenue"] or revenue_named / by_role["revenue"] < NAMED_SHARE:
         left_out.append({"id": "customers", "reason": "customers_not_named"})
     else:
-        ranked = sorted(((k, v) for k, v in customer.items() if v > 0.005), key=lambda kv: -kv[1])
+        ranked = sorted(((k, v) for k, v in customer.items() if v > led.half_unit), key=lambda kv: -kv[1])
         cards.append({"id": "customers", "count": len(ranked),
-                      "top": [{"name": spelling[k].most_common(1)[0][0], "amount": _r(v), "share": _share(v, revenue)}
+                      "top": [{"name": spelling[k].most_common(1)[0][0], "amount": money(v), "share": _share(v, revenue)}
                               for k, v in ranked[:3]],
                       "top5_share": _share(sum(v for _, v in ranked[:5]), revenue), "lines": revenue_named})
 
     # -- how long customers took to pay --------------------------------------------------------------------------
     paid = _days_to_pay(led, role_of, first, last)
-    if paid["settled"] > 0.005:
+    if paid["settled"] > led.half_unit:
         cards.append({"id": "collection", **{k: paid[k] for k in ("days", "settled", "receipts", "slowest", "fastest", "lines")}})
     else:
         left_out.append({"id": "collection", "reason": "no_receipts"})
 
     # -- costs ------------------------------------------------------------------------------------------------------
     cost_lines = sum(by_role[r] for r in COST_ROLES)
-    ranked_costs = sorted(((k, v) for k, v in cost_by_account.items() if v > 0.005), key=lambda kv: -kv[1])
-    if costs > 0.005 and ranked_costs:
-        cards.append({"id": "costs", "total": _r(costs), "accounts": len(ranked_costs),
-                      "top": [{"account": led.names.get(k, k), "name": account_name[k], "amount": _r(v), "share": _share(v, costs),
+    ranked_costs = sorted(((k, v) for k, v in cost_by_account.items() if v > led.half_unit), key=lambda kv: -kv[1])
+    if costs > led.half_unit and ranked_costs:
+        cards.append({"id": "costs", "total": money(costs), "accounts": len(ranked_costs),
+                      "top": [{"account": led.names.get(k, k), "name": account_name[k], "amount": money(v), "share": _share(v, costs),
                                "change": _change(v, cost_before.get(k)) if comparable else None} for k, v in ranked_costs[:3]],
                       "lines": cost_lines})
     else:
@@ -214,7 +216,7 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
     if by_role["cash"]:
         run = cash_runway(led, months[-1])
         closing = led.value("cash", months[-1]) or 0.0
-        cards.append({"id": "cash", "closing": _r(closing), "opening": _r(closing - cash_moved), "change": _r(cash_moved),
+        cards.append({"id": "cash", "closing": money(closing), "opening": money(closing - cash_moved), "change": money(cash_moved),
                       "burning": run["burning"], "months_left": run["months_left"], "runs_out": run["runs_out"],
                       "burn": run["burn"], "window": run["window"], "as_of": months[-1], "lines": by_role["cash"]})
     else:
@@ -225,8 +227,8 @@ def review(led: Ledger, year: int) -> dict[str, Any]:
     largest = max(entry_debit.items(), key=lambda kv: kv[1], default=None)
     cards.append({"id": "books", "entries": len(entries), "accounts": len(accounts), "lines": n_lines,
                   "busiest_day": {"date": day, "lines": on_day} if day else None,
-                  "largest_entry": {"entry": largest[0][0], "date": entry_date[largest[0]], "amount": _r(largest[1])}
-                  if largest and largest[1] > 0.005 else None,
+                  "largest_entry": {"entry": largest[0][0], "date": entry_date[largest[0]], "amount": money(largest[1])}
+                  if largest and largest[1] > led.half_unit else None,
                   "balanced": led.balance_check()["balanced"]})
 
     return {"year": year, "months": months, "complete": len(months) == 12, "compared_with": before if comparable else None,
@@ -237,6 +239,7 @@ def _days_to_pay(led: Ledger, role_of: Any, first: str, last: str) -> dict[str, 
     """Days between a customer's invoice and the receipt that settled it, weighted by the amount settled, for
     receipts dated in the year. Receipts are set against the customer's oldest open invoices first, as on the
     receivables page; a receipt with no invoice before it (a prepayment) settles nothing and is not counted."""
+    money = rounding(led.currency)
     ordinal: dict[str, int] = {}
 
     def day(d: str) -> int:
@@ -264,7 +267,7 @@ def _days_to_pay(led: Ledger, role_of: Any, first: str, last: str) -> dict[str, 
         if left <= 0:
             continue
         queue, counted = docs[party], False
-        while left > 0.005 and at[party] < len(queue):
+        while left > led.half_unit and at[party] < len(queue):
             doc = queue[at[party]]
             take = min(doc[1], left)
             doc[1] -= take
@@ -273,16 +276,16 @@ def _days_to_pay(led: Ledger, role_of: Any, first: str, last: str) -> dict[str, 
                 weighted[party] += take * max(0, day(ln["date"]) - day(doc[0]))
                 settled[party] += take
                 counted = True
-            if doc[1] <= 0.005:
+            if doc[1] <= led.half_unit:
                 at[party] += 1
         receipts += counted
     total = sum(settled.values())
-    named = [(p, weighted[p] / settled[p], settled[p]) for p in settled if p and settled[p] > 0.005
+    named = [(p, weighted[p] / settled[p], settled[p]) for p in settled if p and settled[p] > led.half_unit
              and settled[p] >= SLOW_MIN_SHARE * total]
-    pick = lambda row: {"name": names[row[0]], "days": round(row[1]), "amount": _r(row[2])}  # noqa: E731
+    pick = lambda row: {"name": names[row[0]], "days": round(row[1]), "amount": money(row[2])}  # noqa: E731
     slowest = max(named, key=lambda r: r[1], default=None)
     fastest = min(named, key=lambda r: r[1], default=None)
-    return {"days": round(sum(weighted.values()) / total) if total > 0.005 else None, "settled": _r(total),
+    return {"days": round(sum(weighted.values()) / total) if total > led.half_unit else None, "settled": money(total),
             "receipts": receipts, "lines": lines,
             "slowest": pick(slowest) if slowest and len(named) > 1 else None,
             "fastest": pick(fastest) if fastest and len(named) > 1 and fastest[0] != slowest[0] else None}

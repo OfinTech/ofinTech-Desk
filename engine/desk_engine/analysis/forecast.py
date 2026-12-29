@@ -62,7 +62,7 @@ def defaults(ledger: Ledger, kpi: dict[str, float | None]) -> dict[str, Any]:
         return round(min(v, MAX_DAYS), 1) if v is not None and v >= 0 else 0.0
     capped = {name: round(v, 1) for name in DAYS if (v := kpi.get(name)) is not None and round(v, 1) > MAX_DAYS}
     return {"lines": lines, "dso": k("dso"), "dpo": k("dpo"), "dio": k("dio"),
-            "capex": round(max(-_avg(icf), 0.0), 2), "debt_repayment": round(_avg(repaid), 2),
+            "capex": round(max(-_avg(icf), 0.0), ledger.places), "debt_repayment": round(_avg(repaid), ledger.places),
             **({"capped": capped} if capped else {})}
 
 
@@ -141,7 +141,7 @@ def project(ledger: Ledger, a: dict[str, Any], start: str, months: int) -> dict[
             else:
                 vals = x.get("values") or []
                 y = float(vals[k]) if k < len(vals) and vals[k] is not None else 0.0
-            out[line].append(round(y, 2))
+            out[line].append(round(y, ledger.places))
     f = out
     gp = [f["revenue"][i] - f["cogs"][i] for i in range(months)]
     ebitda = [gp[i] - f["payroll"][i] - f["opex"][i] for i in range(months)]
@@ -165,35 +165,35 @@ def project(ledger: Ledger, a: dict[str, Any], start: str, months: int) -> dict[
         ap2 = sum(purch_all[max(0, j - 2):j + 1]) * dpo / D
         cash += net[i] + f["depreciation"][i] - (ar2 - ar) - (inv2 - inv) + (ap2 - ap) - capex - repay
         ar, inv, ap = ar2, inv2, ap2
-        rows["receivables"].append(round(ar, 2))
-        rows["inventory"].append(round(inv, 2))
-        rows["payables"].append(round(ap, 2))
-        rows["cash"].append(round(cash, 2))
+        rows["receivables"].append(round(ar, ledger.places))
+        rows["inventory"].append(round(inv, ledger.places))
+        rows["payables"].append(round(ap, ledger.places))
+        rows["cash"].append(round(cash, ledger.places))
     low = min(range(months), key=lambda i: rows["cash"][i])
     negative = next((fmonths[i] for i in range(months) if rows["cash"][i] < 0), None)
-    tot = {line: round(sum(f[line]), 2) for line in LINES}
-    tot_net = round(sum(net), 2)
+    tot = {line: round(sum(f[line]), ledger.places) for line in LINES}
+    tot_net = round(sum(net), ledger.places)
     return {"start": start, "months": fmonths, "lines": f,
-            "gross_profit": [round(x, 2) for x in gp], "ebitda": [round(x, 2) for x in ebitda],
-            "operating_profit": [round(x, 2) for x in op], "net_profit": [round(x, 2) for x in net],
-            "balances": rows, "opening": {k: round(v, 2) for k, v in bal.items()}, "last_actual_month": last,
+            "gross_profit": [round(x, ledger.places) for x in gp], "ebitda": [round(x, ledger.places) for x in ebitda],
+            "operating_profit": [round(x, ledger.places) for x in op], "net_profit": [round(x, ledger.places) for x in net],
+            "balances": rows, "opening": {k: round(v, ledger.places) for k, v in bal.items()}, "last_actual_month": last,
             "summary": {"revenue": tot["revenue"], "net_profit": tot_net,
                         "net_margin": round(tot_net / tot["revenue"], 4) if tot["revenue"] else None,
                         "ending_cash": rows["cash"][-1], "lowest_cash": rows["cash"][low], "lowest_cash_month": fmonths[low],
                         "cash_negative_from": negative},
             "totals": tot, "capped": _capped(a, fmonths[0], rows["cash"][0], {
                 "dso": -sum(rev_all[max(0, h - 2):h + 1]) / D, "dio": -sum(cogs_all[max(0, h - 2):h + 1]) / D,
-                "dpo": sum(purch_all[max(0, h - 2):h + 1]) / D})}
+                "dpo": sum(purch_all[max(0, h - 2):h + 1]) / D}, ledger.places)}
 
 
-def _capped(a: dict[str, Any], month: str, cash: float, a_day: dict[str, float]) -> dict[str, Any] | None:
+def _capped(a: dict[str, Any], month: str, cash: float, a_day: dict[str, float], places: int) -> dict[str, Any] | None:
     """The days that started from ``MAX_DAYS`` and still stand there, with what the ledger shows, and the cash the first
     month would close on at the ledger's days. ``a_day`` is what one more day of each does to that cash."""
     days = {k: v for k, v in (a.get("capped") or {}).items() if float(a.get(k) or 0) == MAX_DAYS}
     if not days:
         return None
     return {"days": days, "used": MAX_DAYS, "month": month, "cash": cash,
-            "cash_at_ledger_days": round(cash + sum((v - MAX_DAYS) * a_day[k] for k, v in days.items()), 2)}
+            "cash_at_ledger_days": round(cash + sum((v - MAX_DAYS) * a_day[k] for k, v in days.items()), places)}
 
 
 def _trend(ys: list[float], x: int) -> float:
@@ -231,7 +231,7 @@ def _holt(ys: list[float], horizon: int, season: int, a: float, b: float, g: flo
     return out, sse
 
 
-def reference(ys: list[float], horizon: int) -> dict[str, Any] | None:
+def reference(ys: list[float], horizon: int, places: int = 2) -> dict[str, Any] | None:
     """Exponential smoothing on revenue, with parameters chosen on the history and the error on the last months."""
     if len(ys) < 6:
         return None
@@ -248,7 +248,7 @@ def reference(ys: list[float], horizon: int) -> dict[str, Any] | None:
         errs = [abs(p - y) / abs(y) for p, y in zip(back, ys[-hold:], strict=True) if abs(y) > 1e-9]
         mape = round(_avg(errs), 4) if errs else None
     return {"method": "Holt-Winters (additive, 12-month season)" if season else "Holt (level and trend)",
-            "values": [round(v, 2) for v in fit(ys, horizon)], "backtest_months": hold, "backtest_mape": mape}
+            "values": [round(v, places) for v in fit(ys, horizon)], "backtest_months": hold, "backtest_mape": mape}
 
 
 def accuracy(ledger: Ledger, result: dict[str, Any]) -> dict[str, Any]:
@@ -261,12 +261,12 @@ def accuracy(ledger: Ledger, result: dict[str, Any]) -> dict[str, Any]:
             continue
         actual_rev = ledger.flows["revenue"].get(m, 0.0)
         actual_net = ledger.flows["net_profit"].get(m, 0.0)
-        rows.append({"month": m, "revenue": result["lines"]["revenue"][i], "actual_revenue": round(actual_rev, 2),
-                     "net_profit": result["net_profit"][i], "actual_net_profit": round(actual_net, 2)})
+        rows.append({"month": m, "revenue": result["lines"]["revenue"][i], "actual_revenue": round(actual_rev, ledger.places),
+                     "net_profit": result["net_profit"][i], "actual_net_profit": round(actual_net, ledger.places)})
     errs = [abs(r["revenue"] - r["actual_revenue"]) / abs(r["actual_revenue"]) for r in rows if abs(r["actual_revenue"]) > 1e-9]
     bias = _avg([r["revenue"] - r["actual_revenue"] for r in rows]) if rows else None
     return {"months": rows, "revenue_mape": round(_avg(errs), 4) if errs else None,
-            "revenue_bias": round(bias, 2) if bias is not None else None}
+            "revenue_bias": round(bias, ledger.places) if bias is not None else None}
 
 
 def default_start(ledger: Ledger) -> str:

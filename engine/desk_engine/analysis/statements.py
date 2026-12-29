@@ -2,7 +2,7 @@
 line, receivables and payables by party with ageing, and anomalies in what was posted.
 
 Everything is derived from ``Ledger`` (analysis/ledger.py) so the statements agree with the scorecard and the
-executive overview to the cent. Nothing here changes data.
+executive overview at the workspace precision. Nothing here changes data.
 """
 
 from __future__ import annotations
@@ -11,11 +11,12 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from decimal import Decimal
 from itertools import pairwise
 from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any
 
-from ..currency import decimals, rounding
+from ..currency import decimals, half_unit, rounding
 from ..errors import Invalid
 from .ledger import Ledger, open_item_order
 from .overview import PL_LINES, fiscal_start
@@ -32,7 +33,6 @@ BS_SECTIONS: list[tuple[str, list[str]]] = [
 ]
 AGE_BUCKETS = [(0, 30), (31, 60), (61, 90), (91, None)]
 UNIT = 1_000_000            # the open items are added up in whole millionths, so nothing is lost between their sums
-OPEN = 5_000                # half a cent: a document with no more than this left is not an open one
 DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
@@ -41,12 +41,12 @@ def _r(v: float | None) -> float | None:
 
 
 def _variance(actual: float, planned: float | None, cost: bool,
-              money: Callable[[float | None], float | None]) -> dict[str, Any]:
+              money: Callable[[float | None], float | None], threshold: float) -> dict[str, Any]:
     """Actual less plan; favourable when a cost is under plan or income is over it."""
     if planned is None:
         return {"amount": None, "pct": None, "favourable": None}
     d = actual - planned
-    return {"amount": money(d), "pct": round(d / abs(planned), 4) if abs(planned) > 0.005 else None,
+    return {"amount": money(d), "pct": round(d / abs(planned), 4) if abs(planned) > threshold else None,
             "favourable": (d <= 0) if cost else (d >= 0)}
 
 
@@ -62,17 +62,18 @@ def _bucket(day: str, end: date) -> int:
     return next(n for n, (_, hi) in enumerate(AGE_BUCKETS) if hi is None or age <= hi)
 
 
-def _cents(units: int) -> int:
-    return round(round(units / UNIT, 2) * 100)
+def _minor_units(units: int, places: int) -> int:
+    if places == 2:
+        return round(round(units / UNIT, places) * 100)
+    return round(Decimal(units) * 10 ** places / UNIT)
 
 
-def _add_up(parts: list[int], total: int) -> list[int]:
-    """The parts in cents, adding up to ``total`` cents. Amounts with a third decimal, each rounded by itself, can miss
-    the rounded total by a cent; that cent goes to the part whose own rounding went furthest the other way."""
-    out = [_cents(p) for p in parts]
+def _add_up(parts: list[int], total: int, places: int) -> list[int]:
+    """Round the parts to minor units, assigning any gap to the part rounded furthest the other way."""
+    out = [_minor_units(p, places) for p in parts]
     while gap := total - sum(out):
         step = 1 if gap > 0 else -1
-        n = max((n for n, p in enumerate(parts) if p), key=lambda n: step * (parts[n] - out[n] * UNIT // 100))
+        n = max((n for n, p in enumerate(parts) if p), key=lambda n: step * (parts[n] - out[n] * UNIT // 10 ** places))
         out[n] += step
     return out
 
@@ -86,14 +87,14 @@ class _Account:
     raised: int = 0                                         # in the month
     settled: int = 0
 
-    def aged(self, end: date, before: bool = False) -> tuple[int, list[int]]:
-        """The balance in cents, and the four buckets and the unapplied payments (as a minus) that add up to it."""
+    def aged(self, end: date, places: int, before: bool = False) -> tuple[int, list[int]]:
+        """The balance in minor units, and the four buckets and the unapplied payments (as a minus) that add up to it."""
         parts = [0, 0, 0, 0, -(self.unapplied_before if before else self.unapplied)]
         for d in self.docs:
             if left := d[3 if before else 2]:
                 parts[_bucket(d[0], end)] += left
-        balance = _cents(sum(parts))
-        return balance, _add_up(parts, balance)
+        balance = _minor_units(sum(parts), places)
+        return balance, _add_up(parts, balance, places)
 
 
 def _open_items(led: Ledger, kind: str, m: str) -> dict[str, _Account]:
@@ -328,7 +329,7 @@ class Statements:
         fy_first = fiscal_start(m, int(workspace.get("fiscal_year_start_month") or 1))
         ytd = [x for x in months[: i + 1] if x >= fy_first]
         plan = self.engine.overview._plan_lines(ws_id, meta)
-        
+
         money = rounding(workspace.get("base_currency"))
 
         def flow(name: str, x: str) -> float:
@@ -378,6 +379,7 @@ class Statements:
     def budget(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
         money = rounding(workspace.get("base_currency"))
+        threshold = half_unit(decimals(workspace.get("base_currency")))
         months = led.months
         m = months[i]
         fy_first = fiscal_start(m, int(workspace.get("fiscal_year_start_month") or 1))
@@ -390,9 +392,10 @@ class Statements:
             p = plan.get(name)
             planned = p.get(m) if p else None
             planned_ytd = sum(p.get(x, 0.0) for x in ytd if x in p) if p else None
-            lines.append({"measure": name, "kind": kind, "drillable": drill, "actual": money(actual), "plan": money(planned),
-                          "variance": _variance(actual, planned, kind == "cost", money), "actual_ytd": money(actual_ytd),
-                          "plan_ytd": money(planned_ytd), "variance_ytd": _variance(actual_ytd, planned_ytd, kind == "cost", money)})
+            lines.append({"measure": name, "kind": kind, "drillable": drill, "actual": money(actual),
+                          "plan": money(planned), "variance": _variance(actual, planned, kind == "cost", money, threshold),
+                          "actual_ytd": money(actual_ytd), "plan_ytd": money(planned_ytd),
+                          "variance_ytd": _variance(actual_ytd, planned_ytd, kind == "cost", money, threshold)})
         # the accounts behind the largest unfavourable cost variances this month, so the CFO sees where
         drivers = []
         for ln in lines:
@@ -413,67 +416,73 @@ class Statements:
         if kind not in ("receivables", "payables"):
             raise Invalid("kind is receivables or payables.")
         led, meta, i = self._load(ws_id, month)
+        places = decimals(workspace.get("base_currency"))
+        scale = 10 ** places
+        open_threshold = UNIT // (2 * scale)
+        money = rounding(workspace.get("base_currency"))
         months = led.months
         m = months[i]
         end = month_end(m)
         since = month_end(months[i - 1]) if i else None            # the ledger's first month has none before it
         rows, changes, moved = [], [], []
         for party, a in _open_items(led, kind, m).items():
-            closing, now = a.aged(end)
-            opening, then = a.aged(since, before=True) if since else (0, [0] * 5)
+            closing, now = a.aged(end, places)
+            opening, then = a.aged(since, places, before=True) if since else (0, [0] * 5)
             if not any(now) and not a.raised and not a.settled:
                 continue
-            raised, less = _add_up([a.raised, -a.settled], closing - opening)
-            open_docs = [d for d in a.docs if d[2] > OPEN]
-            row = {"party": party, "opening": opening / 100, "raised": raised / 100, "settled": -less / 100,
-                   "closing": closing / 100}
-            rows.append({**row, "buckets": [b / 100 for b in now[:4]], "unapplied": -now[4] / 100,
-                         "overdue_30": sum(now[1:4]) / 100, "oldest": min((d[0] for d in open_docs), default=None),
+            raised, less = _add_up([a.raised, -a.settled], closing - opening, places)
+            open_docs = [d for d in a.docs if d[2] > open_threshold]
+            row = {"party": party, "opening": opening / scale, "raised": raised / scale, "settled": -less / scale,
+                   "closing": closing / scale}
+            rows.append({**row, "buckets": [b / scale for b in now[:4]], "unapplied": -now[4] / scale,
+                         "overdue_30": sum(now[1:4]) / scale, "oldest": min((d[0] for d in open_docs), default=None),
                          "open_documents": len(open_docs)})
             if since is None:
                 continue
             # what is open now was open then too, unless it is of this month, and that is at most 30 days old
             older: dict[tuple[str, str], list[int]] = {}           # (date, entry) -> [open now, bucket then, bucket now]
             for day, entry, left, _ in a.docs:
-                if left > OPEN and (was := _bucket(day, since)) < (is_now := _bucket(day, end)):
+                if left > open_threshold and (was := _bucket(day, since)) < (is_now := _bucket(day, end)):
                     older.setdefault((day, entry), [0, was, is_now])[0] += left
-            moved += [{"party": party, "entry": entry, "date": day, "amount": _cents(left) / 100, "from": was, "to": is_now}
+            moved += [{"party": party, "entry": entry, "date": day, "amount": _minor_units(left, places) / scale, "from": was, "to": is_now}
                       for (day, entry), (left, was, is_now) in older.items()]
             step = [x - y for x, y in zip(now, then, strict=True)]
-            changes.append({**row, "buckets": [x / 100 for x in step[:4]], "unapplied": -step[4] / 100})
+            changes.append({**row, "buckets": [x / scale for x in step[:4]], "unapplied": -step[4] / scale})
         rows.sort(key=lambda r: -abs(r["closing"] or 0))
         total = sum(r["closing"] or 0 for r in rows)
-        totals = {"closing": _r(total), "buckets": [_r(sum(r["buckets"][n] or 0 for r in rows)) for n in range(4)],
-                  "overdue_30": _r(sum(r["overdue_30"] or 0 for r in rows)), "unapplied": _r(sum(r["unapplied"] or 0 for r in rows)),
-                  "raised": _r(sum(r["raised"] or 0 for r in rows)), "settled": _r(sum(r["settled"] or 0 for r in rows))}
+        totals = {"closing": money(total), "buckets": [money(sum(r["buckets"][n] or 0 for r in rows)) for n in range(4)],
+                  "overdue_30": money(sum(r["overdue_30"] or 0 for r in rows)), "unapplied": money(sum(r["unapplied"] or 0 for r in rows)),
+                  "raised": money(sum(r["raised"] or 0 for r in rows)), "settled": money(sum(r["settled"] or 0 for r in rows))}
         ledger_balance = led.value(kind, m) or 0.0
         return {"month": m, "months": months, "kind": kind, "currency": workspace.get("base_currency"),
                 "provenance": self.engine.overview._provenance(meta), "as_of": end.isoformat(),
-                "ledger_balance": _r(ledger_balance), "difference": _r(ledger_balance - total),
+                "ledger_balance": money(ledger_balance), "difference": money(ledger_balance - total),
                 "with_party": sum(1 for r in rows if r["party"] != "—"), "rows": rows[:limit], "count": len(rows), "totals": totals,
-                "changes": self._changes(since, changes, moved, limit),
+                "changes": self._changes(since, changes, moved, limit, places),
                 "buckets": [{"from": lo, "to": hi} for lo, hi in AGE_BUCKETS]}
 
     @staticmethod
-    def _changes(since: date | None, rows: list[dict[str, Any]], moved: list[dict[str, Any]], limit: int) -> dict[str, Any]:
+    def _changes(since: date | None, rows: list[dict[str, Any]], moved: list[dict[str, Any]],
+                 limit: int, places: int) -> dict[str, Any]:
         """What changed since the month end before, over every party; the lists are cut to ``limit``, the totals are not.
 
         The parties with the most invoiced and settled come first, then those whose balance only grew older: one that
         paid everything has no balance left to be sorted by."""
         def total(key: str) -> float:
-            return round(sum(r[key] for r in rows), 2)
+            return round(sum(r[key] for r in rows), places)
 
         rows.sort(key=lambda r: (-(abs(r["raised"]) + abs(r["settled"])), -sum(abs(b) for b in r["buckets"])))
         moved.sort(key=lambda d: (-d["amount"], d["date"]))
         return {"since": since.isoformat() if since else None, "rows": rows[:limit], "count": len(rows),
                 "totals": {**{k: total(k) for k in ("opening", "raised", "settled", "closing", "unapplied")},
-                           "buckets": [round(sum(r["buckets"][n] for r in rows), 2) for n in range(4)]} if since else None,
-                "moved": moved[:limit], "moved_count": len(moved), "moved_total": round(sum(d["amount"] for d in moved), 2)}
+                           "buckets": [round(sum(r["buckets"][n] for r in rows), places) for n in range(4)]} if since else None,
+                "moved": moved[:limit], "moved_count": len(moved), "moved_total": round(sum(d["amount"] for d in moved), places)}
 
     # -- anomalies ----------------------------------------------------------------------------------------------------------
     def anomalies(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
         places = decimals(workspace.get("base_currency"))
+        threshold = half_unit(places)
         money = rounding(workspace.get("base_currency"))
         months = led.months
         m = months[i]
@@ -486,14 +495,14 @@ class Statements:
             for key in keys:
                 series = [led.by_account[role].get(x, {}).get(key, 0.0) for x in history]
                 now = led.by_account[role].get(m, {}).get(key, 0.0)
-                posted_before = [v for v in series if abs(v) > 0.005]
+                posted_before = [v for v in series if abs(v) > threshold]
                 name = led.names.get(key, key)
                 if not posted_before and abs(now) >= materiality:
                     out.append({"kind": "new_account", "measure": role, "key": key, "account": name, "value": money(now), "level": "medium"})
                     continue
                 if len(posted_before) >= 4:
                     recent = series[-3:]
-                    if len(recent) == 3 and all(abs(v) > 0.005 for v in recent) and abs(now) < 0.005 and abs(mean(recent)) >= materiality:
+                    if len(recent) == 3 and all(abs(v) > threshold for v in recent) and abs(now) < threshold and abs(mean(recent)) >= materiality:
                         out.append({"kind": "missing_posting", "measure": role, "key": key, "account": name, "average": money(mean(recent)),
                                     "level": "medium"})
                         continue
@@ -501,7 +510,7 @@ class Statements:
                     diff = now - mu
                     if abs(diff) >= materiality and (sd == 0 or abs(diff) / sd >= 2.5) and abs(diff) >= 0.3 * max(abs(mu), 1):
                         out.append({"kind": "unusual_amount", "measure": role, "key": key, "account": name, "value": money(now),
-                                    "average": money(mu), "change": round(diff / abs(mu), 4) if abs(mu) > 0.005 else None,
+                                    "average": money(mu), "change": round(diff / abs(mu), 4) if abs(mu) > threshold else None,
                                     "level": "high" if abs(diff) >= 3 * materiality else "medium"})
         def posted(x: dict[str, Any]) -> tuple[str, int]:
             return x["date"], x.get("row") or 0
