@@ -1,1 +1,0 @@
-- **The bundled engine is verified after it is built.** CI checks on macOS, Windows and Linux that the packaged engine can create a workspace, import a sample ledger and return the expected financial overview.
