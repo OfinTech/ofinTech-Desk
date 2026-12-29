@@ -8,13 +8,14 @@ executive overview to the cent. Nothing here changes data.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import pairwise
 from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any
 
-from ..currency import decimals
+from ..currency import decimals, rounding
 from ..errors import Invalid
 from .ledger import Ledger, open_item_order
 from .overview import PL_LINES, fiscal_start
@@ -35,16 +36,17 @@ OPEN = 5_000                # half a cent: a document with no more than this lef
 DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
-def _r(v: float | None, places: int = 2) -> float | None:
-    return None if v is None else round(v, places)
+def _r(v: float | None) -> float | None:
+    return None if v is None else round(v, 2)
 
 
-def _variance(actual: float, planned: float | None, cost: bool) -> dict[str, Any]:
+def _variance(actual: float, planned: float | None, cost: bool,
+              money: Callable[[float | None], float | None]) -> dict[str, Any]:
     """Actual less plan; favourable when a cost is under plan or income is over it."""
     if planned is None:
         return {"amount": None, "pct": None, "favourable": None}
     d = actual - planned
-    return {"amount": _r(d), "pct": round(d / abs(planned), 4) if abs(planned) > 0.005 else None,
+    return {"amount": money(d), "pct": round(d / abs(planned), 4) if abs(planned) > 0.005 else None,
             "favourable": (d <= 0) if cost else (d >= 0)}
 
 
@@ -327,10 +329,7 @@ class Statements:
         ytd = [x for x in months[: i + 1] if x >= fy_first]
         plan = self.engine.overview._plan_lines(ws_id, meta)
         
-        places = decimals(workspace.get("base_currency"))
-
-        def money(v: float | None) -> float | None:
-            return _r(v, places)
+        money = rounding(workspace.get("base_currency"))
 
         def flow(name: str, x: str) -> float:
             return led.value(name, x) or 0.0
@@ -378,6 +377,7 @@ class Statements:
     # -- budget against actual --------------------------------------------------------------------------------------------
     def budget(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
+        money = rounding(workspace.get("base_currency"))
         months = led.months
         m = months[i]
         fy_first = fiscal_start(m, int(workspace.get("fiscal_year_start_month") or 1))
@@ -390,9 +390,9 @@ class Statements:
             p = plan.get(name)
             planned = p.get(m) if p else None
             planned_ytd = sum(p.get(x, 0.0) for x in ytd if x in p) if p else None
-            lines.append({"measure": name, "kind": kind, "drillable": drill, "actual": _r(actual), "plan": _r(planned),
-                          "variance": _variance(actual, planned, kind == "cost"), "actual_ytd": _r(actual_ytd),
-                          "plan_ytd": _r(planned_ytd), "variance_ytd": _variance(actual_ytd, planned_ytd, kind == "cost")})
+            lines.append({"measure": name, "kind": kind, "drillable": drill, "actual": money(actual), "plan": money(planned),
+                          "variance": _variance(actual, planned, kind == "cost", money), "actual_ytd": money(actual_ytd),
+                          "plan_ytd": money(planned_ytd), "variance_ytd": _variance(actual_ytd, planned_ytd, kind == "cost", money)})
         # the accounts behind the largest unfavourable cost variances this month, so the CFO sees where
         drivers = []
         for ln in lines:
@@ -402,7 +402,7 @@ class Statements:
                 before = led.by_account.get(ln["measure"], {}).get(prev, {}) if prev else {}
                 top = sorted(accts.items(), key=lambda kv: -(kv[1] - before.get(kv[0], 0.0)))[:3]
                 drivers.append({"measure": ln["measure"], "over_by": ln["variance"]["amount"],
-                                "accounts": [{"key": k, "account": led.names.get(k, k), "value": _r(v), "previous": _r(before.get(k))}
+                                "accounts": [{"key": k, "account": led.names.get(k, k), "value": money(v), "previous": money(before.get(k))}
                                              for k, v in top]})
         return {"month": m, "months": months, "fiscal_year_start": fy_first, "currency": workspace.get("base_currency"),
                 "provenance": self.engine.overview._provenance(meta), "plan": meta.get("plan"), "has_plan": bool(plan),
@@ -473,6 +473,8 @@ class Statements:
     # -- anomalies ----------------------------------------------------------------------------------------------------------
     def anomalies(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
+        places = decimals(workspace.get("base_currency"))
+        money = rounding(workspace.get("base_currency"))
         months = led.months
         m = months[i]
         rev = [led.value("revenue", x) or 0.0 for x in months[max(0, i - 2): i + 1]]
@@ -487,19 +489,19 @@ class Statements:
                 posted_before = [v for v in series if abs(v) > 0.005]
                 name = led.names.get(key, key)
                 if not posted_before and abs(now) >= materiality:
-                    out.append({"kind": "new_account", "measure": role, "key": key, "account": name, "value": _r(now), "level": "medium"})
+                    out.append({"kind": "new_account", "measure": role, "key": key, "account": name, "value": money(now), "level": "medium"})
                     continue
                 if len(posted_before) >= 4:
                     recent = series[-3:]
                     if len(recent) == 3 and all(abs(v) > 0.005 for v in recent) and abs(now) < 0.005 and abs(mean(recent)) >= materiality:
-                        out.append({"kind": "missing_posting", "measure": role, "key": key, "account": name, "average": _r(mean(recent)),
+                        out.append({"kind": "missing_posting", "measure": role, "key": key, "account": name, "average": money(mean(recent)),
                                     "level": "medium"})
                         continue
                     mu, sd = mean(series[-6:]), pstdev(series[-6:])
                     diff = now - mu
                     if abs(diff) >= materiality and (sd == 0 or abs(diff) / sd >= 2.5) and abs(diff) >= 0.3 * max(abs(mu), 1):
-                        out.append({"kind": "unusual_amount", "measure": role, "key": key, "account": name, "value": _r(now),
-                                    "average": _r(mu), "change": round(diff / abs(mu), 4) if abs(mu) > 0.005 else None,
+                        out.append({"kind": "unusual_amount", "measure": role, "key": key, "account": name, "value": money(now),
+                                    "average": money(mu), "change": round(diff / abs(mu), 4) if abs(mu) > 0.005 else None,
                                     "level": "high" if abs(diff) >= 3 * materiality else "medium"})
         def posted(x: dict[str, Any]) -> tuple[str, int]:
             return x["date"], x.get("row") or 0
@@ -518,7 +520,7 @@ class Statements:
             role = led.role_of(ln)
             if role not in PL_ROLES:
                 continue
-            amt = round(abs(ln["debit"] - ln["credit"]), 2)
+            amt = round(abs(ln["debit"] - ln["credit"]), places)
             if amt < materiality / 2:
                 continue
             key = (account_key(ln["account_code"], ln["account"]), (ln.get("party") or "").strip().lower(), amt)
@@ -527,7 +529,7 @@ class Statements:
             for a, b in pairwise(_standing(sorted(lines, key=posted))):
                 if close_together(a, b):
                     out.append({"kind": "possible_duplicate", "measure": led.role_of(a), "key": akey, "account": led.names.get(akey, akey),
-                                "value": _r(amt), "party": (a.get("party") or "").strip() or None, "entries": [a["entry"], b["entry"]],
+                                "value": money(amt), "party": (a.get("party") or "").strip() or None, "entries": [a["entry"], b["entry"]],
                                 "dates": [a["date"], b["date"]], "level": "high"})
         # paid twice: one supplier, one amount, two entries that each take money out of the bank against what is
         # owed, within seven days. The second is in the month asked about; the first may be in the last days of
@@ -541,7 +543,7 @@ class Statements:
         paid: dict[tuple[str, str, float], list[dict[str, Any]]] = defaultdict(list)
         for ln in near:
             party = (ln.get("party") or "").strip()
-            amt = round(ln["debit"] - ln["credit"], 2)
+            amt = round(ln["debit"] - ln["credit"], places)
             if led.entry_of(ln) not in money_out or not party or amt < materiality / 2 or led.role_of(ln) != "payables":
                 continue
             paid[(account_key(ln["account_code"], ln["account"]), party.lower(), amt)].append(ln)
@@ -549,10 +551,10 @@ class Statements:
             for a, b in pairwise(sorted(lines, key=posted)):
                 if close_together(a, b) and b["date"][:7] == m:
                     out.append({"kind": "duplicate_payment", "measure": "payables", "key": akey, "account": led.names.get(akey, akey),
-                                "value": _r(amt), "party": (a.get("party") or "").strip(), "entries": [a["entry"], b["entry"]],
+                                "value": money(amt), "party": (a.get("party") or "").strip(), "entries": [a["entry"], b["entry"]],
                                 "dates": [a["date"], b["date"]], "level": "high"})
         order = {"high": 0, "medium": 1}
         out.sort(key=lambda a: (order[a["level"]], -abs(a.get("value") or a.get("average") or 0)))
-        return {"month": m, "months": months, "currency": workspace.get("base_currency"), "materiality": _r(materiality),
+        return {"month": m, "months": months, "currency": workspace.get("base_currency"), "materiality": money(materiality),
                 "provenance": self.engine.overview._provenance(meta), "items": out[:40], "count": len(out),
                 "history_months": len(history)}
