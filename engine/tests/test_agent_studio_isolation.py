@@ -470,7 +470,8 @@ class InATeam(Plans):
                  f"/workflow-runs/{run}"]
         for aid, runs in [(team, [run]), *at["steps"].items()]:
             paths += [f"/agents/{aid}", f"/agents/{aid}/compiled", f"/agents/{aid}/versions", f"/agents/{aid}/versions/1",
-                      f"/agents/{aid}/memory", f"/agents/{aid}/performance", f"/agents/{aid}/runs", f"/agents/{aid}/tests"]
+                      f"/agents/{aid}/memory", f"/agents/{aid}/performance", f"/agents/{aid}/runs", f"/agents/{aid}/tests",
+                      f"/agents/{aid}/estimate"]
             for r in runs:
                 paths += [f"/agents/{aid}/runs/{r}", f"/agents/{aid}/runs/{r}/activity", f"/workflow-runs/{r}"]
         paths += [f"/agent-approvals/{a}" for a in at["approvals"]]

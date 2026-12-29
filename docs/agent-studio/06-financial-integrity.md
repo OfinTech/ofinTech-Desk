@@ -391,6 +391,27 @@ copy of the workspace's data is the data as it stands today less the later rows,
 that day; that earlier rows are kept; what a test does not read; that memory is not touched; that nothing was
 delivered.
 
+### The estimate is not part of the report
+
+Before an agent is switched on, and beside its tests, the page says what the next month would cost
+(`studio/estimate.py`). It is the only number about a test that is not counted. It is called an estimate wherever it
+is shown, it is served by its own address (`GET agents/{id}/estimate`), and no report, result or book holds it. It
+is worked out like this, and the page shows each part:
+
+| Part | Where it comes from |
+|---|---|
+| Tokens of one run | The mean over the finished tests of the newest version, on the model the newest of them used. A test that used another model or reported no tokens is left out, and counted as left out |
+| Price of one run | Those tokens at the rate in force when the month begins. With no rate entered there is no price: the tokens are given and the page says so |
+| Runs of the month | The times of its timetable in the next calendar month, counted one by one on the timetable's own clock. An agent that a person starts has no month: the estimate is for one run |
+| Lowest and highest | The month if every run cost what the cheapest test did, and what the dearest did |
+| How long a run takes | The median and the longest of the same tests |
+
+For example, three tests of 30,000, 36,000 and 42,000 tokens in and 2,000 out cost 0.12, 0.138 and 0.156 USD at 3.00
+and 15.00 USD for a million. January 2027 has 21 weekdays, so an agent that runs on each would cost about 2.90 USD,
+between 2.52 and 3.28 (`test_the_sum_can_be_done_again_by_hand`).
+
+A real run may cost more: in a test some abilities are stood in for, and nobody asks for changes.
+
 ### A day in the past
 
 A test of the workspace's own data stands on its last day. Nothing dated after it is in the copy: a general ledger

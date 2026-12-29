@@ -545,6 +545,12 @@ async def tests(ctx: Ctx) -> dict[str, Any]:
     return ctx.engine.studio.tests(ctx.ws_id, _aid(ctx), ctx.user_id, ctx.role)
 
 
+@router.get("/api/w/{ws}/agents/{aid}/estimate", role="viewer")
+async def estimate(ctx: Ctx) -> dict[str, Any]:
+    """What a month of the newest version would cost and how long a run takes, worked out from its tests."""
+    return await ctx.engine.read(ctx.engine.studio.estimate, ctx.workspace, _aid(ctx), ctx.user_id, ctx.role)
+
+
 @router.post("/api/w/{ws}/agents/{aid}/tests/{rid}/stop", role="editor")
 async def stop_test(ctx: Ctx) -> dict[str, Any]:
     """The owner or an admin stops a test that is under way. The copy it was reading is thrown away."""
