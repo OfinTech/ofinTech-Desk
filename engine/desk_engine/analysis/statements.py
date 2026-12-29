@@ -14,6 +14,7 @@ from itertools import pairwise
 from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any
 
+from ..currency import decimals
 from ..errors import Invalid
 from .ledger import Ledger, open_item_order
 from .overview import PL_LINES, fiscal_start
@@ -34,8 +35,8 @@ OPEN = 5_000                # half a cent: a document with no more than this lef
 DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
-def _r(v: float | None) -> float | None:
-    return None if v is None else round(v, 2)
+def _r(v: float | None, places: int = 2) -> float | None:
+    return None if v is None else round(v, places)
 
 
 def _variance(actual: float, planned: float | None, cost: bool) -> dict[str, Any]:
@@ -325,15 +326,20 @@ class Statements:
         fy_first = fiscal_start(m, int(workspace.get("fiscal_year_start_month") or 1))
         ytd = [x for x in months[: i + 1] if x >= fy_first]
         plan = self.engine.overview._plan_lines(ws_id, meta)
+        
+        places = decimals(workspace.get("base_currency"))
+
+        def money(v: float | None) -> float | None:
+            return _r(v, places)
 
         def flow(name: str, x: str) -> float:
             return led.value(name, x) or 0.0
 
         pl = []
         for name, kind, drill in PL_LINES:
-            pl.append({"measure": name, "kind": kind, "drillable": drill, "values": [_r(flow(name, x)) for x in cols],
-                       "ytd": _r(sum(flow(name, x) for x in ytd)),
-                       "plan": [_r(plan[name].get(x)) if name in plan else None for x in cols] if name in plan else None,
+            pl.append({"measure": name, "kind": kind, "drillable": drill, "values": [money(flow(name, x)) for x in cols],
+                       "ytd": money(sum(flow(name, x) for x in ytd)),
+                       "plan": [money(plan[name].get(x)) if name in plan else None for x in cols] if name in plan else None,
                        "accounts": len(led.by_account.get(name, {}).get(m, {})) if drill else 0})
         rev = [flow("revenue", x) for x in cols]
         margins = {name: [round(flow(name, x) / r, 4) if r else None for x, r in zip(cols, rev, strict=False)]
@@ -344,14 +350,14 @@ class Statements:
 
         bs = []
         for section, roles in BS_SECTIONS:
-            rows = [{"measure": r, "values": [_r(stock(r, x)) for x in cols],
+            rows = [{"measure": r, "values": [money(stock(r, x)) for x in cols],
                      "accounts": len(led.by_account.get(r, {}).get(m, {}))} for r in roles]
-            bs.append({"section": section, "rows": rows, "total": [_r(sum(stock(r, x) for r in roles)) for x in cols]})
-        totals = {k: [_r(stock(k, x)) for x in cols] for k in ("total_assets", "total_liabilities", "equity", "working_capital", "net_debt")}
+            bs.append({"section": section, "rows": rows, "total": [money(sum(stock(r, x) for r in roles)) for x in cols]})
+        totals = {k: [money(stock(k, x)) for x in cols] for k in ("total_assets", "total_liabilities", "equity", "working_capital", "net_debt")}
         # The accounting identity, shown so a reader can see the two sides tie: assets = liabilities + equity. With
         # equity derived as assets less liabilities it ties by construction; the independent check against the
         # equity accounts is a later change (docs/DECISIONS pending). Here it is the line the eye looks for first.
-        totals["total_liabilities_equity"] = [_r(stock("total_liabilities", x) + stock("equity", x)) for x in cols]
+        totals["total_liabilities_equity"] = [money(stock("total_liabilities", x) + stock("equity", x)) for x in cols]
 
         cf = []
         first = months.index(cols[0])
@@ -360,9 +366,9 @@ class Statements:
             ocf, icf, fin = flow("ocf", x), flow("icf", x), flow("fcf_fin", x)
             closing = stock("cash", x)
             opening = prev_cash if prev_cash is not None else closing - (ocf + icf + fin)
-            cf.append({"month": x, "operating": _r(ocf), "investing": _r(icf), "financing": _r(fin), "net": _r(ocf + icf + fin),
-                       "opening": _r(opening), "closing": _r(closing), "unexplained": _r(closing - opening - (ocf + icf + fin)),
-                       "cash_in": _r(flow("cash_in", x)), "cash_out": _r(flow("cash_out", x)), "free": _r(ocf + icf)})
+            cf.append({"month": x, "operating": money(ocf), "investing": money(icf), "financing": money(fin), "net": money(ocf + icf + fin),
+                       "opening": money(opening), "closing": money(closing), "unexplained": money(closing - opening - (ocf + icf + fin)),
+                       "cash_in": money(flow("cash_in", x)), "cash_out": money(flow("cash_out", x)), "free": money(ocf + icf)})
             prev_cash = closing
         return {"month": m, "months": months, "columns": cols, "fiscal_year_start": fy_first, "currency": workspace.get("base_currency"),
                 "provenance": self.engine.overview._provenance(meta), "plan": meta.get("plan"),
