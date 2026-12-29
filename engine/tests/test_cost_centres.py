@@ -528,6 +528,33 @@ class AccountClassWords(unittest.TestCase):
         self.assertEqual(["cash", "revenue", "opex", "payables"],
                          [roles.suggest(row[5], row[4]) for row in parsed["rows"]])
 
+    def test_the_file_says_its_date_order_and_its_decimal_mark(self) -> None:
+        from desk_engine.costcentres.templates import read_ledger_file
+
+        def read(mark: str, *lines: tuple[str, str]) -> list[tuple[str, float]]:
+            text = mark.join(c["name"] for c in GL_COLUMNS) + "\n"
+            for n, (day, amount) in enumerate(lines):
+                amount = f'"{amount}"'
+                for row in ((day, f"JV-{n}", "", "6500", "Rent", "Expense", amount, "", "", "", ""),
+                            (day, f"JV-{n}", "", "1220", "Bank", "Bank", "", amount, "", "", "")):
+                    text += mark.join(row) + "\n"
+            rows = read_ledger_file(text.encode(), "ledger.csv")["rows"]
+            self.assertEqual([r[7] for r in rows[1::2]], [r[6] for r in rows[::2]], "the credits as the debits")
+            return [(r[0], r[6]) for r in rows[::2]]
+
+        self.assertEqual(read(";", ("02/01/2026", "1.250,50"), ("25/01/2026", "2,5")),
+                         [("2026-01-02", 1250.5), ("2026-01-25", 2.5)])
+        self.assertEqual(read(",", ("02/01/2026", "1,250.50"), ("01/25/2026", "12,500")),
+                         [("2026-02-01", 1250.5), ("2026-01-25", 12500.0)])
+        # nothing settles the mark or every date: read as before, with the point as the decimal mark
+        self.assertEqual(read(",", ("2026-01-02", "12.500"), ("2026-01-03", "7.250")),
+                         [("2026-01-02", 12.5), ("2026-01-03", 7.25)])
+        self.assertEqual(read(",", ("02/01/2026", "5"), ("01/25/2026", "5"), ("25/01/2026", "5")),
+                         [("2026-01-02", 5.0), ("2026-01-25", 5.0), ("2026-01-25", 5.0)])
+        # what shows them may come late in a long file
+        late = read(";", *[("02/01/2026", "300")] * 600, ("01/25/2026", "1.250,50"))
+        self.assertEqual((late[0], late[-1]), (("2026-02-01", 300.0), ("2026-01-25", 1250.5)))
+
 
 class ConnectorLines(unittest.TestCase):
     def test_xero_journals(self) -> None:

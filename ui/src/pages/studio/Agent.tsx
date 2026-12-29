@@ -17,7 +17,7 @@ import {
 } from "../../lib/studio";
 import { PlanProgress, planNames } from "./Plan";
 import { CallsSeen, Facts, FiguresLine, Problems, RunTag, StateTag, StopNotice, clockTime, filled, translated, useAgents, useCatalog } from "./parts";
-import { TestStart, Tests } from "./Test";
+import { Estimated, TestStart, Tests } from "./Test";
 
 type VersionRow = { version: number; note: string; restored_from: number | null; created_by: { id: string; name: string | null };
   created_at: number; activated_at: number | null; current: boolean; active: boolean;
@@ -574,6 +574,7 @@ function SwitchOn({ agent, config, count, onYes, onClose }: { agent: Agent; conf
       <p>{config.team ? tr("Each step is done by one of your agents, with that agent's abilities and no others. Steps: {n}.", { n: count })
         : tr("It works as you, and it may use only what you chose for it. Abilities chosen: {n}.", { n: count })}</p>
       <p><span className="small muted">{tr("When it runs")}</span><br />{scheduleWords(config.schedule, tr, formatLocale())}</p>
+      {!config.team && agent.can.tests && <Estimated agent={agent} />}
       <p className="muted">{tr("You can pause it at any moment, and so can an admin.")}</p>
     </Modal>
   );

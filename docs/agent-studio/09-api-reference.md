@@ -47,6 +47,7 @@ sample company, through the embedded gateway with its integration key and nothin
 | `POST agents/{id}/tests` | editor | owner; the agent is not in the archive | `{"data": "sample"}`, or `{"data": "workspace", "days": 30}` (7, 30 or 90), or `{"data": "workspace", "from": "2026-11-01", "to": "2026-11-30"}` | `{"run_id"}`. A test of the newest version saved. Nothing is sent, created or changed |
 | `GET agents/{id}/tests` | viewer | owner or admin | | `{"tests", "kept"}`: the tests that are kept, newest first, each with what it was tried on and how it ended, and how many are kept |
 | `GET agents/{id}/tests/{run}` | viewer | owner or admin | | A test's report (below). `?lang=` for the titles of the abilities |
+| `GET agents/{id}/estimate` | viewer | owner or admin | | What the next month of the newest version would cost and how long a run takes, worked out from its tests (below) |
 | `POST agents/{id}/tests/{run}/stop` | editor | owner or admin | | `{"id", "status": "stopped"}`. The copy the test was reading is thrown away |
 | `POST agent-drafts` | editor | | `{"sentence": "…", "lang": "ar"}` | A draft proposed from the sentence, with the questions it leaves open. Nothing is saved |
 | `GET agent-templates` | viewer | | | The five templates, in `?lang=` or the caller's language |
@@ -523,6 +524,20 @@ has ended (`done`, `failed`, `stopped`). A run is not served here and a test is 
 | `firmness` | A list, empty when nothing the agent read rests on a reading the engine had to assume; null when it was not worked out (the test did not end well). Each entry: `what` (`statement_date_order`), `month`, `read_as`, `other`, `dates_either_way`, `measured`, and `as_read` and `other_reading`, each with `statement_lines`, `matched`, `statement_only`, `statement_only_total`, `ledger_only`, `ledger_only_total`, `difference` |
 | `cost` | `model`, `model_calls`, `tokens`, and `money`: `{amount, currency}` at the rate the workspace entered for the model, or null when it entered none |
 | `limits[]` | What this test cannot tell its reader, as codes: `one_run`, `invented`, `as_it_is_now`, `earlier_rows_kept`, `not_copied`, `no_memory`, `not_delivered` |
+
+### The estimate
+
+`GET agents/{id}/estimate`. Everything in it is worked out, and `estimated` is always true. How is in
+`06-financial-integrity.md`, "The estimate is not part of the report".
+
+| Field | Meaning |
+|---|---|
+| `version`, `model` | The newest version, and the model its newest test used. `model` is null while there is no test to go by |
+| `tests`, `left_out` | How many finished tests of that version it rests on; how many were left out because they used another model or reported no tokens |
+| `month` | `{"from", "to", "timezone", "runs"}`: the next calendar month on the timetable's clock, and how often its time comes in it. Null for an agent that a person starts |
+| `tokens` | The mean of one run: `input_tokens`, `output_tokens`, `cache_read`, `cache_write`. Null with no test |
+| `seconds` | `{"count", "median", "longest"}` over the same tests |
+| `money` | `{"currency", "run", "month", "rate"}`, or null when no rate is entered for the model. `run` and `month` are `{"mean", "least", "most"}`; `month` is null where there is no timetable |
 
 An agent's `can` has three more entries: `test` (the caller may start one), `tests` (the caller may read them) and
 `stop` (the caller may stop a run or a test that is under way: the owner and admins).
