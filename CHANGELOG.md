@@ -5,6 +5,8 @@ migrations are applied automatically on start-up and are never rewritten once re
 
 ## Unreleased
 
+## 1.7.0 — 2026-12-29
+
 ### Added
 
 - **Agents' runs can be deleted after an age an admin sets.** Agent Studio → Rules → "How long runs are kept". Nothing
@@ -50,6 +52,106 @@ migrations are applied automatically on start-up and are never rewritten once re
   nothing set, each keeps the value it had. A value outside its range is brought into it and logged. The ranges are
   in `docs/agent-studio/14-deployment.md`. The pages and the messages say the values that are set, and a run or a
   test that was ended for its time says how long it had.
+
+- **What changed in receivables and payables since the month end before.** Beside the ageing at a date, the Receivables
+  and Payables pages and the assistant's `ageing_report` (with `changes`) now give, for each party and in total,
+  opening, invoiced, settled and closing, the change in each age group, and the invoices or bills that moved into an
+  older group, each with its journal entry. Opening plus invoiced less settled is closing to the cent, also for
+  amounts with three decimals and for reversals posted as a minus on the same side. A party whose open documents and
+  unapplied payments cancel out is now listed in months without movement too (#258).
+
+- **What an agent will cost, before it is switched on.** From the tests of an agent's newest version the Desk
+  estimates the next month: the runs of its timetable, the tokens and the price of each, and how long one takes. It
+  says how many tests, which model and which rate it rests on. With no rate entered it gives the tokens and no price.
+
+- **An agent file can be signed, and the Desk says what the signature comes to.** A file may carry an Ed25519
+  `signature` over what it says. The catalog and "Start from a file" show *Signed by {publisher}* only when the
+  signature is that of a key the operator set for that publisher in `DESK_STUDIO_TRUSTED_PUBLISHERS`. A file signed
+  with a key the Desk does not hold is shown as signed with a key it does not trust, and a file changed after it
+  was signed, or signed by somebody else under a trusted publisher's name, is shown as failing its check. A
+  signature gives a file no ability and no permission. A key in the setting that is not an Ed25519 public key
+  stops the engine at its start, naming the publisher. How to sign a file:
+  `docs/agent-studio/07-agent-configuration-schema.md`, "Signing an agent file". Thanks to @devsumaiyask (#134).
+
+- **`agent sign` and `agent verify` on the engine's command line.** `python -m desk_engine agent sign <file> --key
+  <private key>` signs an agent file over the bytes a Desk checks, so a publisher no longer copies Python out of the
+  documentation to get them right. It never prints or writes the private key and refuses a key file that other people
+  can read. `agent verify <file> [--publisher-key=<key>]` prints whether a Desk would find the file verified,
+  untrusted, invalid or unsigned, and why, and exits 0 only when it is verified (#249).
+
+- **A fixed-asset register in the month-end close.** The close rebuilds what was bought, sold and credited from the ledger,
+  each line with the entry it came from, and compares the depreciation charged, month by month and in total, with what the
+  register works out. A person sets the method and life of each class, and it is kept with who set it; until then nothing is
+  worked out. A difference is shown, and no entry is proposed from it (#257).
+
+- **A cash runway review in the Agent Studio catalog.** Once a month it says how long the cash lasts at the average of
+  the last three months and at the last month's rate alone, and why the two differ, so that one good month in the
+  average does not hide a fast burn. It only reads (#133).
+
+- **The month-end close finds one bank line that is several in the ledger, and the reverse.** A deposit recorded as five
+  receipts, or a payment the bank made in three transfers, is proposed with its lines and their sum, for a person to accept
+  or undo. The Desk never accepts one. The sum has to be exact, within a number of days a person can set; when lines add up
+  in two ways, both are shown and none is proposed. An acceptance is kept with the month and ends in sight when one of its
+  lines changes. The matching of one line to one gives the same pairs and is faster in a large month
+  (#255).
+
+- **Prepayments in the month-end close.** A cost paid once for several months is noticed, and the close proposes the
+  month's share as an entry, with the invoice it comes from, the months it covers, the words they were read from and the
+  months left. A cost charged in full first has the part of its later months moved to prepayments. A period the line does
+  not say clearly is asked for and never assumed, and nothing is an entry until a person approves it (#256).
+
+- **What an import changed in months already closed.** When a ledger is uploaded, synced or pushed again, the month-end
+  close lists the entries that were added, removed or changed in each closed month, with the effect on revenue, profit
+  and cash and the lines that differ. The list of closes marks the month, the upload says so at once, and
+  `close.ledger_changed` goes to the audit log and to webhooks. The closed month keeps its figures (#224).
+
+- **Bank statements with German and Italian headings.** `Buchungstag`, `Verwendungszweck`, `Betrag`, `Soll`, `Haben` and `Data contabile`, `Descrizione`, `Importo`, `Dare`, `Avere` are read like the headings of the other languages, in the close and by the assistant.
+
+- **Amounts grouped in lakh and crore settle how a file is read.** `1,23,456.00` now counts as a figure with a decimal
+  point. A file that has it beside `12,500` no longer warns that nothing shows the decimal mark, and in a file with
+  semicolons, or beside `12.500`, the column is no longer imported as text. A money column that groups some figures in
+  lakh and others in thousands (`1,23,456.00` and `1,234,567.00`) is refused, with one figure of each named (#230).
+
+- **Property-based tests for the ledger's figures.** Generated ledgers now check on every build that the balance
+  sheet balances, cash reconciles, profit agrees with the balance sheet, the order of the lines does not matter and
+  the assistant's tools give the figures the pages give. The four cases found where they do not are reported as
+  issues (#209 to #212): three are fixed and kept as tests, and the one still open is kept as a test expected to
+  fail (`docs/TESTING.md`).
+
+- **Tables inside text PDFs are read as tables.** A supplier statement, an aged list or a trial balance in a PDF
+  that has a text layer is split into its prose and its tables: one row to a line, the header row repeated in every
+  passage, and the short line above the table kept as its name. Amounts set to the right stay under their own
+  heading whatever their length. Where the places on the page do not settle which column a figure is in (a column
+  with no heading, cells that run over several lines, a turned page), the page stays the plain text it was
+  (`docs/KNOWLEDGE.md`). Thanks to @devsumaiyask (#132).
+
+- **The independent reviewer can be measured.** 42 invented files, half of them clean and half with one planted error
+  whose place and kind are written down, go through the app's own builder and reviewer.
+  `python -m tests.reviewer_eval --base-url <url> --model <model>` counts the errors a model finds and its false
+  alarms, for each kind of error, and names the model, the date and the run. Every build runs the scoring with replies
+  written by hand; they prove the scoring, and no model has been measured yet (`docs/FILES.md`, "Measuring the
+  reviewer"; #248).
+
+- **A bank account on each sheet.** The month-end close lists the statement sheets it read and the sheets it skipped.
+  Choose a bank account for each statement, or leave out sheets from other months. Oversight shows the totals.
+  The assistant and close pack show each reconciliation separately.
+
+- **A tool call a local model writes badly is repaired or asked for again.** Quotes round a number, a list, or a true or
+  false, single quotes and a comma before a closing bracket are put right, and the repaired call is what is stored, shown
+  to an approver and run. A missing argument, a call cut off half-way or a value such as `USD 1.00` for a rate is never
+  filled in: the model is told once what is wrong, and if its next call of that tool is wrong too the run ends and says
+  that the model could not call it. `desk_tool_call_form_total` counts each of these by model.
+
+- **The engine's tests run on Windows in CI.** A new job in `build.yml` runs the whole suite on Windows for every push to
+  `main` and every pull request, and its summary counts the tests skipped there and gives their reasons.
+  `docs/TESTING.md` says what runs where.
+
+### Changed
+
+- **The changelog is written one file per change.** A pull request adds a file to `changelog.d/` and leaves
+  `CHANGELOG.md` alone, so two pull requests no longer conflict over it; a release gathers the files
+  (`python scripts/changelog.py release <version>`). CI checks the files and refuses an edit to `CHANGELOG.md`
+  outside a release branch.
 
 ### Fixed
 
@@ -101,6 +203,132 @@ migrations are applied automatically on start-up and are never rewritten once re
   semicolons between the fields. `0.125` is no longer read as 125, nor `1.200,00 €` as 1.2. A file with nothing but
   three decimals after a comma (`12,500` for twelve and a half) now needs **Decimal separator** set. The assistant says
   when nothing in the file settled it.
+
+- **The figure check reads figures written in Arabic.** Arabic-Indic and Persian digits, `٫` and `٬`, and the words for
+  thousand, million and billion are read as `12,500.75`, `45k` and `1.2m` are. Before, a correct figure could be marked
+  because only a part of it was read, and a small one with a word after it, such as `٤٥ ألف`, was not checked at all.
+
+- **Arabic PDF reading order.** Arabic text-layer PDFs are extracted in reading order, with Latin identifiers and
+  numbers in mixed lines kept in their written order.
+
+- **The assistant's arithmetic no longer rounds a small figure away.** A fee of 45 on 12,000 was answered as `0.00`, and
+  a tax rate of 0.0825 was written back as `0.08`. A result below ten is now also given to four
+  significant figures, in the text and in the table, and the values are shown with the decimals they have.
+
+- **AVERAGE, MIN and MAX leave blank cells out, as Excel does.** The Desk counted a blank as zero, so the average of 10
+  and a blank cell was 5 on the page and in a report's text and 10 in the Excel file. An average of blank cells only is
+  now blank in the file too, where it showed `#DIV/0!`.
+
+- **A card payment at a coffee shop is no longer proposed as a bank charge.** The month-end close looked for "fee",
+  "charge" and "interest" anywhere in a statement line, so "coffee", "feed" and "recharge" became entries to bank
+  charges. The words now have to stand by themselves.
+
+- **The order of a bank statement's lines no longer changes what is left unmatched.** With several lines of one amount,
+  a statement printed newest first could leave a different line than the same one printed oldest first, in the
+  assistant's comparison and in the month-end close. Property tests now hold every match to this, and to using each
+  line once, adding up on each side and staying on its own bank account.
+
+- **A bill paid on the day it is dated.** Whether the payment counted as operating or investing cash flow depended on which of the two came first in the ledger file. Bills of a day are now read before the payments of that day.
+
+- **A budget's amounts written as text are read as they are meant.** `12.500,00` in a Spanish or French budget was read
+  as 12.50, `Rs. 500` as 0.50, and `500-` and `$(1,200)` lost their minus sign. The file's own total was read the same way,
+  so its check could still pass. The decimal mark is now settled for the column, as it is for an import.
+
+- **The bundled engine is verified after it is built.** CI checks on macOS, Windows and Linux that the packaged engine can create a workspace, import a sample ledger and return the expected financial overview.
+
+- **Depreciation ends on the salvage value, and break-even is not one unit too high.** Each year of a straight-line or
+  sum-of-years schedule was rounded by itself, so 1,000 over seven years ended at a book value of -0.02. The last year
+  now takes what is left. Break-even units are worked out in decimals: 110 of fixed costs at a price of 21.49 and a cost
+  of 7.74 is 8 units, and was given as 9.
+
+- **The cash runway KPI and the cash runway tool give one answer.** The KPI was negative when the bank was overdrawn,
+  and in the millions of months when a cent or so had left it; the Overview and the assistant said 0 and not burning.
+  The KPI now says so too. In a formula, `IFPOS(x, n)` counts `x` only when it is more than `n`.
+
+- **A cost centre no longer counts payments of older bills as its own.** Bills from before its start date were left out
+  when the supplier's payments were set against bills, so a payment of an old bill was shown as paying one of the cost
+  centre's. Paid and unpaid now take the older bills into account; the cost itself does not change.
+
+- **The Agent Studio browser test no longer fails by chance.** It left a dashboard and came back so fast that a slow build
+  machine never drew the page again, and then waited for a button that could not appear.
+
+- **The desktop app on Windows.** The engine imported a module that Windows does not have and stopped before it was
+  ready, so the app could not open. Behind that, no time zone was known, so a workspace could not be created, and
+  files kept on the computer were listed under names that could not be read back. All three work now, and CI starts
+  each system's bundled engine before packaging it. On macOS the engine's memory metric was 1,024 times too high.
+
+- **The close reads books whose entry numbers start again each month.** Entries of different months with the same number
+  were taken for one, so a customer who was not invoiced this month was not pointed out, and an accrual could name the
+  wrong account to credit. An entry is now known by its date and its number, as for prepayments.
+
+- **A new forecast can be created on books with old unpaid invoices.** It starts from the latest DSO, DIO and DPO, and
+  one above 720 days was refused, so no draft was made. It now starts from 720 days, the most a forecast takes, and
+  says so: the days the ledger shows, and what the first month's cash would be with them. Old receivables brought down
+  to 720 days show as cash coming in.
+  Property tests hold every projected month to a balance sheet that balances and to cash that moves by its flows.
+
+- **IRR and XIRR.** Dated cash flows that have several rates of return are found to have them in whatever order they are
+  given: out of date order, two rates could be answered as `n/a`. A series of several hundred periods gets its IRR
+  where the search used to stop with "Result too large".
+
+- **KPI formulas that ask for too much.** A formula with many functions inside one another could keep the server busy for hours and is now worked out at once, more than 32 minus signs in a row are refused, and a result too large to be a figure gives no value. Ten thousand generated formulas are tried on every build.
+
+- **Books whose entry numbers start again each month are read right.** Entries of different months with the same number
+  were taken for one, which made cash in and out, operating cash flow, burn, the weekly cash forecast, cost centre cash and
+  the page of an entry wrong for such books. A number found in several months is now an entry in each of them when each
+  month's lines balance by themselves; an entry with lines on both sides of a month end stays one.
+
+- **A ledger uploaded with the template keeps its decimal comma and its date order.** `1.250,50` was read as 1.25 and
+  `02/01/2026` always as 2 January, also in a file that writes the month first. Debit and credit were misread alike, so
+  the entries still balanced. Both are now found from the whole file.
+
+- **Long model lists are no longer cut at 500.** A provider that lists more, such as a router, lost every model after
+  the first 500 in alphabetical order; up to 5,000 are now kept.
+
+- **A negative in brackets with its currency outside them is read.** `$(1,234.50)` and `(500) SAR` came back as nothing,
+  so the cell was empty in the dataset, or the whole column became text. `kr. 500` was read as 0.50 and is now 500.
+
+- **A conversation keeps its order on Windows.** The clock moved in steps of about 16 ms there, so a tool's result could
+  be stored with the same time as the call it answers and be sent to the model before it. No two moments are the same now.
+
+- **An invoice or a bill paid on its own day is settled whichever comes first in the file.** In a ledger exported newest
+  first, the payment stood above its document: the ageing showed the document as open and overdue beside a payment
+  that belonged to nothing, and the days customers take to pay came out too long in the year in review. The
+  thirteen-week cash forecast now counts such a payment in a party's history too.
+
+- **Weekly and fortnightly payroll in the 13-week cash forecast.** Months with four and with five paydays differ by more
+  than 20%, so such pay was named as left out and the closing balances ignored it. Payments made every 7 or 14 days
+  through the last three months are now carried on those days at the latest amount, also where each month happened to
+  have two paydays and the third one of a later month was missed. Monthly and quarterly payments are carried as before
+  (docs/FORECASTING.md).
+
+- **Period columns turned into rows keep the file's date order.** Headings such as `02/01/2026` were always read day
+  first, so in a month-first file February's figures went to 2 January, whatever the date setting said. Figures in a
+  column with some words in it now use the file's decimal mark too: `2,5` became 25.
+
+- **A company that owes more than it owns no longer gets a "good" for debt to equity.** With negative equity the ratio
+  turned negative, which is below any limit. Debt to equity, return on equity and net debt to EBITDA now have no value
+  when the equity or EBITDA they divide by is zero or negative, on the page and in the assistant's answers, and
+  negative equity counts against the health score with its own reason.
+
+- **The assistant's bank reconciliation no longer loses amounts it finds as text.** In a statement with dashes in its
+  empty cells, `500.00-`, `500.00 DR` and `$500.00` counted as nothing, so the movement was left out and showed up as a
+  difference. They are now read as an import reads them.
+
+- The scorecard test now counts database connections from the first call with the same pool size on every runner. This avoids a false failure when Windows starts another worker late.
+
+- **A workflow step that takes no time says so.** A step done in under half a millisecond showed no duration in the
+  run's timeline. It now shows `0 ms`.
+
+- On a busy machine the assistant's read-only tools could open many more database connections than they need. Each worker thread now keeps one thread for the work a tool hands on.
+
+- **Cash flow when one entry covers several suppliers.** A payment run, or a bill entry with two suppliers on it, was classed wholly by the first line's supplier, so operating and investing cash flow depended on the order of the lines. Each supplier's part now takes that supplier's own mix.
+
+- **The engine's tests pass on Windows.** Eleven failed there because of the tests themselves: databases still open when
+  their folder was deleted, file modes that Windows does not keep, and sample files whose line endings Git changed on
+  checkout. The two checks of file modes are skipped on Windows, with the reason.
+
+- **A statement line whose description runs over two rows.** The second row was dropped and half the description lost; it is now part of the line. A row whose balance moved with no amount on it is counted among the rows that could not be read.
 
 ## 1.6.0 — 2026-12-20
 
