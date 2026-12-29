@@ -227,6 +227,14 @@ class Matching(unittest.TestCase):
         self.assertEqual((lines[0]["date"], lines[0]["out"], lines[0]["balance"]), ("2026-10-03", 1250.5, -40.0))
         self.assertEqual(statement_balances(lines, "2026-10"), (1210.5, -40.0, "2026-10-03"))
 
+    def test_an_amount_left_as_text_is_read_as_an_import_reads_it(self) -> None:
+        # a dash in the empty cells keeps the column as text; an amount that is not understood would count as nothing
+        written = ["500.00-", "$500.00", "500.00 DR", "SAR 500.00", "1,500.00"]
+        lines, _ = statement_lines([["2026-10-03", w, "-"] for w in written], {"date": 0, "money_out": 1, "money_in": 2})
+        self.assertEqual([(x["out"], x["in"]) for x in lines], [(500.0, 0.0)] * 4 + [(1500.0, 0.0)])
+        lines, _ = statement_lines([["2026-10-03", w] for w in ("500.00 CR", "500.00 DR", "30.00-")], {"date": 0, "amount": 1})
+        self.assertEqual([(x["in"], x["out"]) for x in lines], [(500.0, 0.0), (0.0, 500.0), (0.0, 30.0)])
+
 
 class WhatIf(Base):
     def test_a_missing_cost_lowers_profit_and_a_removed_duplicate_raises_it(self) -> None:
