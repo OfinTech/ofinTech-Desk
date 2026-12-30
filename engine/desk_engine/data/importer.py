@@ -18,7 +18,17 @@ MAX_ROWS = 200_000
 MAX_COLS = 200
 
 _NUM_CLEAN = re.compile(r"[\s '’]")
-_CURRENCY = re.compile(r"^[A-Z]{3}\s*|\s*[A-Z]{3}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr\.?|zł|Rp\.?|RM|S\$|A\$|C\$")
+# The codes that may stand in front of an amount: ISO 4217, the ones lately withdrawn, and the short forms people write
+# instead. Not any three letters: "INV-1001" is the number of an invoice and not minus one thousand and one.
+_CODES = (
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF "
+    "CHF CLF CLP CNH CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ "
+    "GYD HKD HNL HRK HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR "
+    "LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK "
+    "PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SLL SOS SRD SSP STN SVC SYP SZL THB TJS "
+    "TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG ZWL"
+    " CFA DHS NIS NTD RMB STG").split()
+_CURRENCY = re.compile(rf"^(?:{'|'.join(_CODES)})\s*|\s*[A-Z]{{3}}$|[$€£¥₹₩₺₪₦₱฿₫₴₸₽﷼]|R\$|CHF|kr\.?|zł|Rp\.?|RM|S\$|A\$|C\$")
 _EU_NUMBER = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 _US_NUMBER = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+\.\d+$")
 # Lakh and crore grouping, as India, Pakistan, Nepal and Bangladesh write it: three digits, then pairs. "1,23,456.00"
