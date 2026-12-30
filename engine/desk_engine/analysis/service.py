@@ -82,14 +82,15 @@ class Analysis:
         stamp = self.engine.db.one("SELECT MAX(updated_at) AS r FROM account_roles WHERE workspace_id = ? AND "
                                    "dataset_id = ?", (ws_id, did))
         plan = self._plan(ws_id, did)
-        key = (ws_id, did, gl["refreshed_at"], stamp["r"] if stamp else None, plan["id"] if plan else None)
+        currency = self.engine.db.scalar("SELECT base_currency FROM workspaces WHERE id = ?", (ws_id,))
+        key = (ws_id, currency, did, gl["refreshed_at"], stamp["r"] if stamp else None, plan["id"] if plan else None)
         if key in self._cache:
             return self._cache[key]
         _, lines = self.engine.costcentres.lines(ws_id, did)
         chosen = self._roles(ws_id, did)
         roles = {k: v["role"] for k, v in chosen.items()}
         opening, opening_info = opening_from_balance_sheet(lines, self._companion(ws_id, gl, "Balance sheet") or [])
-        led = Ledger(lines, roles, opening=opening)
+        led = Ledger(lines, roles, opening=opening, currency=currency)
         led.snapshot["ar_overdue_pct"] = _overdue(self._companion(ws_id, gl, "Invoices"))
         led.snapshot["ap_overdue_pct"] = _overdue(self._companion(ws_id, gl, "Bills"))
         if plan and plan["result"]:
@@ -284,7 +285,7 @@ class Analysis:
             led, _ = self.load(ws_id, f["dataset_id"])
             res = fc.project(led, f["assumptions"], f["start_month"], f["months"])
             ref = fc.reference(fc.history(led, "revenue")[: len([m for m in led.months if m < f["start_month"]])],
-                               f["months"])
+                               f["months"], led.places)
             sets |= {"approved_by": user_id, "approved_at": now(), "result": dumps(res | {"reference": ref})}
         if to == "archived":
             sets["is_plan"] = 0
@@ -336,12 +337,12 @@ class Analysis:
             months = int((preview or {}).get("months", f["months"]))
             res = await asyncio.to_thread(fc.project, led, a, start, months)
             hist = fc.history(led, "revenue")[: len([m for m in led.months if m < start])]
-            res["reference"] = await asyncio.to_thread(fc.reference, hist, months)
+            res["reference"] = await asyncio.to_thread(fc.reference, hist, months, led.places)
             acc = None
         hist_months = [m for m in led.months if m < res["start"]][-12:]
-        actual = {"months": hist_months, "revenue": [round(led.flows["revenue"].get(m, 0.0), 2) for m in hist_months],
-                  "net_profit": [round(led.flows["net_profit"].get(m, 0.0), 2) for m in hist_months],
-                  "cash": [round(led.stocks["cash"].get(m, 0.0), 2) for m in hist_months]}
+        actual = {"months": hist_months, "revenue": [round(led.flows["revenue"].get(m, 0.0), led.places) for m in hist_months],
+                  "net_profit": [round(led.flows["net_profit"].get(m, 0.0), led.places) for m in hist_months],
+                  "cash": [round(led.stocks["cash"].get(m, 0.0), led.places) for m in hist_months]}
         siblings = [x for x in self.list_forecasts(ws_id) if x["group_id"] == f["group_id"]]
         return {"forecast": f, "result": res, "actual": actual, "accuracy": acc, "siblings": siblings,
                 "ledger": meta["ledger"], "methods": sorted(fc.METHODS), "lines": fc.LINES}

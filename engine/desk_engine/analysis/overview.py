@@ -14,8 +14,10 @@ reporting month travels with every step.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from ..currency import decimals, half_unit, rounding
 from ..db import loads
 from ..errors import Invalid, NotFound
 from .kpis import Evaluator
@@ -48,12 +50,8 @@ HEALTH_SIGNALS: list[tuple[str, bool, float, float]] = [
 ]
 
 
-def _r(v: float | None) -> float | None:
-    return None if v is None else round(v, 2)
-
-
-def _pct(now: float | None, before: float | None) -> float | None:
-    if now is None or before is None or abs(before) < 0.005:
+def _pct(now: float | None, before: float | None, threshold: float) -> float | None:
+    if now is None or before is None or abs(before) < threshold:
         return None
     return round((now - before) / abs(before), 4)
 
@@ -125,6 +123,8 @@ class Overview:
                  dataset_id: str | None = None) -> dict[str, Any]:
         ev, meta, i = self._load(ws_id, month, dataset_id)
         led = ev.ledger
+        money = rounding(workspace.get("base_currency"))
+        threshold = half_unit(decimals(workspace.get("base_currency")))
         months = led.months
         m = months[i]
         prev = months[i - 1] if i >= 1 else None
@@ -147,13 +147,13 @@ class Overview:
         def measure(name: str) -> dict[str, Any]:
             kind = "stock" if name in ("cash", "receivables", "payables", "working_capital") else "flow"
             now, before, yoy = val(name, m), val(name, prev), val(name, last_year)
-            out = {"value": _r(now), "previous": _r(before), "change": _pct(now, before),
-                   "last_year": _r(yoy), "change_year": _pct(now, yoy), "series": [_r(val(name, x)) for x in window]}
+            out = {"value": money(now), "previous": money(before), "change": _pct(now, before, threshold),
+                   "last_year": money(yoy), "change_year": _pct(now, yoy, threshold), "series": [money(val(name, x)) for x in window]}
             if kind == "flow":
-                out["ytd"] = _r(sum(val(name, x) or 0.0 for x in ytd_months))
+                out["ytd"] = money(sum(val(name, x) or 0.0 for x in ytd_months))
             if name in plan:
-                out["plan"] = _r(plan[name].get(m))
-                out["plan_ytd"] = _r(sum(plan[name].get(x, 0.0) for x in ytd_months if x in plan[name])) if kind == "flow" else None
+                out["plan"] = money(plan[name].get(m))
+                out["plan_ytd"] = money(sum(plan[name].get(x, 0.0) for x in ytd_months if x in plan[name])) if kind == "flow" else None
             return out
 
         headline = {name: measure(name) for name in ("revenue", "expenses", "net_profit", "cash", "ocf", "fcf", "receivables", "payables")}
@@ -165,7 +165,7 @@ class Overview:
         by_id = {c["id"]: c for c in cards}
         health = self._health(cards, headline, by_id)
         risks = self._risks(by_id, meta, health["signals"])
-        insights = self._insights(led, months, i, headline, by_id, plan)
+        insights = self._insights(led, months, i, headline, by_id, plan, money, threshold)
         decisions = self._decisions(ws_id, meta)
         return {
             "month": m, "months": months, "ledger": meta["ledger"], "currency": workspace.get("base_currency"),
@@ -259,7 +259,8 @@ class Overview:
         return out[:8]
 
     def _insights(self, led: Ledger, months: list[str], i: int, headline: dict[str, Any], by_id: dict[str, Any],
-                  plan: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
+                  plan: dict[str, dict[str, float]], money: Callable[[float | None], float | None],
+                  threshold: float) -> list[dict[str, Any]]:
         """Plain facts from the ledger, each with the figures it rests on. Not a model's opinion."""
         m = months[i]
         out: list[dict[str, Any]] = []
@@ -280,8 +281,8 @@ class Overview:
                 if base > 0 and now - base > 0 and (best is None or now - base > best[1]):
                     best = (role, now - base, base, now)
             if best and best[1] / best[2] >= 0.15:
-                out.append({"kind": "expense_up", "measure": best[0], "value": _r(best[3]), "average": _r(best[2]),
-                            "change": _pct(best[3], best[2]), "link": f"overview/breakdown/{best[0]}"})
+                out.append({"kind": "expense_up", "measure": best[0], "value": money(best[3]), "average": money(best[2]),
+                            "change": _pct(best[3], best[2], threshold), "link": f"overview/breakdown/{best[0]}"})
         days = (by_id.get("days_cash") or {}).get("value")
         if days is not None:
             out.append({"kind": "days_cash", "days": round(days), "cash": headline["cash"]["value"]})
@@ -292,8 +293,8 @@ class Overview:
         if conc.get("value") is not None:
             out.append({"kind": "concentration", "share": conc["value"]})
         if "revenue" in plan and plan["revenue"].get(m) and rev.get("value") is not None:
-            out.append({"kind": "plan_variance", "value": rev["value"], "plan": _r(plan["revenue"][m]),
-                        "change": _pct(rev["value"], plan["revenue"][m])})
+            out.append({"kind": "plan_variance", "value": rev["value"], "plan": money(plan["revenue"][m]),
+                        "change": _pct(rev["value"], plan["revenue"][m], threshold)})
         return out[:6]
 
     def _decisions(self, ws_id: str, meta: dict[str, Any]) -> list[dict[str, Any]]:
@@ -339,6 +340,7 @@ class Overview:
     def profitability(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         ev, meta, i = self._load(ws_id, month)
         led = ev.ledger
+        money = rounding(workspace.get("base_currency"))
         months = led.months
         m = months[i]
         prev = months[i - 1] if i >= 1 else None
@@ -349,12 +351,12 @@ class Overview:
         lines = []
         for name, kind, drill in PL_LINES:
             v = led.value(name, m) or 0.0
-            lines.append({"measure": name, "kind": kind, "drillable": drill, "value": _r(v),
-                          "previous": _r(led.value(name, prev)) if prev else None,
-                          "last_year": _r(led.value(name, last_year)) if last_year else None,
-                          "ytd": _r(self._sum(led, name, ytd)),
-                          "plan": _r(plan[name].get(m)) if name in plan else None,
-                          "plan_ytd": _r(sum(plan[name].get(x, 0.0) for x in ytd)) if name in plan else None,
+            lines.append({"measure": name, "kind": kind, "drillable": drill, "value": money(v),
+                          "previous": money(led.value(name, prev)) if prev else None,
+                          "last_year": money(led.value(name, last_year)) if last_year else None,
+                          "ytd": money(self._sum(led, name, ytd)),
+                          "plan": money(plan[name].get(m)) if name in plan else None,
+                          "plan_ytd": money(sum(plan[name].get(x, 0.0) for x in ytd)) if name in plan else None,
                           "accounts": len(led.by_account.get(name, {}).get(m, {})) if drill else 0})
         rev = led.value("revenue", m) or 0.0
         return {"month": m, "months": months, "previous": prev, "last_year": last_year, "fiscal_year_start": fy_first,
@@ -367,6 +369,8 @@ class Overview:
             raise NotFound("That line has no accounts behind it.")
         ev, meta, i = self._load(ws_id, month)
         led = ev.ledger
+        money = rounding(workspace.get("base_currency"))
+        threshold = half_unit(decimals(workspace.get("base_currency")))
         months = led.months
         m = months[i]
         prev = months[i - 1] if i >= 1 else None
@@ -375,20 +379,21 @@ class Overview:
         total = sum(rows.values())
         items = []
         for key, v in sorted(rows.items(), key=lambda kv: -abs(kv[1])):
-            if abs(v) < 0.005 and abs(before.get(key, 0.0)) < 0.005:
+            if abs(v) < threshold and abs(before.get(key, 0.0)) < threshold:
                 continue
-            items.append({"key": key, "account": led.names.get(key, key), "value": _r(v), "previous": _r(before.get(key)) if prev else None,
-                          "change": _pct(v, before.get(key)) if prev else None,
+            items.append({"key": key, "account": led.names.get(key, key), "value": money(v), "previous": money(before.get(key)) if prev else None,
+                          "change": _pct(v, before.get(key), threshold) if prev else None,
                           "share": round(v / total, 4) if total else None,
                           "lines": sum(1 for ln in led.lines if ln["date"][:7] == m and account_key(ln["account_code"], ln["account"]) == key)})
         return {"month": m, "months": months, "measure": measure, "currency": workspace.get("base_currency"),
-                "provenance": self._provenance(meta), "total": _r(total),
-                "previous_total": _r(sum(before.values())) if prev else None, "items": items}
+                "provenance": self._provenance(meta), "total": money(total),
+                "previous_total": money(sum(before.values())) if prev else None, "items": items}
 
     def transactions(self, ws_id: str, workspace: dict[str, Any], measure: str, key: str, month: str | None = None,
                      limit: int = 500) -> dict[str, Any]:
         ev, meta, i = self._load(ws_id, month)
         led = ev.ledger
+        money = rounding(workspace.get("base_currency"))
         m = led.months[i]
         income = measure in ("revenue", "other_income")
         rows = []
@@ -400,16 +405,18 @@ class Overview:
             v = -amt if income else amt
             total += v
             rows.append({"row": ln.get("row"), "date": ln["date"], "entry": ln["entry"], "type": ln.get("type"),
-                         "description": ln.get("description"), "party": ln.get("party"), "debit": _r(ln["debit"]),
-                         "credit": _r(ln["credit"]), "amount": _r(v)})
+                         "description": ln.get("description"), "party": ln.get("party"), "debit": money(ln["debit"]),
+                         "credit": money(ln["credit"]), "amount": money(v)})
         rows.sort(key=lambda r: (r["date"], r["entry"], r["row"] or 0))
         return {"month": m, "months": led.months, "measure": measure, "key": key, "account": led.names.get(key, key),
-                "currency": workspace.get("base_currency"), "provenance": self._provenance(meta), "total": _r(total),
+                "currency": workspace.get("base_currency"), "provenance": self._provenance(meta), "total": money(total),
                 "count": len(rows), "rows": rows[:limit]}
 
     def entry(self, ws_id: str, workspace: dict[str, Any], entry: str, month: str | None = None) -> dict[str, Any]:
         ev, meta, _ = self._load(ws_id, month)
         led = ev.ledger
+        money = rounding(workspace.get("base_currency"))
+        threshold = half_unit(decimals(workspace.get("base_currency")))
         lines = [ln for ln in led.lines if ln["entry"] == entry]
         if not lines:
             raise NotFound("That journal entry was not found in the ledger.")
@@ -425,9 +432,9 @@ class Overview:
         return {"entry": entry, "date": min(ln["date"] for ln in lines), "type": lines[0].get("type"),
                 "currency": workspace.get("base_currency"), "provenance": self._provenance(meta),
                 "lines": [{"row": ln.get("row"), "date": ln["date"], "account_code": ln["account_code"], "account": ln["account"],
-                           "role": led.role_of(ln), "debit": _r(ln["debit"]), "credit": _r(ln["credit"]),
+                           "role": led.role_of(ln), "debit": money(ln["debit"]), "credit": money(ln["credit"]),
                            "description": ln.get("description"), "party": ln.get("party"), "tags": ln.get("tags")} for ln in lines],
-                "balanced": abs(sum(ln["debit"] - ln["credit"] for ln in lines)) < 0.005,
+                "balanced": abs(sum(ln["debit"] - ln["credit"] for ln in lines)) < threshold,
                 "source": {"dataset_id": did, "name": ds["name"] if ds else None, "kind": ds["source"] if ds else None,
                            "refreshed_at": ds["refreshed_at"] if ds else None, "rows": ds["row_count"] if ds else None},
                 "audit": [{"action": a["action"], "by": a["user_name"], "at": a["created_at"], "detail": loads(a["detail"], None)}

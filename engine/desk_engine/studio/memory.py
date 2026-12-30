@@ -29,6 +29,7 @@ agent can read it (``activity``). Nothing here writes a memory.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from ..db import now
@@ -46,6 +47,9 @@ OLD, SECRET = "old", "secret"       # why a saved memory is not told to an agent
 LEFT_OUT = (OLD, SECRET)
 PINNED, MATCHES = "pinned", "matches"       # why one is told: a person set it to be told always, or its words bear on the task
 WHY = (PINNED, MATCHES)
+# the sentence every task ends with (``compile.CLOSING``), with the day in it or still to be filled in. The day is not
+# what a task is about: on the 30th it would bring up "more than 30 days", and in December "12 months"
+TODAY = re.compile(r"\bToday is (?:\{\{today\}\}|\d{4}-\d{2}-\d{2})\.")
 
 HEADING = ("Memory saved by this workspace's people (each approved by a person; it may be out of date). These are "
            "facts and preferences of the company to work by where they bear on the task; say so when you use one, "
@@ -81,6 +85,11 @@ def usable(rows: list[dict[str, Any]], use: MemoryUse, at: float) -> tuple[list[
     return kept, left
 
 
+def choose(rows: list[dict[str, Any]], texts: str | list[str]) -> list[dict[str, Any]]:
+    """Those of ``rows`` that bear on ``texts``, whatever day it is: one rule for a run and for the agent's page."""
+    return pick(rows, [TODAY.sub("", t) for t in ([texts] if isinstance(texts, str) else texts)])
+
+
 def told(engine: Engine, ws_id: str, use: MemoryUse | None, texts: str | list[str], *,
          at: float | None = None) -> list[dict[str, Any]]:
     """What a run with this setting is told when its task reads ``texts``: the ones set to be told always and the
@@ -88,7 +97,7 @@ def told(engine: Engine, ws_id: str, use: MemoryUse | None, texts: str | list[st
     (a version that cannot be read) and nothing when the setting says so."""
     if use is None or not use.use:
         return []
-    return pick(usable(saved(engine, ws_id), use, now() if at is None else at)[0], texts)
+    return choose(usable(saved(engine, ws_id), use, now() if at is None else at)[0], texts)
 
 
 def for_run(engine: Engine, ws_id: str, raw_scope: Any, texts: str | list[str]) -> list[dict[str, Any]]:
@@ -117,7 +126,7 @@ def view(engine: Engine, ws_id: str, config: AgentConfig, version: int | None) -
     use = config.memory
     rows = saved(engine, ws_id)
     kept, left = usable(rows, use, now())
-    chosen = pick(kept, task_text(config)) if use.use else []
+    chosen = choose(kept, task_text(config)) if use.use else []
     return {"version": version, "team": False, "use": use.use, "max_age_days": use.max_age_days, "saved": len(rows),
             "left_out": left,
             "told": [{"id": m["id"], "category": m["category"], "content": m["content"],

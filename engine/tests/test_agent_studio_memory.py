@@ -30,6 +30,7 @@ import desk_engine
 from desk_engine.errors import Invalid
 from desk_engine.memory import MAX_IN_PROMPT, MAX_PINNED, secret_in
 from desk_engine.studio import learning, memory as agent_memory, sample, schedule
+from desk_engine.studio.compile import CLOSING, task_text
 from desk_engine.studio.config import MEMORY_DAYS_MAX, AgentConfig, MemoryUse
 
 from .test_agent_studio_approvals import ORIGIN, cfg
@@ -428,6 +429,22 @@ class WhatIsReadAfterwards(Remembering):
         self.assertEqual(self.account(team, run)["inputs"]["memory"], {"use": False, "max_age_days": None, "told": []})
         step = self.db.scalar("SELECT id FROM workflow_runs WHERE team_run_id = ?", (run,))
         self.assertEqual(self.account(member, step)["inputs"]["memory"]["told"][0]["content"], LIMIT)
+
+    def test_what_is_told_does_not_change_with_the_day(self) -> None:
+        # "more than 30 days" has nothing to do with a task because it runs on the 30th
+        self.remember("editor", OVERDUE)
+        self.remember("editor", "Northwind pays within 12 months.")
+        self.remember("editor", "Cost centre 05 is closed.")
+        config = AgentConfig.model_validate(cfg())
+        page = [m["id"] for m in agent_memory.view(self.engine, self.ws, config, 1)["told"]]
+        for day in ("2026-12-30", "2026-12-05", "2027-01-31"):
+            with self.subTest(day):
+                run = agent_memory.told(self.engine, self.ws, MemoryUse(), [task_text(config).replace("{{today}}", day)])
+                self.assertEqual([m["id"] for m in run], page)
+                self.assertEqual(agent_memory.told(self.engine, self.ws, MemoryUse(), CLOSING.replace("{{today}}", day)), [])
+        # a number a person wrote in the task is what the task is about
+        asked = agent_memory.told(self.engine, self.ws, MemoryUse(), "List what is 30 days late. " + CLOSING)
+        self.assertEqual([m["content"] for m in asked], [OVERDUE])
 
     def test_the_page_of_an_agent_says_what_a_run_would_be_told_now_and_who_saved_it(self) -> None:
         saved = self.remember("editor", OVERDUE, category="policy")["id"]
