@@ -92,6 +92,14 @@ class NumberMarks(unittest.TestCase):
         self.reads([("$12,500",), ("$8,000",)], [[12500.0], [8000.0]])
         self.reads([("45,50", "USD 10.50"), ("9,20", "x")], [[45.5, "USD 10.50"], [9.2, "x"]])
 
+    def test_the_number_of_a_document_is_not_an_amount(self) -> None:
+        for one, other in (("INV-1001", "INV-1002"), ("INV-0012", "INV-12"), ("INV 1001", "PAY 7"), ("INV1001", "REF1002")):
+            self.reads([(one, "10.50"), (other, "9.20")], [[one, 10.5], [other, 9.2]])
+
+    def test_a_currency_in_front_of_an_amount_is_still_read(self) -> None:
+        self.reads([("SAR 1,200.50", "SAR -80"), ("KWD12.250", "SAR-80"), ("RMB 300", "SAR (80)")],
+                   [[1200.5, -80.0], [12.25, -80.0], [300.0, -80.0]])
+
     def test_arabic_marks_say_which_they_are(self) -> None:
         self.reads([("١٢٬٥٠٠",), ("٨٬٠٠٠",)], [[12500.0], [8000.0]])
         self.reads([("١٢٣٤٫٥٠",), ("٨٬٠٠٠",)], [[1234.5], [8000.0]])
@@ -129,6 +137,19 @@ class Imports(unittest.TestCase):
         self.h = Harness()
         self.addCleanup(self.h.close)
         self.ws = self.h.setup_workspace(with_model=False)
+
+    def test_an_invoice_of_an_imported_ledger_is_found_by_its_number(self) -> None:
+        rows = ["Date,Entry,Type,Account code,Account,Account class,Debit,Credit,Description,Party,Cost centre tags"]
+        for day, number, amount in (("05", "INV-0012", 700), ("19", "INV-12", 300)):      # two series of an invented company
+            rows += [f"2026-10-{day},{number},Invoice,1100,Trade debtors,Receivable,{amount},0,Sale,Larkspur,",
+                     f"2026-10-{day},{number},Invoice,4000,Sales,Income,0,{amount},Sale,Larkspur,"]
+        up = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("gl.csv", "\n".join(rows).encode())})
+        self.h.api("POST", f"/api/w/{self.ws}/imports/{up['upload_id']}/commit",
+                   json={"name": "General ledger", "sheet": None, "header_row": 0})
+        workspace = dict(self.h.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (self.ws,)))
+        for number, amount in (("INV-0012", 700.0), ("INV-12", 300.0)):
+            found = self.h.engine.statements.ledger_entries(self.ws, workspace, entry=number)["entries"]
+            self.assertEqual([(e["entry"], e["lines"][0]["debit"]) for e in found], [(number, amount)])
 
     def test_the_data_page_previews_it_and_its_setting_wins(self) -> None:
         up = self.h.api("POST", f"/api/w/{self.ws}/imports", files={"file": ("budget.csv", self.BUDGET)})
