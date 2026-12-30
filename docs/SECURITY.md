@@ -62,7 +62,11 @@
 - A number that was read in a document, an e-mail, a person's own file or a webhook's delivery, and that no other tool
   returned, is listed under the answer as from a document or a message and not from the books. So is one worked out
   from it. The check does not know an honest number in a document from one an instruction planted there: it lists both,
-  and a person decides. The words of a memory the assistant itself proposed are the source of nothing.
+  and a person decides. The words of a memory the assistant itself proposed, or of a file it wrote, are the
+  source of nothing.
+- A number the assistant looked up and did not find is not evidence: "No entry matches “50,543.90”" repeats the
+  question. What an answer repeats of its own question is left out before its numbers are read. A number that was
+  looked up and found is in the answer again, and counts.
 - That list is in the chat. A result of an agent of the Agent Studio counts such a number as found in what the agent
   read, and is not held for it.
 

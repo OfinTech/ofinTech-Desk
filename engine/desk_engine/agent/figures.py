@@ -208,11 +208,38 @@ def is_calculator(name: str) -> bool:
 # cannot tell those two apart and does not try; it says that the figure came from a text and not from the books.
 # An MCP server's tools are not here: what they answer may well be a ledger.
 TEXT_TOOLS = {"read_document", "search_documents", "check_invoice", "inspect_file", "gmail_search", "gmail_read",
-              "webhook_events"}
+              "webhook_events", "get_file_review"}
 
-# The tool that answers with the model's own words. They are the source of nothing: a figure the model made up, or
-# took from a text, would otherwise be found in the answer to its own proposal.
-ECHO_TOOLS = {"propose_memory"}
+# The tools that answer with the model's own words: the memory it proposed, the title and the cells of a file it wrote.
+# They are the source of nothing: a figure the model made up, or took from a text, would otherwise be found in the
+# answer to its own call. Where such a figure came from is found where it was read, not where it was written.
+ECHO_TOOLS = {"propose_memory", "create_workbook", "create_report", "edit_file"}
+
+# An answer that only says what is wrong with the arguments of the call. It quotes them and has read nothing.
+_BAD_ARGUMENTS = ("Error: the arguments do not match", "Invalid query:", "Invalid widget ")
+
+
+def _words(args: Any) -> list[str]:
+    """Every text among a tool call's arguments that holds a digit."""
+    if isinstance(args, str):
+        text = args.strip()
+        return [text] if any(c.isdigit() for c in text) else []
+    if isinstance(args, (dict, list)):
+        return [w for x in (args.values() if isinstance(args, dict) else args) for w in _words(x)]
+    return []
+
+
+def without_echo(answer: str, args: Any) -> str:
+    """A tool's answer without the parts that only repeat what the call asked for.
+
+    "No entry in the general ledger matches “50,543.90”" is not a figure read in the ledger: it is the model's own
+    question. The tools put what they repeat between quotation marks, so an argument is left out where it stands there
+    alone, and nowhere else: a figure that was looked up and found is in the answer again, outside them, and counts."""
+    if answer.startswith(_BAD_ARGUMENTS):
+        return ""
+    for text in sorted(set(_words(args)), key=len, reverse=True):
+        answer = re.sub(rf"“\s*{re.escape(text)}\s*”|'\s*{re.escape(text)}\s*'", "“”", answer)
+    return answer
 
 
 def _numbers(args: Any) -> list[float]:
