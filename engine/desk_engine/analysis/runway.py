@@ -14,11 +14,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from ..currency import half_unit
 from ..errors import Invalid
 from .ledger import Ledger
 
 AVERAGE_MONTHS = 3          # the window the cash_runway KPI averages over
-NOT_BURNING = 0.005         # an average burn of up to half a cent a month is none; the KPI's formula says the same
+NOT_BURNING = 0.005         # the KPI's formula: an average burn of up to half a cent a month is none
 MAX_CHANGES = 12
 # A change to the monthly rate, by its effect on burn: a new cost raises it, a new income lowers it.
 MONTHLY = {"cost_added": 1.0, "cost_removed": -1.0, "income_added": -1.0, "income_removed": 1.0}
@@ -32,16 +33,16 @@ def add_months(month: str, n: int) -> str:
     return f"{total // 12:04d}-{total % 12 + 1:02d}"
 
 
-def position(cash: float, burn: float, month: str) -> dict[str, Any]:
+def position(cash: float, burn: float, month: str, places: int = 2) -> dict[str, Any]:
     """Cash and a monthly burn read as months of cash and the month it runs out in. Not burning: neither exists.
     An overdrawn bank has no months left, not a negative number of them.
 
     The month is the one during which the balance reaches zero: 2.4 months after the end of October is in January;
     exactly 2.0 months is the end of December."""
-    if burn <= NOT_BURNING:
-        return {"cash": round(cash, 2), "burn": round(burn, 2), "burning": False, "months_left": None, "runs_out": None}
+    if burn <= half_unit(places):
+        return {"cash": round(cash, places), "burn": round(burn, places), "burning": False, "months_left": None, "runs_out": None}
     months = max(cash, 0.0) / burn
-    return {"cash": round(cash, 2), "burn": round(burn, 2), "burning": True, "months_left": round(months, 2),
+    return {"cash": round(cash, places), "burn": round(burn, places), "burning": True, "months_left": round(months, 2),
             "runs_out": add_months(month, math.ceil(months - 1e-9))}
 
 
@@ -55,9 +56,9 @@ def cash_runway(led: Ledger, month: str, span: int = AVERAGE_MONTHS,
     cash = led.value("cash", month) or 0.0
     burn = sum(led.value("burn", m) or 0.0 for m in window) / len(window)
     out: dict[str, Any] = {
-        "month": month, "window": window, "asked_months": span, **position(cash, burn, month),
-        "by_month": [{"month": m, "burn": round(led.value("burn", m) or 0.0, 2),
-                      "cash": round(led.value("cash", m) or 0.0, 2)} for m in led.months[max(0, i - 5): i + 1]],
+        "month": month, "window": window, "asked_months": span, **position(cash, burn, month, led.places),
+        "by_month": [{"month": m, "burn": round(led.value("burn", m) or 0.0, led.places),
+                      "cash": round(led.value("cash", m) or 0.0, led.places)} for m in led.months[max(0, i - 5): i + 1]],
         "scenario": None}
     if not changes:
         return out
@@ -79,8 +80,8 @@ def cash_runway(led: Ledger, month: str, span: int = AVERAGE_MONTHS,
             new_burn += MONTHLY[kind] * amount
         else:
             new_cash += ONE_OFF[kind] * amount
-        applied.append({"kind": kind, "amount": round(amount, 2), "label": str(c.get("label") or "")[:80]})
-    after = position(new_cash, new_burn, month)
+        applied.append({"kind": kind, "amount": round(amount, led.places), "label": str(c.get("label") or "")[:80]})
+    after = position(new_cash, new_burn, month, led.places)
     moved = (None if after["months_left"] is None or out["months_left"] is None
              else round(after["months_left"] - out["months_left"], 2))
     out["scenario"] = {**after, "changes": applied, "months_change": moved}

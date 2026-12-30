@@ -17,6 +17,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..costcentres.rules import EntryKey, entry_key, norm
+from ..currency import decimals, half_unit
 from .roles import ASSET_ROLES, BALANCE_ROLES, INCOME_ROLES, PL_ROLES, account_key, suggest
 
 DEBT_ROLES = {"short_term_debt", "long_term_debt"}
@@ -76,7 +77,10 @@ def month_range(first: str, last: str) -> list[str]:
 
 class Ledger:
     def __init__(self, lines: list[dict[str, Any]], roles: dict[str, str], *, opening: dict[str, float] | None = None,
-                 last_date: str | None = None) -> None:
+                 last_date: str | None = None, currency: str | None = None) -> None:
+        self.currency = currency
+        self.places = decimals(currency)
+        self.half_unit = half_unit(self.places)
         self.lines = [ln for ln in lines if ln["date"] and (not last_date or ln["date"] <= last_date)]
         self.roles = roles
         self.opening = opening or {}
@@ -253,11 +257,13 @@ class Ledger:
         """The accounts behind a base measure in a month (for drill-down)."""
         rows = self.by_account.get(measure, {}).get(month, {})
         items = sorted(rows.items(), key=lambda kv: -abs(kv[1]))
-        return [{"account": self.names.get(k, k), "key": k, "amount": round(v, 2)} for k, v in items[:limit] if abs(v) > 0.004]
+        threshold = 0.004 if self.places == 2 else self.half_unit
+        return [{"account": self.names.get(k, k), "key": k, "amount": round(v, self.places)}
+                for k, v in items[:limit] if abs(v) > threshold]
 
     def balance_check(self) -> dict[str, Any]:
         """Debits equal credits in every month (a ledger that does not balance cannot give reliable ratios)."""
-        diff = round(sum(ln["debit"] - ln["credit"] for ln in self.lines), 2)
+        diff = round(sum(ln["debit"] - ln["credit"] for ln in self.lines), self.places)
         return {"balanced": abs(diff) < 0.5, "difference": diff}
 
 
