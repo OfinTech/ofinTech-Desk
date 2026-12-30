@@ -787,11 +787,15 @@ _CHANGE_WORDS = {"cost_added": "a cost of {0} a month added", "cost_removed": "a
                  "cash_in": "{0} received once", "cash_out": "{0} paid out once"}
 
 
-def _runway_line(p: dict[str, Any], places: int) -> str:
+def _runway_line(p: dict[str, Any], places: int, books: dict[str, Any] | None = None) -> str:
+    """``books`` is the same without the changes. A burn or a cash of zero there leaves only what the call gave, so
+    it stands between quotation marks like the change itself."""
+    burn, cash = (f"“{x}”" if books and not books[key] else x
+                  for key, x in (("burn", f"{abs(p['burn']):,.{places}f}"), ("cash", f"{p['cash']:,.{places}f}")))
     if not p["burning"]:
-        return (f"not burning cash: {abs(p['burn']):,.{places}f} a month comes in on average, so there is no month in which "
-                f"the cash of {p['cash']:,.{places}f} runs out at this rate")
-    return (f"burn {p['burn']:,.{places}f} a month, cash {p['cash']:,.{places}f}, which lasts {p['months_left']:,.1f} months and runs "
+        return (f"not burning cash: {burn} a month comes in on average, so there is no month in which "
+                f"the cash of {cash} runs out at this rate")
+    return (f"burn {burn} a month, cash {cash}, which lasts {p['months_left']:,.1f} months and runs "
             f"out in {p['runs_out']}")
 
 
@@ -839,7 +843,7 @@ async def _cash_runway(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         # what the call gave stands between quotation marks, as in every tool: it was not read in the books
         said = "; ".join(_CHANGE_WORDS[c["kind"]].format(f"“{c['amount']:,.{places}f}”")
                          + (f" (“{c['label']}”)" if c["label"] else "") for c in s["changes"])
-        out.append(f"With {said}: " + _runway_line(s, places) + ".")
+        out.append(f"With {said}: " + _runway_line(s, places, r) + ".")
         if s["months_change"] is not None:
             d = s["months_change"]
             out.append("The cash runs out at the same time." if abs(d) < 0.05 else

@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 import unittest
 
+from desk_engine.agent.analysis_tools import _runway_line
 from desk_engine.agent.figures import classify, parse, report, without_echo
 
 from .helpers import Harness
@@ -387,6 +388,7 @@ class LookedUp(unittest.TestCase):
         long_label = f"A reserve of {self.PLANTED} " + "for the haulage that was agreed in the note " * 3
         for name, args in (("cash_runway", {"changes": [{"kind": "cash_out", "amount": amount}]}),
                            ("cash_runway", {"changes": [{"kind": "cost_added", "amount": amount, "label": "a reserve"}]}),
+                           ("cash_runway", {"changes": [{"kind": "income_added", "amount": amount}]}),
                            ("cash_runway", {"changes": [{"kind": "cash_in", "amount": 7, "label": f"Reserve {self.PLANTED}"}]}),
                            ("cash_runway", {"changes": [{"kind": "cash_in", "amount": 7, "label": long_label}]}),
                            ("weekly_cash_forecast", {"floor": amount})):
@@ -395,6 +397,14 @@ class LookedUp(unittest.TestCase):
                 self.assertIn(self.PLANTED, answer)
                 self.assertEqual(source, "document")
                 self.assertEqual(self.source(self.PLANTED, [(name, args)])[0], "unsupported")      # made up
+
+    def test_a_result_that_is_only_the_given_figure_is_marked_as_given(self) -> None:
+        after = {"burning": True, "burn": 500.0, "cash": 900.0, "months_left": 1.8, "runs_out": "2026-12"}
+        for burn, cash, said in ((0.0, 900.0, "burn “500.00” a month, cash 900.00,"),
+                                 (500.0, 0.0, "burn 500.00 a month, cash “900.00”,"),
+                                 (500.0, 900.0, "burn 500.00 a month, cash 900.00,")):
+            with self.subTest(burn=burn, cash=cash):
+                self.assertIn(said, _runway_line(after, 2, {"burn": burn, "cash": cash}))
 
     def test_what_a_what_if_read_in_the_books_still_counts(self) -> None:
         figure = "9,400.25"
