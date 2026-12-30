@@ -836,8 +836,9 @@ async def _cash_runway(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
            + "; ".join(f"{x['month']} {x['burn']:,.{places}f}" for x in r["by_month"]) + "."]
     s = r["scenario"]
     if s:
-        said = "; ".join(_CHANGE_WORDS[c["kind"]].format(f"{c['amount']:,.{places}f}") + (f" ({c['label']})" if c["label"] else "")
-                         for c in s["changes"])
+        # what the call gave stands between quotation marks, as in every tool: it was not read in the books
+        said = "; ".join(_CHANGE_WORDS[c["kind"]].format(f"“{c['amount']:,.{places}f}”")
+                         + (f" (“{c['label']}”)" if c["label"] else "") for c in s["changes"])
         out.append(f"With {said}: " + _runway_line(s, places) + ".")
         if s["months_change"] is not None:
             d = s["months_change"]
@@ -915,7 +916,7 @@ async def _weekly_cash_forecast(ctx: ToolContext, a: dict[str, Any]) -> ToolOutp
                    f"that are not carried forward, against {rc['customer_receipts']:,.{places}f} received from customers and "
                    f"{rc['other_receipts']:,.{places}f} of other money received.")
         low, b = r["floor"], r["first_week_below"]
-        mark = "zero" if low == 0 else f"the floor of {low:,.{places}f}"
+        mark = "zero" if low == 0 else f"the floor of “{low:,.{places}f}”"
         out.append(f"The balance first falls below {mark} in week {b['week']} ({b['start']} to {b['end']}), which ends "
                    f"at {b['closing']:,.{places}f}." if b else f"The balance stays at or above {mark} in every week.")
         out.append("By week (receipts; bills; standing payments; balance at the end): " + " | ".join(

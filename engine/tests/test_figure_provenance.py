@@ -329,10 +329,13 @@ class LookedUp(unittest.TestCase):
         cls.h = Harness()
         cls.addClassCleanup(cls.h.close)
         cls.ws = cls.h.setup_workspace()
-        # an invented company's books: one invoice, whose number and amount are looked up below
+        # an invented company's books: one invoice, whose number and amount are looked up below, and money in the bank
         rows = ["Date,Entry,Type,Account code,Account,Account class,Debit,Credit,Description,Party,Cost centre tags"]
         rows += [f'2026-10-05,SI/0001,Invoice,{account},{amounts},"Haulage, 12,650.75 agreed",Larkspur Fittings,'
                  for account, amounts in (("1100,Trade debtors,Receivable", "12650.75,0"), ("4000,Sales,Income", "0,12650.75"))]
+        rows += [f"{month}-01,JV/{month},Journal,{account},{amounts},Capital paid in,,"
+                 for month, paid in (("2026-08", "9000"), ("2026-09", "400.25"))
+                 for account, amounts in (("1000,Bank current account,Bank", f"{paid},0"), ("3000,Share capital,Equity", f"0,{paid}"))]
         up = cls.h.api("POST", f"/api/w/{cls.ws}/imports", files={"file": ("gl.csv", "\n".join(rows).encode())})
         cls.h.api("POST", f"/api/w/{cls.ws}/imports/{up['upload_id']}/commit",
                   json={"name": "General ledger", "sheet": None, "header_row": 0})
@@ -379,6 +382,28 @@ class LookedUp(unittest.TestCase):
         self.assertTrue(answer.startswith("Invalid query:") and "50543" in answer, answer)
         self.assertEqual(source, "unsupported")
 
+    def test_a_figure_given_to_a_what_if_is_not_read_in_the_books(self) -> None:
+        amount = float(self.PLANTED.replace(",", ""))
+        long_label = f"A reserve of {self.PLANTED} " + "for the haulage that was agreed in the note " * 3
+        for name, args in (("cash_runway", {"changes": [{"kind": "cash_out", "amount": amount}]}),
+                           ("cash_runway", {"changes": [{"kind": "cost_added", "amount": amount, "label": "a reserve"}]}),
+                           ("cash_runway", {"changes": [{"kind": "cash_in", "amount": 7, "label": f"Reserve {self.PLANTED}"}]}),
+                           ("cash_runway", {"changes": [{"kind": "cash_in", "amount": 7, "label": long_label}]}),
+                           ("weekly_cash_forecast", {"floor": amount})):
+            with self.subTest(name, args=args):
+                source, answer = self.source(self.PLANTED, [self.document], [(name, args)])
+                self.assertIn(self.PLANTED, answer)
+                self.assertEqual(source, "document")
+                self.assertEqual(self.source(self.PLANTED, [(name, args)])[0], "unsupported")      # made up
+
+    def test_what_a_what_if_read_in_the_books_still_counts(self) -> None:
+        figure = "9,400.25"
+        for changes in ([], [{"kind": "cash_out", "amount": 9400.25}]):      # also when the call gave the same figure
+            with self.subTest(changes=changes):
+                source, answer = self.source(figure, [("cash_runway", {"changes": changes})])
+                self.assertIn(f"cash of {figure}", answer)
+                self.assertEqual(source, "tool")
+
     def test_a_file_the_assistant_wrote_is_not_the_source_of_its_own_figure(self) -> None:
         def write(title: str) -> tuple[str, dict]:
             return ("create_workbook", {"title": title, "sheets": [{"name": "Total", "blocks": [
@@ -407,6 +432,13 @@ class LookedUp(unittest.TestCase):
                          "Entries matching “”: 1. - JV-1: Bank debit 900.00.")
         self.assertEqual(without_echo("No row 'Rent 7'. “1,900.00” and “Rent 70” stay.", args),
                          "No row “”. “1,900.00” and “Rent 70” stay.")
+
+    def test_a_number_is_left_out_in_the_format_the_tool_gives_it(self) -> None:
+        args = {"changes": [{"amount": 50543.9}, {"amount": 1250}], "whole": True}
+        self.assertEqual(without_echo("“50,543.90”, “50543.9”, “50,544”, “1,250.000”: 50,543.90 and 1,250.", args),
+                         "“”, “”, “”, “”: 50,543.90 and 1,250.")
+        self.assertEqual(without_echo("“50,543.91”, “1,251”, “1” and “Rent 1,250” stay.", args),
+                         "“50,543.91”, “1,251”, “1” and “Rent 1,250” stay.")
 
 
 class OneStepAlongARow(unittest.TestCase):

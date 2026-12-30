@@ -217,6 +217,8 @@ ECHO_TOOLS = {"propose_memory", "create_workbook", "create_report", "edit_file"}
 
 # An answer that only says what is wrong with the arguments of the call. It quotes them and has read nothing.
 _BAD_ARGUMENTS = ("Error: the arguments do not match", "Invalid query:", "Invalid widget ")
+_CUT = 80                  # the length cash_runway cuts a change's label to
+_QUOTED_NUMBER = re.compile(r"“((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?)”")
 
 
 def _words(args: Any) -> list[str]:
@@ -234,12 +236,21 @@ def without_echo(answer: str, args: Any) -> str:
 
     "No entry in the general ledger matches “50,543.90”" is not a figure read in the ledger: it is the model's own
     question. The tools put what they repeat between quotation marks, so an argument is left out where it stands there
-    alone, and nowhere else: a figure that was looked up and found is in the answer again, outside them, and counts."""
+    alone, and nowhere else: a figure that was looked up and found is in the answer again, outside them, and counts.
+    A long text may be repeated cut to ``_CUT`` characters, and a number is repeated in the tool's own format: 50543.9
+    comes back as “50,543.90”."""
     if answer.startswith(_BAD_ARGUMENTS):
         return ""
-    for text in sorted(set(_words(args)), key=len, reverse=True):
+    words = set(_words(args))
+    for text in sorted(words | {w[:_CUT].strip() for w in words}, key=len, reverse=True):
         answer = re.sub(rf"“\s*{re.escape(text)}\s*”|'\s*{re.escape(text)}\s*'", "“”", answer)
-    return answer
+    numbers = _numbers(args)
+
+    def is_given(m: re.Match[str]) -> bool:
+        shown = float(m[1].replace(",", ""))
+        half = 0.5 * 10 ** -len(m[2] or "")
+        return any(abs(shown - abs(n)) <= half + 1e-9 * max(1.0, shown) for n in numbers)
+    return _QUOTED_NUMBER.sub(lambda m: "“”" if is_given(m) else m[0], answer)
 
 
 def _numbers(args: Any) -> list[float]:
