@@ -347,14 +347,6 @@ class ToolRegistry:
 registry = ToolRegistry()
 
 
-def fmt_money(value: float | int | None, currency: str = "") -> str:
-    if value is None:
-        return "—"
-    sign = "-" if value < 0 else ""
-    body = f"{abs(value):,.{decimals(currency)}f}"
-    return f"{sign}{currency + ' ' if currency else ''}{body}"
-
-
 def table_block(columns: list[dict[str, str]], rows: list[list[Any]], title: str | None = None) -> dict[str, Any]:
     """columns: [{"key": "name", "label": "Name", "format": "text|number|money|percent|date"}]"""
     return {"type": "table", "title": title, "columns": columns, "rows": rows[:500],
