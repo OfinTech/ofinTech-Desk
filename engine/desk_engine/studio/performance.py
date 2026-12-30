@@ -45,6 +45,7 @@ from ..db import dumps, loads, now
 from . import review, teams
 from .schedule import SCHEDULED, SKIPPED, UNDECIDED, UNDER_WAY
 from .scope import REAL
+from .trial import priced_parts
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -166,7 +167,7 @@ def _work(engine: Engine, ws_id: str, run_of: dict[str, str]) -> dict[str, dict[
     def of(thread_id: str) -> dict[str, Any]:
         return per.setdefault(run_of[thread_id], {
             "calls": 0, "failed": 0, "refused": 0, "refused_names": [], "figures": None, "model_calls": 0, "model": None,
-            "at": None, "tokens": dict.fromkeys(("input_tokens", "output_tokens", "cache_read", "cache_write"), 0)})
+            "at": None, "turns": [], "tokens": dict.fromkeys(("input_tokens", "output_tokens", "cache_read", "cache_write"), 0)})
 
     for part in _chunks(list(run_of)):
         marks = ", ".join("?" for _ in part)
@@ -191,9 +192,10 @@ def _work(engine: Engine, ws_id: str, run_of: dict[str, str]) -> dict[str, dict[
                     "in_result": len(traced), "not_found": len(p.get("unverified_figures") or []),
                     "from_memory": sum(1 for f in traced if isinstance(f, dict) and f.get("source") == "memory")}
                 kept["result"] = True
-        for t in engine.db.all(f"SELECT thread_id, usage, created_at FROM agent_runs WHERE thread_id IN ({marks}) "  # noqa: S608
+        for t in engine.db.all(f"SELECT thread_id, usage, state, created_at FROM agent_runs WHERE thread_id IN ({marks}) "  # noqa: S608
                                "ORDER BY created_at", tuple(part)):
             kept, used = of(t["thread_id"]), loads(t["usage"], {}) or {}
+            kept["turns"].append({"usage": t["usage"], "state": t["state"]})
             kept["at"] = kept["at"] if kept["at"] is not None else t["created_at"]
             for k in kept["tokens"]:
                 kept["tokens"][k] += int(used.get(k) or 0)
@@ -313,13 +315,17 @@ def of_agent(engine: Engine, ws_id: str, agent_id: str, *, team: bool = False, d
     for w in kept:
         if not w["model_calls"] or not w["model"] or w["at"] is None:
             continue
-        rate = pricing.in_force(rates, w["model"].get("provider_id"), str(w["model"].get("name")), w["at"])
-        if rate is None:
+        # a run that moved to the workspace's second model is priced at each model's rate, and is priced only when
+        # each has one
+        parts = [(m, used, m and pricing.in_force(rates, m.get("provider_id"), str(m.get("name")), w["at"]))
+                 for m, used in priced_parts(w["model"], w["turns"])]
+        if not parts or any(rate is None for _, _, rate in parts):
             unpriced += 1
             continue
-        so_far = money.setdefault(rate["currency"], [0.0, 0])
-        so_far[0] += pricing.cost_of(w["tokens"], rate)
-        so_far[1] += 1
+        for _, used, rate in parts:
+            money.setdefault(rate["currency"], [0.0, 0])[0] += pricing.cost_of(used, rate)
+        for currency in {rate["currency"] for _, _, rate in parts}:
+            money[currency][1] += 1
 
     versions: dict[int, dict[str, int]] = {}
     read_in: dict[str, list[dict[str, Any]]] = {}

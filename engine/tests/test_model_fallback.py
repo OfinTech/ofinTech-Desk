@@ -8,15 +8,20 @@ provider was asked, what the run and the conversation say, and where the usage w
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import unittest
 from unittest import mock
 
 import httpx2 as httpx
 
+from desk_engine.db import loads
+from desk_engine.knowledge import ocr
 from desk_engine.llm.registry import fallback_choice
+from desk_engine.studio import trial
 
 from .helpers import FakeLLM, Harness
+from .test_vision_invoice_extraction import make_invoice_png, sse_text, sse_tool_call
 
 FIRST = "https://first.test/v1"
 
@@ -48,10 +53,21 @@ class SecondModel(unittest.TestCase):
             return failure
         self.h.router.add("POST", f"{FIRST}/chat/completions", handler)
 
-    def turn(self, text: str = "How did October go?") -> dict:
-        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json={})["id"]
+    def first_answers_once(self, answer: httpx.Response) -> None:
+        """The first provider answers its first call, and is out from then on."""
+        def handler(request):
+            self.first_calls += 1
+            return answer if self.first_calls == 1 else httpx.Response(503, text="overloaded")
+        self.h.router.add("POST", f"{FIRST}/chat/completions", handler)
+
+    def turn(self, text: str = "How did October go?", **thread: object) -> dict:
+        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json=thread)["id"]
         self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": text})
         return self.h.wait_run(t)
+
+    def run_state(self, d: dict) -> dict:
+        row = self.h.engine.db.one("SELECT state FROM agent_runs WHERE id = ?", (d["run"]["id"],))
+        return loads(row["state"], {})
 
     def events(self, d: dict, kind: str) -> list[dict]:
         return [m for m in d["messages"] if m["role"] == "event" and (m["payload"] or {}).get("kind") == kind]
@@ -120,6 +136,160 @@ class SecondModel(unittest.TestCase):
         self.assertEqual(len(self.h.llm.calls), 2)
         self.assertEqual(len(self.events(d, "model_switch")), 1)
 
+    def test_a_run_whose_second_model_is_gone_on_resume_goes_back_to_its_own(self) -> None:
+        # it waited for an approval on the second model; the approved action runs, and when the second model can no
+        # longer be built the run still answers, with the first
+        def deleted() -> None:
+            self.assertEqual(self.h.client.delete(f"/api/w/{self.h.ws}/providers/{self.second}").status_code, 204)
+
+        def sealed() -> None:
+            self.h.engine.db.execute("UPDATE workspaces SET egress_policy = 'sealed' WHERE id = ?", (self.h.ws,))
+        own_network = dataclasses.replace(self.h.engine.settings, egress_allow=("first.test",))
+        for unusable in (deleted, sealed):
+            with self.subTest(unusable.__name__), mock.patch.object(self.h.engine, "settings", own_network):
+                self.h.engine.db.execute("UPDATE workspaces SET egress_policy = 'open' WHERE id = ?", (self.h.ws,))
+                self.second = self.h.api("POST", f"/api/w/{self.h.ws}/providers", json={
+                    "kind": "openai_compatible", "label": "Second", "base_url": FakeLLM.BASE, "api_key": "sk-second"})["id"]
+                self.resumed_after(unusable)
+
+    def resumed_after(self, unusable) -> None:
+        self.name_second()
+        self.fail_first(httpx.Response(503, text="overloaded"))
+        self.h.llm.script = [[("message_colleague", {"member": "me@this-computer.local", "message": "Post the accruals."})]]
+        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json={})["id"]
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "remind the team"})
+        self.assertEqual(self.h.wait_run(t)["run"]["status"], "waiting_approval")
+        unusable()
+        self.h.router.add("POST", f"{FIRST}/chat/completions", lambda request: sse_text("Sent."))
+        approval = self.h.api("GET", f"/api/w/{self.h.ws}/approvals")[0]
+        self.h.api("POST", f"/api/w/{self.h.ws}/approvals/{approval['id']}/decide", json={"approve": True})
+        d = self.h.wait_run(t)
+        self.assertEqual(d["run"]["status"], "done")
+        tool = [m for m in d["messages"] if m["role"] == "tool"]
+        # the approved call was carried out (a sealed workspace has no colleague messages: it says so, as it would)
+        self.assertEqual([m["payload"]["status"] for m in tool], ["ok" if unusable.__name__ == "deleted" else "error"])
+        answer = [m for m in d["messages"] if m["role"] == "assistant"][-1]
+        self.assertEqual(answer["content"], "Sent.")
+        self.assertEqual((answer["payload"]["provider_id"], answer["payload"]["model"]), (self.first, "first-model"))
+        self.assertNotIn("switched_from", answer["payload"])
+        self.assertNotIn("model_switch", self.run_state(d))
+
+    def test_the_answer_keeps_the_message_the_failed_call_started(self) -> None:
+        # the embedded chat (AG-UI) opens a message at its start: the second model's answer is that message
+        self.name_second()
+        self.fail_first(httpx.Response(503, text="overloaded"))
+        self.h.llm.script = ["October revenue was 120,450.00."]
+        published: list[dict] = []
+        publish = self.h.engine.events.publish
+
+        def record(channel, event):
+            published.append(event)
+            return publish(channel, event)
+        with mock.patch.object(self.h.engine.events, "publish", record):
+            d = self.turn()
+        self.assertEqual(d["run"]["status"], "done")
+        answer = [m for m in d["messages"] if m["role"] == "assistant"][-1]
+        started = {e["message_id"] for e in published if e.get("type") == "assistant_start"}
+        self.assertEqual(started, {answer["id"]})
+
+    def test_a_run_that_used_both_models_is_priced_at_each_rate(self) -> None:
+        self.name_second()
+        self.first_answers_once(sse_tool_call("call_1", "list_datasets", {}))          # 20 in, 12 out
+        self.h.llm.script = ["There are no datasets yet."]                              # 100 in, 20 out
+        d = self.turn("Which datasets do we have?")
+        self.assertEqual(d["run"]["status"], "done")
+        by_model = {(r["provider_id"], r["model"]): (r["input_tokens"], r["output_tokens"])
+                    for r in self.run_state(d)["usage_by_model"]}
+        self.assertEqual(by_model, {(self.first, "first-model"): (20, 12), (self.second, "fake-large"): (100, 20)})
+        self.assertEqual(sorted(self.usage()), sorted(by_model))                 # as Settings -> Usage has it
+        # the first model's call reaches the second with an id every provider takes, its result with the same one
+        sent = self.h.llm.calls[0]["messages"]
+        asked = [c["id"] for m in sent if m["role"] == "assistant" for c in m.get("tool_calls") or []]
+        answered = [m["tool_call_id"] for m in sent if m["role"] == "tool"]
+        self.assertEqual(len(asked), 1)
+        self.assertRegex(asked[0], r"^[a-zA-Z0-9]{9}$")
+        self.assertEqual(answered, asked)
+        tool = next(m for m in d["messages"] if m["role"] == "tool")
+        self.assertEqual(tool["payload"]["tool_call_id"], "call_1")              # what is stored is as it was given
+
+        turns = self.h.engine.db.all("SELECT usage, state, created_at FROM agent_runs WHERE id = ?", (d["run"]["id"],))
+        parts = trial.priced_parts({"name": "first-model", "provider_id": self.first}, turns)
+        self.assertEqual(trial.models_named(None, parts), "first-model, fake-large")
+        at = turns[0]["created_at"]
+        for model, rates in (("first-model", (1.0, 2.0)), ("fake-large", (3.0, 15.0))):
+            self.h.api("POST", f"/api/w/{self.h.ws}/prices", json={
+                "model": model, "currency": "USD", "input_per_m": rates[0], "output_per_m": rates[1],
+                "effective_from": "2026-01-01"})
+        cost = trial._cost(self.h.engine, self.h.ws, parts, at)
+        expected = (20 * 1.0 + 12 * 2.0 + 100 * 3.0 + 20 * 15.0) / 1_000_000
+        self.assertEqual(cost, {"amount": round(expected, 6), "currency": "USD"})
+        self.h.engine.db.execute("DELETE FROM model_prices WHERE model = 'first-model'")
+        self.assertIsNone(trial._cost(self.h.engine, self.h.ws, parts, at))        # half priced is not priced
+
+    def test_images_the_first_model_could_not_be_sent_go_to_a_second_that_may_have_them(self) -> None:
+        # cloud vision is off: the cloud first model is sent no image, a second model on the own network is
+        self.name_second()
+        local = dataclasses.replace(self.h.engine.settings, egress_allow=("llm.test",))
+        env = mock.patch.dict(os.environ, {"DESK_OCR": "off"})
+        env.start()
+        self.addCleanup(env.stop)
+        ocr.tesseract.cache_clear()
+        self.addCleanup(ocr.tesseract.cache_clear)
+        up = self.h.api("POST", f"/api/w/{self.h.ws}/documents", files=[("files", ("receipt.png", make_invoice_png()))])
+        self.h.settle()
+        doc = up["added"][0]["id"]
+        self.first_answers_once(sse_tool_call("call_1", "read_document", {"document_id": doc}))
+        sent: list[dict] = []
+
+        def second(request):
+            sent.append(json.loads(request.content))
+            return sse_text("Total 459.99.")
+        self.h.router.add("POST", f"{FakeLLM.BASE}/chat/completions", second)
+        with mock.patch.object(self.h.engine, "settings", local):
+            d = self.turn("Read this receipt.")
+        self.assertEqual(d["run"]["status"], "done")
+        self.assertEqual(len(sent), 1)
+        last = sent[0]["messages"][-1]
+        self.assertTrue(any(p.get("type") == "image_url" for p in last["content"]))
+        self.assertFalse(any("cloud vision is disabled" in str(m["content"]) for m in sent[0]["messages"]))
+
+    def test_images_a_first_model_could_not_read_go_to_a_second_that_can(self) -> None:
+        # cloud vision is on; the first model answers that it takes no images, then is out: the second is sent them
+        from desk_engine.llm import openai_compat
+        openai_compat._REFUSES_VISION.clear()
+        self.addCleanup(openai_compat._REFUSES_VISION.clear)
+        self.name_second()
+        self.h.api("PATCH", f"/api/w/{self.h.ws}", json={"cloud_vision": True})
+        env = mock.patch.dict(os.environ, {"DESK_OCR": "off"})
+        env.start()
+        self.addCleanup(env.stop)
+        ocr.tesseract.cache_clear()
+        self.addCleanup(ocr.tesseract.cache_clear)
+        up = self.h.api("POST", f"/api/w/{self.h.ws}/documents", files=[("files", ("receipt.png", make_invoice_png()))])
+        self.h.settle()
+        doc = up["added"][0]["id"]
+
+        def first(request):
+            self.first_calls += 1
+            if self.first_calls == 1:
+                return sse_tool_call("call_1", "read_document", {"document_id": doc})
+            if self.first_calls == 2:
+                return httpx.Response(400, json={"error": {"message": "This model does not support image input."}})
+            return httpx.Response(503, text="overloaded")
+        self.h.router.add("POST", f"{FIRST}/chat/completions", first)
+        sent: list[dict] = []
+
+        def second(request):
+            sent.append(json.loads(request.content))
+            return sse_text("Total 459.99.")
+        self.h.router.add("POST", f"{FakeLLM.BASE}/chat/completions", second)
+        d = self.turn("Read this receipt.")
+        self.assertEqual(d["run"]["status"], "done")
+        self.assertEqual(len(self.events(d, "model_switch")), 1)
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(any(p.get("type") == "image_url" for p in sent[0]["messages"][-1]["content"]))
+        self.assertFalse(any("does not support image input" in str(m["content"]) for m in sent[0]["messages"]))
+
     # -- and nothing else does --------------------------------------------------------------------------------------
     def test_an_error_about_the_request_never_moves_to_another_provider(self) -> None:
         self.name_second()
@@ -132,6 +302,20 @@ class SecondModel(unittest.TestCase):
                 self.assertEqual(d["run"]["status"], "error")
                 self.assertEqual(d["run"]["error_code"], code)
                 self.assertEqual(self.first_calls, 1)
+                self.assertEqual(self.h.llm.calls, [])
+                self.assertEqual(self.events(d, "model_switch"), [])
+
+    def test_a_conversation_with_its_own_model_keeps_it(self) -> None:
+        # a model chosen for a conversation (to keep its content in house, say) is not stood in for
+        self.name_second()
+        self.fail_first(httpx.Response(503, text="overloaded"))
+        for own in ({"provider_id": "first", "model": "first-model"}, {"provider_id": "first"}):
+            with self.subTest(own):
+                self.first_calls = 0
+                d = self.turn(**{k: self.first if v == "first" else v for k, v in own.items()})
+                self.assertEqual(d["run"]["status"], "error")
+                self.assertEqual(d["run"]["error_code"], "llm_unavailable")
+                self.assertEqual(self.first_calls, 3)
                 self.assertEqual(self.h.llm.calls, [])
                 self.assertEqual(self.events(d, "model_switch"), [])
 

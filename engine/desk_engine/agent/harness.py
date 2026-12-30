@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import hashlib
 import logging
 import os
 import random
@@ -72,6 +74,30 @@ VISION_POLICY_NOTE = (
     "extracted, explain that cloud vision is disabled for this workspace or use a local model / "
     "Tesseract OCR.]"
 )
+
+
+def portable_ids(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """The messages with each tool call's id in a form every provider accepts: nine letters and digits (Mistral takes
+    no other; Anthropic takes letters, digits, _ and -). A run that moved to the second model sends that model the
+    first one's calls, with ids in the first provider's form. The same id gives the same new one, so a call and its
+    result still match; what is stored keeps the ids the providers gave."""
+    def short(call_id: str | None) -> str | None:
+        return None if call_id is None else hashlib.sha256(call_id.encode()).hexdigest()[:9]
+    return [dataclasses.replace(m, tool_calls=[dataclasses.replace(c, id=short(c.id)) for c in m.tool_calls],
+                                tool_call_id=short(m.tool_call_id)) if m.tool_calls or m.tool_call_id else m
+            for m in messages]
+
+
+def _count_by_model(state: dict[str, Any], provider_id: str, model: str, used: Usage) -> None:
+    """Adds a call's tokens to the run's count by model, kept in its state beside the run's total: a run that moved to
+    the second model is priced at each model's rate (desk_engine.studio.trial.priced_parts)."""
+    rows = state.setdefault("usage_by_model", [])
+    row = next((r for r in rows if r.get("provider_id") == provider_id and r.get("model") == model), None)
+    if row is None:
+        row = {"provider_id": provider_id, "model": model, **dict.fromkeys(used.__dict__, 0)}
+        rows.append(row)
+    for k, v in used.__dict__.items():
+        row[k] = int(row.get(k) or 0) + int(v or 0)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -454,16 +480,26 @@ class Agent:
         # 1. finish pending tool calls decided by approvers
         await self._resolve_pending(ctx, run, state, tools)
 
+        model = None
         switched = state.get("model_switch")
         if switched:
             # the run moved to the workspace's second model earlier (see _switch_model) and stays on it, also after
-            # an approval pause or a restart
-            provider_id, model_name = switched["provider_id"], switched["model"]
-            fallback = None
-        else:
+            # an approval pause or a restart. If that model can no longer be used (its provider was deleted, the
+            # workspace was sealed), the run goes back to its own model: an approved action has run by now, and the
+            # run still owes an answer about it
+            try:
+                model = build_model(engine, workspace["id"], switched["provider_id"], switched["model"])
+                provider_id, model_name, fallback = switched["provider_id"], switched["model"], None
+            except AppError as refused:
+                log.warning("second model no longer usable on resume (%s), back to the run's own model", refused.code)
+                state.pop("model_switch")
+        if model is None:
             provider_id, model_name = resolve_choice(engine, workspace, thread["provider_id"], thread["model"])
-            fallback = fallback_choice(workspace, provider_id, model_name)
-        model = build_model(engine, workspace["id"], provider_id, model_name)
+            # a conversation given its own model keeps it: the second model stands in for the workspace's default
+            # only, because a model chosen for a conversation may have been chosen to keep its content where it is
+            own = thread["provider_id"] or thread["model"]
+            fallback = None if own else fallback_choice(workspace, provider_id, model_name)
+            model = build_model(engine, workspace["id"], provider_id, model_name)
         # the prompt's context (skills, connections, datasets, memories) is a dozen reads: built in a worker thread
         system, dynamic, context, datasets, memories = await engine.read(
             self._prompt_context, run, thread, workspace, state, trial)
@@ -476,6 +512,7 @@ class Agent:
         vision_allowed = bool(getattr(model, "allow_images", True))
         vision_blocked_by_policy = not vision_allowed
         vision_fallback_note: str | None = None
+        again: str | None = None                       # the message of a step that is asked again
         reused = ignored = 0                           # repeated calls served from an earlier result; calls made
         while step < MAX_STEPS:                        # in a step that offered no tools
             step += 1
@@ -506,35 +543,39 @@ class Agent:
                         "line item directly from the image(s).]",
                         images=flat_imgs,
                     ))
-            msg_id = new_id("m_")
+            # a step asked again (another model, no images) keeps its message: its start was already published
+            msg_id, again = again or new_id("m_"), None
             try:
-                result, timing = await self._call_model(model, messages, specs, thread["id"], msg_id, model_name)
+                sent = portable_ids(messages) if state.get("model_switch") else messages
+                result, timing = await self._call_model(model, sent, specs, thread["id"], msg_id, model_name)
             except AppError as exc:
                 if exc.code == "vision_unsupported" and turn_images and vision_allowed:
+                    # the images are kept: a second model may still read them
                     vision_allowed = False
-                    turn_images.clear()
                     vision_fallback_note = (
                         "[Note: The selected model does not support image input. Rely on any extracted/OCR text "
                         "above; if no text layer was extracted, explain that a vision-capable model or Tesseract OCR "
                         "is needed to read this image/scan.]"
                     )
                     step -= 1
+                    again = msg_id
                     continue
                 if fallback and exc.code in FALLBACK_MODEL_ERRORS and not getattr(exc, "answer_shown", True):
                     second = self._switch_model(run, state, workspace, (provider_id, model_name), fallback, exc)
                     if second is None:
                         raise
                     model, (provider_id, model_name), fallback = second, fallback, None
-                    if vision_allowed and not getattr(model, "allow_images", True):
-                        # the second model may not be sent what the first could (Settings -> Data boundaries)
-                        vision_allowed, vision_blocked_by_policy = False, True
-                        if turn_images:
-                            turn_images.clear()
-                            vision_fallback_note = VISION_POLICY_NOTE
+                    # what may be sent is the second model's to decide (Settings -> Data boundaries), either way: it
+                    # may not be sent images the first could be, or be sent those the first could not take
+                    vision_allowed = bool(getattr(model, "allow_images", True))
+                    vision_blocked_by_policy = not vision_allowed
+                    vision_fallback_note = VISION_POLICY_NOTE if turn_images and not vision_allowed else None
                     step -= 1
+                    again = msg_id
                     continue
                 raise
             usage.add(result.usage)
+            _count_by_model(state, provider_id, model_name, result.usage)
             engine.record_usage(workspace["id"], provider_id, model_name, result.usage, "chat")
             self._observe_call(messages, past, result)
             self._repair_calls(result.tool_calls, tools, model_name)      # before anything stores or runs them
@@ -669,10 +710,10 @@ class Agent:
                 if not tool.needs_approval():
                     last_output[(call.name, dumps(call.arguments))] = out
                 if out.images:
-                    if vision_allowed:
-                        img_key = str(call.arguments.get("document_id") or call.id)
-                        turn_images[img_key] = out.images
-                    elif vision_blocked_by_policy and vision_fallback_note is None:
+                    # kept also when this model may not see them: a second model may (see _switch_model)
+                    img_key = str(call.arguments.get("document_id") or call.id)
+                    turn_images[img_key] = out.images
+                    if not vision_allowed and vision_blocked_by_policy and vision_fallback_note is None:
                         vision_fallback_note = VISION_POLICY_NOTE
             if pending:
                 state.update(step=step, pending=pending)

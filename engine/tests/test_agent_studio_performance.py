@@ -21,7 +21,7 @@ from unittest import mock
 import httpx2 as httpx
 
 from desk_engine.db import dumps
-from desk_engine.studio import performance
+from desk_engine.studio import performance, schedule
 
 from .test_agent_studio_approvals import MODEL, ORIGIN, TELL, cfg
 from .test_agent_studio_policy import Policies
@@ -426,6 +426,33 @@ class WhatItIsNot(Measured):
         self.failed(aid)
         self.assertEqual((self.how(aid)["cost"]["priced_runs"], self.how(aid)["cost"]["unpriced_runs"], self.how(aid)["runs"]["failed"]),
                          (2, 0, 1))
+
+    def test_a_run_that_moved_to_the_second_model_is_priced_at_each_models_rate(self) -> None:
+        # issue #246: a run that moved to the workspace's second model keeps its tokens by model (agent.harness), and
+        # each model's are priced at its own rate, as Settings -> Usage has them
+        aid = self.watched(output={"recipients": "me"})
+        self.h.llm.script = [CLEAN]
+        run = self.start(aid)
+        self.ended(run, "done")
+        activity = f"/agents/{aid}/runs/{run}/activity"
+        model = self.call("editor", "GET", activity, 200)["usage"]["model"]
+        both = [{"provider_id": "p_first", "model": "first-model", "input_tokens": 40, "output_tokens": 5},
+                {"provider_id": "p_second", "model": model, "input_tokens": 60, "output_tokens": 15}]
+        for thread in schedule.conversations(self.h.engine, self.ws, run):
+            self.db.execute("UPDATE agent_runs SET state = json_set(state, '$.usage_by_model', json(?)) WHERE thread_id = ?",
+                            (dumps(both), thread))
+        self.call("owner", "POST", "/prices", 200, json=RATE | {"model": "first-model", "input_per_m": 1.0, "output_per_m": 2.0})
+        self.call("owner", "POST", "/prices", 200, json=RATE | {"model": model})
+        cost = round((40 * 1.0 + 5 * 2.0 + 60 * 3.0 + 15 * 15.0) / 1_000_000, 6)
+        used = self.call("editor", "GET", activity, 200)["usage"]
+        self.assertEqual((used["model"], used["money"]), (f"first-model, {model}", {"amount": cost, "currency": "USD"}))
+        self.assertEqual(used["tokens"]["input_tokens"], 100)                    # the run's total is unchanged
+        self.assertEqual(self.how(aid)["cost"], {"by_currency": [{"currency": "USD", "amount": cost, "runs": 1}],
+                                                "priced_runs": 1, "unpriced_runs": 0})
+        # one of the two with no rate: the run is not priced, rather than priced at half
+        self.db.execute("DELETE FROM model_prices WHERE model = 'first-model'")
+        self.assertIsNone(self.call("editor", "GET", activity, 200)["usage"]["money"])
+        self.assertEqual(self.how(aid)["cost"], {"by_currency": [], "priced_runs": 0, "unpriced_runs": 1})
 
     def test_a_suggestion_changes_nothing(self) -> None:
         aid, _ = self.a_stretch_of_work()

@@ -209,10 +209,10 @@ at start-up and are only ever added, never rewritten; read `CHANGELOG.md` for an
       chosen under Settings → Models.
 - [ ] A *second model if the default is down* named under Settings → Models, ideally from another provider, if a run
       must not stop when one provider is out. After the default model's retries are used up on an outage, a rate
-      limit, a timeout or an unreachable provider, an agent run goes on with the second model and stays on it; the
-      conversation says so, and the answer and Settings → Usage name the model that wrote it. An error about the
-      request itself (a bad key, a refused prompt, an unknown model) never moves to it, nor does an answer of which
-      text was already shown. The workspace's data boundary applies to the second model as to the first: a sealed
+      limit, a timeout or an unreachable provider, an agent run goes on with the second model and stays on it (a
+      conversation given its own model, a local one say, keeps it and never moves); the conversation says so, and
+      the answer and Settings → Usage name the model that wrote it. An error about the request itself (a bad key, a
+      refused prompt, an unknown model) never moves to it, nor does an answer of which text was already shown. The workspace's data boundary applies to the second model as to the first: a sealed
       workspace does not move to a cloud model. Agent runs only for now; search answers, reviews and the provider
       test in Settings use their own model and do not move.
 - [ ] OAuth apps registered for the systems you use; tested against a sandbox company first.
