@@ -36,10 +36,6 @@ UNIT = 1_000_000            # the open items are added up in whole millionths, s
 DUPLICATE_DAYS = 7          # two postings of one amount further apart than this are not held against each other
 
 
-def _r(v: float | None) -> float | None:
-    return None if v is None else round(v, 2)
-
-
 def _variance(actual: float, planned: float | None, cost: bool,
               money: Callable[[float | None], float | None], threshold: float) -> dict[str, Any]:
     """Actual less plan; favourable when a cost is under plan or income is over it."""
@@ -201,10 +197,11 @@ class Statements:
                               code="which_statement")
             ds, cols = found[0]
         keys = ", ".join(c["key"] for c in ds["columns"])
+        places, money = decimals(workspace.get("base_currency")), rounding(workspace.get("base_currency"))
         rows = [list(r) for r in self.engine.db.conn.execute(
             f"SELECT {keys} FROM {table_name(ds['id'])} ORDER BY _row LIMIT ?", (MAX_ROWS,)).fetchall()]
         marks = mark_of(ds["columns"], rows, cols)
-        lines, unread = statement_lines(rows, cols, marks)
+        lines, unread = statement_lines(rows, cols, marks, places)
         if marks:
             cols = cols | {"mark": marks.column}
         if not lines:
@@ -240,18 +237,18 @@ class Statements:
             if ln["date"][:7] != m or account_key(ln["account_code"], ln["account"]) not in chosen:
                 continue
             net = ln["debit"] - ln["credit"]
-            book.append({"date": ln["date"], "entry": ln["entry"], "in": round(max(net, 0.0), 2),
-                         "out": round(max(-net, 0.0), 2),
+            book.append({"date": ln["date"], "entry": ln["entry"], "in": money(max(net, 0.0)),
+                         "out": money(max(-net, 0.0)),
                          "text": " · ".join(x for x in (ln.get("description"), ln.get("party")) if x)})
         i = led.months.index(m)
         closing = sum(led.balances.get(k, {}).get(m, 0.0) for k in chosen)
         movement = sum(x["in"] - x["out"] for x in book)
         opening = (sum(led.balances.get(k, {}).get(led.months[i - 1], 0.0) for k in chosen) if i > 0
                    else closing - movement)
-        s_open, s_close, s_date = statement_balances(lines, m)
+        s_open, s_close, s_date = statement_balances(lines, m, places)
         in_month = [x for x in lines if x["date"][:7] == m]
         r = reconcile(in_month, book, statement_opening=s_open, statement_closing=s_close,
-                      book_opening=_r(opening), book_closing=_r(closing))
+                      book_opening=money(opening), book_closing=money(closing), places=places)
         return r | {"month": m, "months": led.months, "as_of": month_end(m).isoformat(), "statement_date": s_date,
                     "statement": {"id": ds["id"], "name": ds["name"], "rows": len(rows), "unread_rows": unread,
                                   "truncated": len(rows) >= MAX_ROWS,

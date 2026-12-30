@@ -22,6 +22,7 @@ from typing import Any
 
 from ..analysis.roles import PL_ROLES, account_key, role_fits, suggest
 from ..costcentres.rules import norm
+from ..currency import decimals, half_unit
 from .period import longer_than_a_month, paid_ahead, read_period, spread
 
 COST_ROLES = {"cogs", "payroll", "opex", "depreciation", "interest", "other_expense", "tax"}
@@ -59,14 +60,17 @@ def prev_months(month: str, n: int) -> list[str]:
     return list(reversed(out))
 
 
-def r2(v: float) -> float:
-    return round(v + 0.0, 2)
+def rounded(v: float, places: int) -> float:
+    return round(v + 0.0, places)
 
 
 class Accounts:
-    """Roles for the ledger's accounts: the person's choice where it fits the class, the suggestion otherwise."""
+    """Roles for the ledger's accounts: the person's choice where it fits the class, the suggestion otherwise. And the
+    decimals their amounts are kept with."""
 
-    def __init__(self, lines: list[dict[str, Any]], chosen: dict[str, str]) -> None:
+    def __init__(self, lines: list[dict[str, Any]], chosen: dict[str, str], currency: str | None = None) -> None:
+        self.places = decimals(currency)
+        self.half_unit = half_unit(self.places)
         self.info: dict[str, dict[str, Any]] = {}
         for ln in lines:
             k = account_key(ln["account_code"], ln["account"])
@@ -91,25 +95,26 @@ class Accounts:
         return None
 
 
-def line_ref(ln: dict[str, Any]) -> dict[str, Any]:
+def line_ref(ln: dict[str, Any], places: int) -> dict[str, Any]:
     return {"date": ln["date"], "entry": ln["entry"], "account_code": ln["account_code"], "account": ln["account"],
-            "debit": r2(ln["debit"]), "credit": r2(ln["credit"]), "description": ln.get("description"),
-            "party": ln.get("party")}
+            "debit": rounded(ln["debit"], places), "credit": rounded(ln["credit"], places),
+            "description": ln.get("description"), "party": ln.get("party")}
 
 
 def health(lines: list[dict[str, Any]], accts: Accounts, month: str) -> dict[str, Any]:
+    places, tolerance = accts.places, 0.01 if accts.places == 2 else accts.half_unit
     in_month = [ln for ln in lines if ln["date"][:7] == month]
     sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for ln in in_month:
         sums[ln["entry"]][0] += ln["debit"]
         sums[ln["entry"]][1] += ln["credit"]
-    unbalanced = [{"entry": e, "debit": r2(d), "credit": r2(c), "difference": r2(d - c)}
-                  for e, (d, c) in sums.items() if abs(d - c) > 0.01]
+    unbalanced = [{"entry": e, "debit": rounded(d, places), "credit": rounded(c, places), "difference": rounded(d - c, places)}
+                  for e, (d, c) in sums.items() if abs(d - c) > tolerance]
     used = {account_key(ln["account_code"], ln["account"]) for ln in in_month}
     unconfirmed = [accts.info[k] for k in used if not accts.info[k]["confirmed"]]
     later = sum(1 for ln in lines if ln["date"] > month_end(month))
-    return {"lines": len(in_month), "entries": len(sums), "debit": r2(sum(d for d, _ in sums.values())),
-            "credit": r2(sum(c for _, c in sums.values())), "unbalanced": unbalanced[:50],
+    return {"lines": len(in_month), "entries": len(sums), "debit": rounded(sum(d for d, _ in sums.values()), places),
+            "credit": rounded(sum(c for _, c in sums.values()), places), "unbalanced": unbalanced[:50],
             "unbalanced_count": len(unbalanced), "unconfirmed_accounts": len(unconfirmed),
             "unconfirmed": [{"code": a["code"], "name": a["name"], "role": a["role"]} for a in unconfirmed[:30]],
             "later_lines": later}
@@ -125,6 +130,7 @@ def _net_by_month(lines: list[dict[str, Any]], key: str) -> dict[str, float]:
 
 def missing_recurring(lines: list[dict[str, Any]], accts: Accounts, month: str) -> list[dict[str, Any]]:
     """Cost accounts charged in each of the last three months, regularly, with nothing this month."""
+    places = accts.places
     history = prev_months(month, LOOKBACK)
     first = min((ln["date"][:7] for ln in lines), default=month)
     if history[0] < first:
@@ -142,9 +148,9 @@ def missing_recurring(lines: list[dict[str, Any]], accts: Accounts, month: str) 
         amounts = [net.get(m, 0.0) for m in history]
         if min(amounts) <= 0 or max(amounts) / min(amounts) > REGULAR:
             continue
-        if net.get(month, 0.0) > 0.005:
+        if net.get(month, 0.0) > accts.half_unit:
             continue
-        expected = r2(amounts[-1])
+        expected = rounded(amounts[-1], places)
         # where last month's charge went: the account credited most in the entries that charged this account
         credits: dict[str, float] = defaultdict(float)
         evidence = []
@@ -152,7 +158,7 @@ def missing_recurring(lines: list[dict[str, Any]], accts: Accounts, month: str) 
             mine = [ln for ln in ent if account_key(ln["account_code"], ln["account"]) == key]
             if not mine:
                 continue
-            evidence.extend(line_ref(ln) for ln in mine)
+            evidence.extend(line_ref(ln, places) for ln in mine)
             for ln in ent:
                 k2 = account_key(ln["account_code"], ln["account"])
                 if k2 != key and ln["credit"] > 0:
@@ -175,9 +181,9 @@ def missing_recurring(lines: list[dict[str, Any]], accts: Accounts, month: str) 
             "key": f"{kind}:{key}", "kind": kind, "amount": expected,
             "title": what,
             "reason": (f"{a['name']} was charged every month from {history[0]} to {history[-1]} "
-                       f"({', '.join(f'{x:,.2f}' for x in amounts)}) and has nothing in {month}."),
+                       f"({', '.join(f'{x:,.{places}f}' for x in amounts)}) and has nothing in {month}."),
             "method": "Last month's amount; the three months are within 25% of one another.",
-            "history": [{"month": m, "amount": r2(x)} for m, x in zip(history, amounts, strict=True)],
+            "history": [{"month": m, "amount": rounded(x, places)} for m, x in zip(history, amounts, strict=True)],
             "lines": [
                 {"account_code": a["code"], "account": a["name"], "account_class": a["class"], "debit": expected, "credit": 0.0},
                 {"account_code": credit_to.get("code"), "account": credit_to["name"],
@@ -196,22 +202,44 @@ def _pair(others: list[tuple[str, int]], amount: int) -> str | None:
     return next(iter(same)) if len(same) == 1 else None
 
 
-def _settle(wanted: list[tuple[dict[str, Any], int]], posted: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], int]:
-    """Which wanted amounts the ledger already has: each posting is one of them, by its amount to the cent, or all that
-    are left together are the sum of what is left. Also what was posted and is none of them. Of two with the same
-    amount, the words and the account say which; the amount alone decides that one is posted, as a note replaces words."""
+def _due(s: dict[str, Any], amount: int, month: str) -> dict[str, int]:
+    """What each month has of a prepayment's amount. Of a cost charged in full: the part of the later months, to be moved."""
+    posted, due = s["ln"]["date"][:7], defaultdict(int)
+    for m, c in spread(amount, *s["span"]).items():
+        due[max(m, posted)] += c        # months before the invoice are charged with it
+    return dict(due) if s["held"] else {month: sum(c for m, c in due.items() if m > month)}
+
+
+def _amounts(s: dict[str, Any], m: str, month: str, places: int) -> list[int]:
+    """What a month's share can be in the ledger, the likeliest first: the share as it is, and with three decimals also
+    what it was when the close worked in cents, or the share rounded to two decimals."""
+    share = s["due"][m]
+    if places == 2:
+        return [share]
+    cent = 10 ** (places - 2)
+    return [share, _due(s, s["cents"], month).get(m, 0) * cent, (share + cent // 2) // cent * cent]
+
+
+def _settle(wanted: list[tuple[dict[str, Any], list[int]]],
+            posted: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], int]:
+    """Which wanted shares the ledger already has: each posting is one of them, by its exact amount, or all that are left
+    together are the sum of what is left. Also what was posted and is none of them. Of two with the same amount, the
+    words and the account say which; the amount alone decides that one is posted, as a note replaces words. An amount a
+    share can also have (``_amounts``) is looked for once no posting has the one before it."""
     left, found = list(posted), {}
-    for like in (lambda s, p: norm(s["ln"]["entry"]) in p["words"], lambda s, p: s["cost"] == p["cost"], lambda s, p: True):
-        for s, amount in wanted:
-            hit = next((p for p in left if p["cents"] == amount and like(s, p)), None)
-            if hit and s["key"] not in found:
-                found[s["key"]] = hit
-                left = [p for p in left if p is not hit]
-    rest = [(s, amount) for s, amount in wanted if s["key"] not in found]
-    if left and sum(p["cents"] for p in left) == sum(amount for _, amount in rest):
+    tries = range(max((len(amounts) for _, amounts in wanted), default=0))
+    for n in tries:
+        for like in (lambda s, p: norm(s["ln"]["entry"]) in p["words"], lambda s, p: s["cost"] == p["cost"], lambda s, p: True):
+            for s, amounts in wanted:
+                hit = next((p for p in left if p["units"] == amounts[n] and like(s, p)), None)
+                if hit and s["key"] not in found:
+                    found[s["key"]] = hit
+                    left = [p for p in left if p is not hit]
+    rest = [(s, amounts) for s, amounts in wanted if s["key"] not in found]
+    if left and any(sum(p["units"] for p in left) == sum(amounts[n] for _, amounts in rest) for n in tries):
         found |= {s["key"]: {"cost": None, "entries": [e for p in left for e in p["entries"]]} for s, _ in rest}
         left = []
-    return found, sum(p["cents"] for p in left)
+    return found, sum(p["units"] for p in left)
 
 
 def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
@@ -226,6 +254,7 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
     the result tells the check for missing costs what is a prepayment: the entries that are posted shares, and the share
     of each cost account that belongs to this month."""
     answers = answers or {}
+    places, unit = accts.places, 10 ** accts.places
     last, first = month_end(month), min((ln["date"] for ln in lines), default="")[:7]
     held = {k for k, a in accts.info.items() if a["class"] == "Asset" and not TAX_WORDS & set(norm(a["name"]).split())
             and any(w in norm(a["name"]) for w in PREPAID_WORDS)}
@@ -234,7 +263,7 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
     for ln in lines:
         if ln["date"] <= last:
             entries[ln["date"], ln["entry"]].append((account_key(ln["account_code"], ln["account"]),
-                                                     round((ln["debit"] - ln["credit"]) * 100), ln))
+                                                     round((ln["debit"] - ln["credit"]) * unit), ln))
     sources: list[dict[str, Any]] = []
     shares, moved = [], []              # posted already: from a prepayment to a cost, and from a cost to a prepayment
     credits: list[tuple[str, int, dict[str, Any]]] = []
@@ -252,24 +281,26 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
             if source:
                 # a line without an entry number is called by its row, which another upload changes
                 name = f"{at[0]} {norm(ln.get('description'))[:80]}" if at[1].startswith("row ") else at[1]
-                name = f"prepayment:{name}|{k}|{c}"
+                # in cents whatever the currency: what people decided is saved under this key
+                cents = round((ln["debit"] - ln["credit"]) * 100)
+                name = f"prepayment:{name}|{k}|{cents}"
                 seen[name] += 1
-                sources.append({"key": name + (f"#{seen[name]}" if seen[name] > 1 else ""), "account": k, "cents": c,
-                                "ln": ln, "held": k in held, "cost": _pair(uncharged, c) if k in held else k,
+                sources.append({"key": name + (f"#{seen[name]}" if seen[name] > 1 else ""), "account": k, "units": c,
+                                "cents": cents, "ln": ln, "held": k in held, "cost": _pair(uncharged, c) if k in held else k,
                                 "split": bool(charged), "span": None, "words": "", "due": {}, "missing": [],
                                 "credited": 0, "other": 0, "posted": False, "cancelled": False})
             elif c < 0 and k in held and charged:
-                shares.append({"account": k, "month": at[0][:7], "cents": -c, "cost": _pair(charged, -c),
+                shares.append({"account": k, "month": at[0][:7], "units": -c, "cost": _pair(charged, -c),
                                "words": norm(ln.get("description")), "entries": [at] if only_share else []})
             elif c < 0 and k in costs and into:
-                moved.append({"account": k, "month": at[0][:7], "cents": -c, "cost": k,
+                moved.append({"account": k, "month": at[0][:7], "units": -c, "cost": k,
                               "words": norm(ln.get("description")), "entries": []})
             elif c < 0 and (k in held or (k in costs and at[0][:7] == month)):
                 credits.append((k, -c, ln))
     for k, c, ln in credits:            # a credit note or a reversal: of the whole amount, or of a part
         party = norm(ln.get("party"))
         before = [s for s in sources if s["account"] == k and s["ln"]["date"] <= ln["date"] and not s["cancelled"]]
-        whole = [s for s in before if s["cents"] == c and (not party or norm(s["ln"].get("party")) in ("", party))]
+        whole = [s for s in before if s["units"] == c and (not party or norm(s["ln"].get("party")) in ("", party))]
         if whole:
             whole[-1]["cancelled"] = True
             continue
@@ -296,18 +327,17 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
         if not s["span"]:
             ask.append(s)
             continue
-        for m, c in spread(s["cents"], *s["span"]).items():
-            m = max(m, posted)          # months before the invoice are charged with it
-            s["due"][m] = s["due"].get(m, 0) + c
-        if not s["held"]:               # the part of the later months, to be moved
-            s["due"] = {month: sum(c for m, c in s["due"].items() if m > month)}
+        s["due"] = _due(s, s["units"], month)
 
     share_entries: set[tuple[str, str]] = set()
     for k in {s["account"] for s in sources}:
         mine = [s for s in sources if s["account"] == k]
+        short = 0                       # by how much shares posted with two decimals are less than what was due
         for m in sorted({m for s in mine for m in s["due"] if m <= month}):
-            wanted = [(s, s["due"][m]) for s in mine if s["due"].get(m)]
-            found, other = _settle(wanted, [p for p in (shares if k in held else moved) if p["account"] == k and p["month"] == m])
+            wanted = [(s, _amounts(s, m, month, places)) for s in mine if s["due"].get(m)]
+            there = [p for p in (shares if k in held else moved) if p["account"] == k and p["month"] == m]
+            found, other = _settle(wanted, there)
+            short += sum(s["due"][m] for s, _ in wanted if s["key"] in found) - sum(p["units"] for p in there) + other
             for s, _ in wanted:
                 hit = found.get(s["key"])
                 if hit:
@@ -318,11 +348,11 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
                 if m == month:
                     s["posted"], s["other"] = bool(hit), other
         # a period is asked for only while the account still holds the amount: what was used up is the oldest
-        spare = balance[k] - sum(c for s in mine for m, c in s["due"].items() if m > month or m in s["missing"])
+        spare = balance[k] - short - sum(c for s in mine for m, c in s["due"].items() if m > month or m in s["missing"])
         for s in reversed([s for s in ask if s["account"] == k and s["held"]]):
             if spare <= 0 or (s["key"] in answers and answers[s["key"]] is None):
                 ask.remove(s)
-            spare -= s["cents"]
+            spare -= s["units"]
 
     items, covered = [], defaultdict(int)
     for s in sources:
@@ -337,7 +367,7 @@ def prepayments(lines: list[dict[str, Any]], accts: Accounts, month: str,
             continue
         needs = needs or ("credited" if s["credited"] else "posted" if s["other"] else None)
         account = accts.info[s["account"]] if s["held"] else _prepaid_account(accts, held, cost)
-        items.append(_prepayment_item(s, month, amount, cost, account, needs))
+        items.append(_prepayment_item(s, month, amount, cost, account, needs, places))
     return {"items": items, "share_entries": share_entries, "covered": covered}
 
 
@@ -355,12 +385,12 @@ def _prepaid_account(accts: Accounts, held: set[str], cost: dict[str, Any]) -> d
 
 
 def _prepayment_item(s: dict[str, Any], month: str, amount: int, cost: dict[str, Any], account: dict[str, Any],
-                     needs: str | None) -> dict[str, Any]:
-    ln, step = s["ln"], "share" if s["held"] else "move"
+                     needs: str | None, places: int) -> dict[str, Any]:
+    ln, step, unit = s["ln"], "share" if s["held"] else "move", 10 ** places
     start, end = s["span"] or (None, None)
-    months = [m for m in spread(s["cents"], start, end) if m > month] if start else []
+    months = [m for m in spread(s["units"], start, end) if m > month] if start else []
     earlier = [m for m in s["missing"] if m < month]
-    why = [f"{ln['entry']} of {ln['date']}{', ' + ln['party'] if ln.get('party') else ''}: {s['cents'] / 100:,.2f} on "
+    why = [f"{ln['entry']} of {ln['date']}{', ' + ln['party'] if ln.get('party') else ''}: {s['units'] / unit:,.{places}f} on "
            f"{ln['account']}."]
     if start:
         why.append(f"It covers {start} to {end}, "
@@ -370,41 +400,42 @@ def _prepayment_item(s: dict[str, Any], month: str, amount: int, cost: dict[str,
         why.append("The line does not say it clearly, so give the first and the last day the amount is for.")
     elif step == "share":
         title = f"Prepaid {cost['name']}: share of {month}, {ln['entry']}"
-        why.append(f"The share of {month} is {amount / 100:,.2f}; {len(months)} months are left after it.")
+        why.append(f"The share of {month} is {amount / unit:,.{places}f}; {len(months)} months are left after it.")
     else:
         # the period comes first and in one form: the closes of the months after read it from here
         title = f"Prepaid {max(start.isoformat(), months[0] + '-01')} to {end}: {cost['name']}, {ln['entry']}"
-        why.append(f"All of it was charged in {month}; {amount / 100:,.2f} belongs to the {len(months)} months left.")
+        why.append(f"All of it was charged in {month}; {amount / unit:,.{places}f} belongs to the {len(months)} months left.")
     if earlier:
         why.append(f"The ledger has no share for {', '.join(earlier)}.")
     if needs == "credited":
-        why.append(f"Nothing is proposed: {s['credited'] / 100:,.2f} was credited on the account afterwards, so the "
+        why.append(f"Nothing is proposed: {s['credited'] / unit:,.{places}f} was credited on the account afterwards, so the "
                    "amount to spread is for a person to work out.")
     elif needs == "posted":
-        why.append(f"Nothing is proposed: {s['other'] / 100:,.2f} was already moved on the account this month, and "
+        why.append(f"Nothing is proposed: {s['other'] / unit:,.{places}f} was already moved on the account this month, and "
                    "nothing shows whether this is part of it.")
     debit, credit = (cost, account) if step == "share" else (account, cost)
     new = next((a for a in (debit, credit) if a["key"] is None), None)
-    value = 0.0 if needs else amount / 100
+    value = 0.0 if needs else amount / unit
     return {
         "key": s["key"], "kind": "prepayment", "amount": value, "title": title, "reason": " ".join(why),
         "method": "Equal shares for whole months, by days for a month covered in part; the last month takes the rest.",
         "prepaid": {"step": step, "needs": needs, "entry": ln["entry"], "date": ln["date"], "party": ln.get("party"),
-                    "account": ln["account"], "cost": cost["name"], "amount": s["cents"] / 100,
+                    "account": ln["account"], "cost": cost["name"], "amount": s["units"] / unit,
                     "start": start and start.isoformat(), "end": end and end.isoformat(), "by": s["by"],
                     "words": s["words"], "months_left": len(months), "earlier": earlier,
-                    "other": (s["credited"] if needs == "credited" else s["other"]) / 100},
+                    "other": (s["credited"] if needs == "credited" else s["other"]) / unit},
         "lines": [] if needs else [
             {"account_code": a["code"], "account": a["name"], "account_class": a["class"], "debit": d, "credit": c}
             for a, d, c in ((debit, value, 0.0), (credit, 0.0, value))],
         "warning": (f"“{new['name']}” is not in this ledger's chart of accounts; choose the account you use before "
                     "importing the journal.") if new and not needs else None,
-        "evidence": [line_ref(ln)],
+        "evidence": [line_ref(ln, places)],
     }
 
 
 def not_invoiced(lines: list[dict[str, Any]], accts: Accounts, month: str) -> list[dict[str, Any]]:
     """Customers invoiced in each of the last three months and not in this one."""
+    places = accts.places
     history = prev_months(month, LOOKBACK)
     entries: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for ln in lines:
@@ -429,11 +460,11 @@ def not_invoiced(lines: list[dict[str, Any]], accts: Accounts, month: str) -> li
         if min(amounts) > 0 and months.get(month, 0.0) <= 0:
             ref = last_ref.get(party)
             out.append({"key": f"unbilled:{norm(party)}", "kind": "unbilled", "party": party,
-                        "amount": r2(mean(amounts)),
+                        "amount": rounded(mean(amounts), places),
                         "title": f"{party} was not invoiced in {month}",
                         "reason": (f"{party} was invoiced every month from {history[0]} to {history[-1]} "
-                                   f"(average {mean(amounts):,.2f}) and has no revenue in {month}."),
-                        "history": [{"month": m, "amount": r2(x)} for m, x in zip(history, amounts, strict=True)],
+                                   f"(average {mean(amounts):,.{places}f}) and has no revenue in {month}."),
+                        "history": [{"month": m, "amount": rounded(x, places)} for m, x in zip(history, amounts, strict=True)],
                         "evidence": [{"date": ref["date"], "entry": ref["entry"], "description": ref.get("description")}]
                         if ref else []})
     return sorted(out, key=lambda x: -x["amount"])
@@ -449,6 +480,7 @@ def materiality_default(lines: list[dict[str, Any]], accts: Accounts, month: str
 def variances(lines: list[dict[str, Any]], accts: Accounts, month: str, materiality: float,
               skip: set[str] | None = None) -> list[dict[str, Any]]:
     """P&L accounts that moved by at least the materiality amount and 20% against the previous three months."""
+    places = accts.places
     history = prev_months(month, LOOKBACK)
     first = min((ln["date"][:7] for ln in lines), default=month)
     usable = [m for m in history if m >= first]
@@ -486,17 +518,18 @@ def variances(lines: list[dict[str, Any]], accts: Accounts, month: str, material
             f"{ln['entry']} {ln['date']}"
             + (f" {ln['party']}" if ln.get("party") else "")
             + (f" “{ln['description']}”" if ln.get("description") else "")
-            + f" {abs(ln['debit'] - ln['credit']):,.2f}" for ln in top)
+            + f" {abs(ln['debit'] - ln['credit']):,.{places}f}" for ln in top)
         out.append({
             "key": f"variance:{k}", "kind": "variance", "account_code": a["code"], "account": a["name"],
-            "role": a["role"], "income": income, "amount": r2(cur), "previous": r2(prev), "average": r2(avg),
-            "difference": r2(diff), "change_pct": r2(diff / abs(avg) * 100) if avg else None,
+            "role": a["role"], "income": income, "amount": rounded(cur, places), "previous": rounded(prev, places),
+            "average": rounded(avg, places), "difference": rounded(diff, places),
+            "change_pct": rounded(diff / abs(avg) * 100, 2) if avg else None,
             "good": (up if income else not up),
-            "title": f"{a['name']}: {cur:,.2f} in {month}, {word} than the {len(usable)}-month average {avg:,.2f}",
-            "reason": (f"{diff:+,.2f} against the average of {usable[0]} to {usable[-1]}"
+            "title": f"{a['name']}: {cur:,.{places}f} in {month}, {word} than the {len(usable)}-month average {avg:,.{places}f}",
+            "reason": (f"{diff:+,.{places}f} against the average of {usable[0]} to {usable[-1]}"
                        + (f" ({diff / abs(avg) * 100:+.0f}%)" if avg else "") + "."
                        + (f" Largest entries this month: {drivers}." if top else " Nothing was posted this month.")),
-            "evidence": [line_ref(ln) for ln in top],
+            "evidence": [line_ref(ln, places) for ln in top],
         })
     out.sort(key=lambda x: -abs(x["difference"]))
     return out[:MAX_VARIANCES]
@@ -504,16 +537,17 @@ def variances(lines: list[dict[str, Any]], accts: Accounts, month: str, material
 
 def prepare(lines: list[dict[str, Any]], chosen: dict[str, str], month: str, *,
             materiality: float | None = None,
-            answers: dict[str, tuple[date, date] | None] | None = None) -> dict[str, Any]:
+            answers: dict[str, tuple[date, date] | None] | None = None,
+            currency: str | None = None) -> dict[str, Any]:
     """Everything the close computes from the ledger for one month (bank matching is added separately)."""
-    accts = Accounts(lines, chosen)
+    accts = Accounts(lines, chosen, currency)
     h = health(lines, accts, month)
     pre = prepayments(lines, accts, month, answers)
     # A share of a prepayment is not a cost that comes every month by itself: neither accrued after the period has ended,
     # nor beside this month's share of the same cost.
     missing = [it for it in missing_recurring([ln for ln in lines if (ln["date"], ln["entry"]) not in pre["share_entries"]],
                                               accts, month)
-               if pre["covered"].get(it["key"].split(":", 1)[1], 0) * REGULAR < it["amount"] * 100]
+               if pre["covered"].get(it["key"].split(":", 1)[1], 0) * REGULAR < it["amount"] * 10 ** accts.places]
     mat = materiality if materiality is not None else materiality_default(lines, accts, month)
     skip = {it["key"].split(":", 1)[1] for it in missing}
     used = {account_key(ln["account_code"], ln["account"]) for ln in lines if ln["date"][:7] == month}

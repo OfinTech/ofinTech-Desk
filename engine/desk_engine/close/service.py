@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from ..analysis.roles import account_key
+from ..currency import decimals, half_unit
 from ..db import dumps, loads, new_id, now
 from ..errors import Conflict, Invalid, NotFound
 from . import assets, compute
@@ -49,6 +50,9 @@ class Close:
         ds, lines = self.engine.costcentres.lines(ws_id, dataset_id)
         chosen = {k: v["role"] for k, v in self.engine.analysis._roles(ws_id, ds["id"]).items()}
         return ds, [ln for ln in lines if ln["date"]], chosen
+
+    def _currency(self, ws_id: str) -> str | None:
+        return self.engine.db.scalar("SELECT base_currency FROM workspaces WHERE id = ?", (ws_id,))
 
     def overview(self, ws_id: str) -> dict[str, Any]:
         ledgers = self.engine.costcentres.ledgers(ws_id)
@@ -129,12 +133,14 @@ class Close:
             first, last = (min(months), max(months)) if months else ("—", "—")
             raise Invalid(f"The ledger “{ds['name']}” has no lines in {month} (it covers {first} to {last}).",
                           code="month_not_in_ledger")
+        currency = self._currency(ws_id)
         res = compute.prepare(lines, chosen, month, materiality=settings.get("materiality"),
-                              answers=self._periods_given(run))
-        accts = compute.Accounts(lines, chosen)
+                              answers=self._periods_given(run), currency=currency)
+        accts = compute.Accounts(lines, chosen, currency)
         fresh: list[dict[str, Any]] = [*res["proposals"], *res["variances"], *res["unbilled"]]
         stmt = loads(run.get("statement"), None) if run.get("statement") else None
         tabs = (stmt or {}).get("tabs") or []
+        places = self._bank_places(stmt, accts)
         banks = {}
         bank = None
         cash_keys = {a["key"] for a in res["cash_accounts"]}
@@ -147,12 +153,12 @@ class Close:
             if tabs and part.get("account_key") not in cash_keys:
                 banks[parsed["sheet"]] = None
                 continue
-            bank = self._reconcile(lines, accts, res, part, month, parsed, accepted)
+            bank = self._reconcile(lines, accts, res, part, month, parsed, accepted, places)
             if tabs:
                 banks[parsed["sheet"]] = bank
             if bank:
-                entries, review = statement_proposals(bank, accts, res["month_end"])
-                found, bank["groups"] = propose_groups(bank, settings.get("group_days", MATCH_DAYS))
+                entries, review = statement_proposals(bank, accts, res["month_end"], accts.places)
+                found, bank["groups"] = propose_groups(bank, settings.get("group_days", MATCH_DAYS), places)
                 fresh.extend(g | {"sheet": parsed["sheet"] if tabs else None} for g in bank.pop("accepted_groups") + found)
                 if tabs:
                     # Identical fees on different accounts need separate decisions.
@@ -165,18 +171,18 @@ class Close:
                 m.inc("desk_reconciliation_lines_total", len(bank["statement_only"]), result="statement_only")
                 m.inc("desk_reconciliation_lines_total", len(bank["ledger_only"]), result="ledger_only")
                 m.inc("desk_reconciliations_total", result="no_closing_balance" if bank["difference"] is None else
-                      ("agreed" if abs(bank["difference"]) < 0.005 else "difference"))
+                      ("agreed" if abs(bank["difference"]) < accts.half_unit else "difference"))
                 fresh.extend(entries)
                 fresh.extend(review)
         self._merge(ws_id, run["id"], fresh)
-        before = assets.before_ledger(lines, self.engine.analysis._companion(ws_id, ds, "Balance sheet") or [])
-        register = assets.register(lines, compute.Accounts([*lines, *before], chosen), month,
+        before = assets.before_ledger(lines, self.engine.analysis._companion(ws_id, ds, "Balance sheet") or [], accts.places)
+        register = assets.register(lines, compute.Accounts([*lines, *before], chosen, currency), month,
                                    self._asset_choices(ws_id, ds["id"]), before)
         result = {"health": res["health"], "materiality": res["materiality"], "month_end": res["month_end"],
                   "cash_accounts": res["cash_accounts"], "bank": None if tabs else bank, "banks": banks,
                   "assets": register,
                   "ledger": {"id": ds["id"], "name": ds["name"], "refreshed_at": ds["refreshed_at"]}}
-        result["readiness"] = self._readiness(run["id"], result)
+        result["readiness"] = self._readiness(run["id"], result, accts.places)
         self.engine.db.update("close_runs", run["id"], {
             "settings": dumps(settings), "result": dumps(result), "prepared_by": user_id, "prepared_via": via,
             "prepared_at": now(), "updated_at": now()})
@@ -261,9 +267,15 @@ class Close:
         return [loads(r["data"], {}) for r in self.engine.db.all(
             "SELECT data FROM close_items WHERE run_id = ? AND kind = ? AND status = 'accepted' ORDER BY key", (run_id, GROUP))]
 
+    @staticmethod
+    def _bank_places(stmt: dict[str, Any] | None, accts: compute.Accounts) -> int:
+        """The decimals a statement is held against the ledger with: those of the currency, or those it was read with when
+        they are fewer. A statement added before that was kept was read with two."""
+        return min((stmt or {}).get("places", 2), accts.places)
+
     def _reconcile(self, lines: list[dict[str, Any]], accts: compute.Accounts, res: dict[str, Any],
                    stmt: dict[str, Any], month: str, parsed: dict[str, Any],
-                   accepted: list[dict[str, Any]]) -> dict[str, Any] | None:
+                   accepted: list[dict[str, Any]], places: int) -> dict[str, Any] | None:
         """The month's statement lines (``parsed``) against the ledger lines of the bank account the statement is
         for; None when the ledger has no account to hold it against."""
         cash = {a["key"]: a for a in res["cash_accounts"]}
@@ -272,9 +284,13 @@ class Close:
             return None
         acc_lines = [ln for ln in lines if account_key(ln["account_code"], ln["account"]) == acc["key"]]
         book = sum(ln["debit"] - ln["credit"] for ln in acc_lines if ln["date"] <= res["month_end"])
+        # a statement read in dinars, in a workspace that has since changed to a currency with two decimals
+        read = [ln | {"amount": compute.rounded(ln["amount"], places)} for ln in parsed["lines"]]
+        parsed = parsed | {"lines": [ln for ln in read if ln["amount"]]}
         return reconcile(parsed, acc_lines, month=month, month_end=res["month_end"],
                          account={"key": acc["key"], "code": acc["code"], "name": acc["name"]},
-                         book_balance=book, closing_balance=stmt.get("closing_balance"), accepted=accepted)
+                         book_balance=book, closing_balance=stmt.get("closing_balance"), accepted=accepted,
+                         places=places)
 
     def other_reading(self, ws_id: str, run_id: str) -> dict[str, Any] | None:
         """How much of a close's bank reconciliation rests on an order of the statement's dates that nothing
@@ -301,12 +317,14 @@ class Close:
         if run["month"] not in {ln["date"][:7] for ln in lines}:
             return out
         settings = loads(run["settings"], {}) or {}
-        res = compute.prepare(lines, chosen, run["month"], materiality=settings.get("materiality"))
-        accts = compute.Accounts(lines, chosen)
+        currency = self._currency(ws_id)
+        res = compute.prepare(lines, chosen, run["month"], materiality=settings.get("materiality"), currency=currency)
+        accts = compute.Accounts(lines, chosen, currency)
         accepted = self._accepted(run_id)
 
         def figures(parsed: dict[str, Any]) -> dict[str, Any] | None:
-            bank = self._reconcile(lines, accts, res, stmt, run["month"], parsed, accepted)
+            bank = self._reconcile(lines, accts, res, stmt, run["month"], parsed, accepted,
+                                   self._bank_places(stmt, accts))
             return None if bank is None else {
                 "statement_lines": bank["statement_lines"], "matched": bank["matched"],
                 "statement_only": len(bank["statement_only"]), "statement_only_total": bank["statement_only_total"],
@@ -375,7 +393,7 @@ class Close:
             r["data"] = loads(r["data"], {}) or {}
         return rows
 
-    def _readiness(self, run_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    def _readiness(self, run_id: str, result: dict[str, Any], places: int) -> dict[str, Any]:
         # a group is not counted: the lines it is made of are, until it is accepted
         items = [i for i in self._items(run_id) if i["status"] != "resolved" and i["kind"] != GROUP]
         h = result["health"]
@@ -395,7 +413,7 @@ class Close:
             checks.append({"key": key, "label": CHECK_LABELS[key], "status": status, "detail": detail, "data": data})
 
         add("balanced", "ok" if not h["unbalanced_count"] else "todo",
-            f"{h['entries']} entries, {h['lines']} lines; debits {h['debit']:,.2f}, credits {h['credit']:,.2f}."
+            f"{h['entries']} entries, {h['lines']} lines; debits {h['debit']:,.{places}f}, credits {h['credit']:,.{places}f}."
             if not h["unbalanced_count"] else
             f"{h['unbalanced_count']} entries do not balance: " + ", ".join(u["entry"] for u in h["unbalanced"][:5]) + ".",
             entries=h["entries"], lines=h["lines"], debit=h["debit"], credit=h["credit"], unbalanced=h["unbalanced_count"],
@@ -414,7 +432,7 @@ class Close:
         if banks := result.get("banks"):
             unassigned = sum(rec is None for rec in banks.values())
             issues = sum(1 for rec in banks.values() if rec and
-                         (rec["difference"] is None or abs(rec["difference"]) > 0.005 or rec.get("unread")))
+                         (rec["difference"] is None or abs(rec["difference"]) > half_unit(places) or rec.get("unread")))
             pending = n_open(bank_entries) + n_open(unknown)
             status = "todo" if unassigned or pending else "warn" if issues else "ok"
             add("bank", status, f"Of {len(banks)} sheets, {unassigned} need an account and {issues} need a check. "
@@ -425,8 +443,8 @@ class Close:
         elif b.get("difference") is None:
             add("bank", "warn", f"{b['matched']} of {b['statement_lines']} statement lines matched. Add the closing "
                                 "balance from the statement to finish the reconciliation.", state="no_balance", **bd)
-        elif abs(b["difference"]) > 0.005:
-            add("bank", "warn", f"Unexplained difference {b['difference']:,.2f} after the reconciling items.",
+        elif abs(b["difference"]) > half_unit(places):
+            add("bank", "warn", f"Unexplained difference {b['difference']:,.{places}f} after the reconciling items.",
                 state="difference", **bd)
         elif n_open(bank_entries) or n_open(unknown):
             add("bank", "todo", f"Reconciles; {n_open(bank_entries) + n_open(unknown)} statement items still to "
@@ -440,8 +458,8 @@ class Close:
                               f"not yet on the statement, no unexplained difference.", state="ok", **bd)
         add("variances", "ok" if not n_open(var) else "todo",
             (f"{len(var)} variances explained." if var else "No variance above materiality "
-             f"({result['materiality']:,.2f}).") if not n_open(var) else
-            f"{n_open(var)} of {len(var)} variances above {result['materiality']:,.2f} need an explanation.",
+             f"({result['materiality']:,.{places}f}).") if not n_open(var) else
+            f"{n_open(var)} of {len(var)} variances above {result['materiality']:,.{places}f} need an explanation.",
             open=n_open(var), total=len(var), materiality=result["materiality"])
         add("unbilled", "ok" if not n_open(unb) else "todo",
             ("Reviewed." if unb else "Every regular customer was invoiced.") if not n_open(unb) else
@@ -454,16 +472,18 @@ class Close:
         result = loads(run["result"], {}) or {}
         if not result:
             return
-        result["readiness"] = self._readiness(run["id"], result)
+        result["readiness"] = self._readiness(run["id"], result, decimals(self._currency(run["workspace_id"])))
         self.engine.db.update("close_runs", run["id"], {"result": dumps(result), "updated_at": now()})
 
     # -- the bank statement ------------------------------------------------------------------------------------------
     def add_statement(self, ws_id: str, user_id: str, run_id: str, filename: str, data: bytes, *,
                       account_key_: str | None = None, closing_balance: float | None = None) -> dict[str, Any]:
         run = self._open_run(ws_id, run_id)
-        ws = self.engine.db.one("SELECT country FROM workspaces WHERE id = ?", (ws_id,)) or {}
-        parts, skipped = read_statements(data, filename, ws.get("country"))
-        stmt = {"filename": filename[:200], "uploaded_by": user_id, "uploaded_at": now(), "skipped_sheets": skipped}
+        ws = self.engine.db.one("SELECT country, base_currency FROM workspaces WHERE id = ?", (ws_id,)) or {}
+        places = decimals(ws.get("base_currency"))
+        parts, skipped = read_statements(data, filename, ws.get("country"), places)
+        stmt = {"filename": filename[:200], "uploaded_by": user_id, "uploaded_at": now(), "skipped_sheets": skipped,
+                "places": places}
         if len(parts) == 1:
             stmt.update(parsed=parts[0], account_key=account_key_, closing_balance=closing_balance)
         else:
@@ -560,7 +580,7 @@ class Close:
                 raise Conflict("Return the entry to proposed before changing it.", code="approved")
             lines = [dict(x) for x in data["lines"]]
             if body.get("amount") is not None:
-                amt = round(float(body["amount"]), 2)
+                amt = round(float(body["amount"]), decimals(self._currency(ws_id)))
                 if amt <= 0 or amt > 1e12:
                     raise Invalid("The amount is a positive number.")
                 for ln in lines:
@@ -687,7 +707,8 @@ class Close:
             "skipped_sheets": (stmt or {}).get("skipped_sheets", []),
             "items": [{k: i[k] for k in ("id", "kind", "status", "note", "data", "decided_at")}
                       | {"decided_by_name": i["decided_by_name"]} for i in items],
-            "journal": {"entries": len(approved), "total": round(sum(i["data"]["amount"] for i in approved), 2)},
+            "journal": {"entries": len(approved), "total": round(sum(i["data"]["amount"] for i in approved),
+                                                                      decimals(self._currency(ws_id)))},
             "prepared_at": run["prepared_at"], "prepared_via": run["prepared_via"],
             "prepared_by_name": names.get(run["prepared_by"]),
             "prepared_at_text": datetime.fromtimestamp(run["prepared_at"], tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -696,8 +717,9 @@ class Close:
             "ledger_changes": since_prepared(self.engine, run),
         }
 
-    def summary_text(self, view: dict[str, Any]) -> str:
+    def summary_text(self, view: dict[str, Any], currency: str | None) -> str:
         """A few lines for notifications, workflows and the assistant."""
+        places = decimals(currency)
         r = view["readiness"]
         items = [i for i in view["items"] if i["status"] != "resolved"]
         entries = [i for i in items if i["kind"] in ENTRY_KINDS]
@@ -705,8 +727,8 @@ class Close:
         lines = [f"Month-end close {view['month']} for the ledger “{view['ledger']['name']}”: {r['score']}% ready, "
                  f"{r['open_items']} items to decide."]
         if entries:
-            lines.append(f"{len(entries)} proposed entries, {sum(i['data']['amount'] for i in entries):,.2f} in total: "
-                         + "; ".join(f"{i['data']['title']} {i['data']['amount']:,.2f} ({i['status']})"
+            lines.append(f"{len(entries)} proposed entries, {sum(i['data']['amount'] for i in entries):,.{places}f} in total: "
+                         + "; ".join(f"{i['data']['title']} {i['data']['amount']:,.{places}f} ({i['status']})"
                                      for i in entries[:6]) + ".")
         if var:
             lines.append("Largest variances: " + "; ".join(i["data"]["title"] for i in var[:4]) + ".")

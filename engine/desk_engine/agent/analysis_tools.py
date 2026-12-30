@@ -460,8 +460,8 @@ def _has_ledger_and_data(ctx: ToolContext) -> bool:
         return False
 
 
-def _move(x: dict[str, Any]) -> str:
-    return f"received {x['in']:,.2f}" if x["in"] else f"paid {x['out']:,.2f}"
+def _move(x: dict[str, Any], places: int) -> str:
+    return f"received {x['in']:,.{places}f}" if x["in"] else f"paid {x['out']:,.{places}f}"
 
 
 @registry.tool("bank_reconciliation", "Compares a bank statement (an imported dataset) with the general ledger's bank "
@@ -469,7 +469,7 @@ def _move(x: dict[str, Any]) -> str:
                "movement that is in the ledger and not on the statement (payments and deposits the bank has not "
                "seen), every movement on the statement and not in the ledger (charges, interest, receipts not "
                "recorded), and how much of the difference those items explain. Movements are matched on direction "
-               "and amount to the cent, on the same date, then within a few days, then on the amount alone. Use it "
+               "and exact amount, on the same date, then within a few days, then on the amount alone. Use it "
                "for every question about a bank statement against the books; report what it lists and do not match "
                "the lines yourself with query_dataset. It reads only: nothing is posted.",
                schema({"statement": {"type": "string", "description": "the statement's dataset name or id; may be left "
@@ -489,22 +489,23 @@ async def _bank_reconciliation(ctx: ToolContext, a: dict[str, Any]) -> ToolOutpu
     except (Invalid, NotFound) as exc:
         return ToolOutput(exc.message)
     cur = r.get("currency") or ""
+    places = decimals(cur)
 
     def money(v: float | None) -> str:
-        return "not on the statement" if v is None else f"{v:,.2f}"
+        return "not on the statement" if v is None else f"{v:,.{places}f}"
     lines = [f"Bank reconciliation for {r['month']}: the statement “{r['statement']['name']}” against the general "
              f"ledger “{r['ledger']['name']}”, account {', '.join(r['accounts'])}" + (f", in {cur}." if cur else ".")]
     if r["statement_closing"] is None:
         lines.append(f"The statement has no balance column, so balances are not compared. Ledger balance at "
-                     f"{r['as_of']}: {r['book_closing']:,.2f}.")
+                     f"{r['as_of']}: {r['book_closing']:,.{places}f}.")
     else:
-        lines.append(f"Statement closing balance at {r['statement_date']}: {r['statement_closing']:,.2f} (its last "
-                     f"row of the month). Ledger balance at {r['as_of']}: {r['book_closing']:,.2f}. Difference, "
-                     f"statement less ledger: {r['difference']:,.2f}.")
+        lines.append(f"Statement closing balance at {r['statement_date']}: {r['statement_closing']:,.{places}f} (its last "
+                     f"row of the month). Ledger balance at {r['as_of']}: {r['book_closing']:,.{places}f}. Difference, "
+                     f"statement less ledger: {r['difference']:,.{places}f}.")
         gap = r["opening_difference"] or 0.0
-        lines.append(f"Opening balances: statement {money(r['statement_opening'])}, ledger {r['book_opening']:,.2f}"
-                     + (" (they agree)." if abs(gap) < 0.005 else
-                        f" (they differ by {gap:,.2f}: items from before {r['month']} are still open, and are not "
+        lines.append(f"Opening balances: statement {money(r['statement_opening'])}, ledger {r['book_opening']:,.{places}f}"
+                     + (" (they agree)." if abs(gap) < half_unit(places) else
+                        f" (they differ by {gap:,.{places}f}: items from before {r['month']} are still open, and are not "
                         "listed here)."))
     by = r["matched_by"]
     lines.append(f"Matched {r['matched']} movements, out of {r['statement_movements']} on the statement and "
@@ -514,11 +515,11 @@ async def _bank_reconciliation(ctx: ToolContext, a: dict[str, Any]) -> ToolOutpu
                  + (f", plus {len(r['grouped_matches'])} in groups." if r.get("grouped_matches") else "."))
     lines.append(f"In the ledger, not on the statement ({len(r['book_only'])}):"
                  + ("" if r["book_only"] else " none."))
-    lines += [f"- {x['entry']}, {x['date']}, {_move(x)}" + (f", {x['text']}" if x["text"] else "")
+    lines += [f"- {x['entry']}, {x['date']}, {_move(x, places)}" + (f", {x['text']}" if x["text"] else "")
               for x in r["book_only"][:40]]
     lines.append(f"On the statement, not in the ledger ({len(r['bank_only'])}):"
                  + ("" if r["bank_only"] else " none."))
-    lines += [f"- row {x['row']}, {x['date']}, {_move(x)}" + (f", {x['text']}" if x["text"] else "")
+    lines += [f"- row {x['row']}, {x['date']}, {_move(x, places)}" + (f", {x['text']}" if x["text"] else "")
               for x in r["bank_only"][:40]]
     hidden = max(0, len(r["book_only"]) - 40) + max(0, len(r["bank_only"]) - 40)
     if hidden:
@@ -526,20 +527,20 @@ async def _bank_reconciliation(ctx: ToolContext, a: dict[str, Any]) -> ToolOutpu
     if r["amount_only"]:
         lines.append("Matched on the amount alone, dates apart (worth a look): " + "; ".join(
             f"{m['book']['entry']} ({m['book']['date']}) with row {m['statement']['row']} ({m['statement']['date']}), "
-            f"{_move(m['statement'])}" for m in r["amount_only"][:10]) + ".")
+            f"{_move(m['statement'], places)}" for m in r["amount_only"][:10]) + ".")
     if r.get("grouped_matches"):
         lines.append("Grouped matches: " + "; ".join(
-            f"{m['why']} ({m['statement']['in'] or m['statement']['out']:,.2f})"
+            f"{m['why']} ({m['statement']['in'] or m['statement']['out']:,.{places}f})"
             if m["kind"] == "one_bank_to_many_book" else
-            f"{m['why']} ({m['book']['in'] or m['book']['out']:,.2f})"
+            f"{m['why']} ({m['book']['in'] or m['book']['out']:,.{places}f})"
             for m in r["grouped_matches"][:10]) + ".")
     if r.get("ambiguous_groups"):
         lines.append("Ambiguous grouped candidates (left unmatched): " + "; ".join(
-            f"row {m['statement']['row']} ({m['statement']['in'] or m['statement']['out']:,.2f}) has "
+            f"row {m['statement']['row']} ({m['statement']['in'] or m['statement']['out']:,.{places}f}) has "
             f"{len(m['candidates'])} candidate groups: "
             + " vs ".join(" + ".join(x.get("entry") or f"row {x.get('row')}" for x in grp) for grp in m["candidates"])
             if m["kind"] == "one_bank_to_many_book" else
-            f"{m['book']['entry']} ({m['book']['in'] or m['book']['out']:,.2f}) has "
+            f"{m['book']['entry']} ({m['book']['in'] or m['book']['out']:,.{places}f}) has "
             f"{len(m['candidates'])} candidate groups: "
             + " vs ".join(" + ".join(f"row {x.get('row')}" for x in grp) for grp in m["candidates"])
             for m in r["ambiguous_groups"][:10]) + ".")
@@ -549,8 +550,8 @@ async def _bank_reconciliation(ctx: ToolContext, a: dict[str, Any]) -> ToolOutpu
                      f"{'movement' if n_cut == 1 else 'movements'}: more candidates, parties or search work than "
                      f"the limits allow, so no group is claimed for {'it' if n_cut == 1 else 'them'}.")
     if r["difference"] is not None:
-        lines.append(f"The unmatched items explain {r['explained']:,.2f} of the difference; unexplained: "
-                     f"{r['unexplained']:,.2f}.")
+        lines.append(f"The unmatched items explain {r['explained']:,.{places}f} of the difference; unexplained: "
+                     f"{r['unexplained']:,.{places}f}.")
     if r["other_cash_accounts"]:
         lines.append("Other bank and cash accounts in the ledger, not included: "
                      + ", ".join(r["other_cash_accounts"]) + ".")

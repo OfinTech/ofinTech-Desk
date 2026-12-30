@@ -7,6 +7,7 @@ import csv
 import io
 from typing import Any
 
+from ..currency import decimals, number_format
 from ..files.cells import csv_safe, set_cell
 
 JOURNAL_COLUMNS = ["Date", "Entry", "Type", "Account code", "Account", "Account class", "Debit", "Credit",
@@ -42,14 +43,15 @@ def journal_csv(view: dict[str, Any]) -> bytes:
     return buf.getvalue().encode("utf-8-sig")
 
 
-def _styles() -> dict[str, Any]:
+def _styles(places: int) -> dict[str, Any]:
     from openpyxl.styles import Alignment, Font, PatternFill
 
     return {"head": Font(bold=True, color="FFFFFF"), "fill": PatternFill("solid", fgColor="18202B"),
             "bold": Font(bold=True), "title": Font(bold=True, size=14), "muted": Font(color="5E5A60"),
             "wrap": Alignment(wrap_text=True, vertical="top"), "link": Font(color="1F4FBF", underline="single"),
             "ok": PatternFill("solid", fgColor="E3F1E6"), "warn": PatternFill("solid", fgColor="FBF0D9"),
-            "todo": PatternFill("solid", fgColor="F6E0E0")}
+            "todo": PatternFill("solid", fgColor="F6E0E0"),
+            "money": f"{number_format(places)};[Red]-{number_format(places)}"}
 
 
 def _table(ws: Any, header: list[str], rows: list[list[Any]], widths: list[int], st: dict[str, Any], start: int = 1) -> None:
@@ -62,17 +64,18 @@ def _table(ws: Any, header: list[str], rows: list[list[Any]], widths: list[int],
         for i, v in enumerate(row, 1):
             c = set_cell(ws.cell(row=r, column=i), v)
             if isinstance(v, float):
-                c.number_format = "#,##0.00;[Red]-#,##0.00"
+                c.number_format = st["money"]
             c.alignment = st["wrap"]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = ws.cell(row=start + 1, column=1)
 
 
-def journal_xlsx(view: dict[str, Any]) -> bytes:
+def journal_xlsx(view: dict[str, Any], currency: str | None = None) -> bytes:
     from openpyxl import Workbook
 
-    st = _styles()
+    places = decimals(currency)
+    st = _styles(places)
     wb = Workbook()
     ws = wb.active
     ws.title = "Journal"
@@ -81,8 +84,8 @@ def journal_xlsx(view: dict[str, Any]) -> bytes:
     n = len(rows) + 2
     ws.cell(row=n, column=5, value="Total").font = st["bold"]
     if rows:
-        ws.cell(row=n, column=7, value=f"=SUM(G2:G{n - 1})").number_format = "#,##0.00"
-        ws.cell(row=n, column=8, value=f"=SUM(H2:H{n - 1})").number_format = "#,##0.00"
+        ws.cell(row=n, column=7, value=f"=SUM(G2:G{n - 1})").number_format = number_format(places)
+        ws.cell(row=n, column=8, value=f"=SUM(H2:H{n - 1})").number_format = number_format(places)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -93,7 +96,7 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
     that rests on ledger lines links to them on the Evidence sheet."""
     from openpyxl import Workbook
 
-    st = _styles()
+    st = _styles(decimals(currency))
     wb = Workbook()
     summary = wb.active
     summary.title = "Summary"
@@ -191,7 +194,7 @@ def pack_xlsx(view: dict[str, Any], company: str, currency: str) -> bytes:
         for i, (k, v) in enumerate(rec, 5):
             bank_ws.cell(row=i, column=1, value=k)
             c = bank_ws.cell(row=i, column=2, value=v)
-            c.number_format = "#,##0.00;[Red]-#,##0.00"
+            c.number_format = st["money"]
         row = 13
         bank_ws.cell(row=row, column=1, value="In the ledger, not yet on the statement").font = st["bold"]
         _table(bank_ws, ["Date", "Entry", "Description", "Amount", "Days to month end"],

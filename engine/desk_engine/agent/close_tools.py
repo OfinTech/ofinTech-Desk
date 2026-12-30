@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..currency import decimals
 from ..errors import AppError
 from .analysis_tools import _has_ledger
 from .tools import ToolContext, ToolOutput, registry, schema
@@ -33,7 +34,8 @@ async def _status(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     if view is None:
         return ToolOutput("No month-end close has been prepared yet" + (f" for {a['month']}" if a.get("month") else "")
                           + ". It can be prepared on the Month-end close page or with prepare_month_end_close.")
-    text = ctx.engine.close.summary_text(view)
+    currency = ctx.workspace.get("base_currency")
+    text = ctx.engine.close.summary_text(view, currency)
     var = [i for i in view["items"] if i["kind"] == "variance" and i["status"] != "resolved"]
     if var:
         text += "\nVariances:\n" + "\n".join(f"- {i['data']['title']}. {i['data']['reason']}"
@@ -50,7 +52,7 @@ async def _status(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             continue
         text += (f"\n{label}: {b['matched']} of {b['statement_lines']} statement lines matched; "
                  f"{len(b['ledger_only'])} ledger items not yet on the statement; "
-                 + (f"unexplained difference {b['difference']:,.2f}." if b.get("difference") is not None
+                 + (f"unexplained difference {b['difference']:,.{decimals(currency)}f}." if b.get("difference") is not None
                     else "closing balance not given."))
     return ToolOutput(text + f"\nPage: /close/{view['id']}", [], {"id": view["id"], "month": view["month"],
                                                                   "readiness": view["readiness"]})
@@ -72,6 +74,7 @@ async def _prepare(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                                        via="workflow" if ctx.source == "workflow" else "assistant")
     except AppError as exc:
         return ToolOutput(exc.message)
-    return ToolOutput(ctx.engine.close.summary_text(view) + f"\nPage: /close/{view['id']}", [],
+    text = ctx.engine.close.summary_text(view, ctx.workspace.get("base_currency"))
+    return ToolOutput(text + f"\nPage: /close/{view['id']}", [],
                       {"id": view["id"], "month": view["month"], "readiness": view["readiness"],
                        "link": f"/close/{view['id']}"})

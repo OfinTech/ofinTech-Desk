@@ -190,7 +190,7 @@ def _entry(n: int, lines: list[str], about: list[str], start: date, end: date) -
     return Line(n, day, -_money(read[4]) if read[3] in _OUT else _money(read[4]), text)
 
 
-def read_mt940(data: bytes) -> dict[str, Any]:
+def read_mt940(data: bytes, places: int = 2) -> dict[str, Any]:
     """What ``read_statement`` returns for a table, read from the file's own fields: each line on the day it was
     booked, and the final booked balance (field 62F) as the closing balance, never the available one (64)."""
     from ..data.importer import MAX_ROWS
@@ -218,4 +218,4 @@ def read_mt940(data: bytes) -> dict[str, Any]:
                 raise Invalid(f"This statement has more than {MAX_ROWS:,} entries.", code="unreadable_file")
             part.lines.append(_entry(n, lines, about, start, end))
         parts.append(part)
-    return statement(parts, "MT940")
+    return statement(parts, "MT940", places)

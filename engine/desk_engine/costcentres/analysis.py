@@ -13,17 +13,13 @@ from datetime import date, timedelta
 from typing import Any
 
 from ..connectors.accounting import COST_CLASSES, INCOME_CLASSES
+from ..currency import decimals, half_unit
 from .rules import EntryKey, Matcher, account_matches, entry_key, norm
 
 CASH_METHOD = ("Paid directly: entries that charge this cost centre and pay from a bank account. Through payables: "
                "supplier bills that charge this cost centre, settled oldest first by each supplier's later payments "
                "(bank) or other settlements (credit notes, offsets). Not cash: accruals, depreciation and other "
                "entries with neither a bank nor a payables line.")
-
-
-def r2(x: float) -> float:
-    v = round(x + 0.0, 2)
-    return 0.0 if v == 0 else v
 
 
 def month_key(d: str) -> str:
@@ -57,7 +53,8 @@ def net_cost(line: dict[str, Any]) -> float:
 class Analysis:
     def __init__(self, lines: list[dict[str, Any]], cc: dict[str, Any], *, as_of: date,
                  budget_lines: list[dict[str, Any]] | None = None,
-                 others: list[tuple[str, Matcher, bool]] | None = None) -> None:
+                 others: list[tuple[str, Matcher, bool]] | None = None, currency: str | None = None) -> None:
+        self.places = decimals(currency)
         self.cc = cc
         self.as_of = as_of
         self.matcher = Matcher(cc["rules"])
@@ -86,21 +83,25 @@ class Analysis:
         self.cost_lines = [m for m in self.matched if is_cost(m[0]["account_class"], self.include_assets)]
         self.income_lines = [m for m in self.matched if m[0]["account_class"] in INCOME_CLASSES]
 
+    def money(self, x: float) -> float:
+        v = round(x + 0.0, self.places)
+        return 0.0 if v == 0 else v
+
     # -- 1. rules and tagging --------------------------------------------------------------------------------------
     def totals(self) -> dict[str, Any]:
         cost = sum(net_cost(ln) * s for ln, s, _, _ in self.cost_lines)
         revenue = sum(-net_cost(ln) * s for ln, s, _, _ in self.income_lines)
         tagged = sum(net_cost(ln) * s for ln, s, _, t in self.cost_lines if t)
         budget = self.budget_total()
-        out = {"cost": r2(cost), "revenue": r2(revenue), "margin": r2(revenue - cost), "budget": budget,
-               "remaining": r2(budget - cost) if budget is not None else None,
+        out = {"cost": self.money(cost), "revenue": self.money(revenue), "margin": self.money(revenue - cost), "budget": budget,
+               "remaining": self.money(budget - cost) if budget is not None else None,
                "used_pct": round(cost / budget * 100, 1) if budget else None,
-               "matched_lines": len(self.matched), "tagged_cost": r2(tagged), "rule_cost": r2(cost - tagged),
+               "matched_lines": len(self.matched), "tagged_cost": self.money(tagged), "rule_cost": self.money(cost - tagged),
                "untagged_share": round((cost - tagged) / cost * 100, 1) if cost else None}
         by_rule: dict[int, float] = defaultdict(float)
         for ln, s, rule, _ in self.cost_lines:
             by_rule[rule or 0] += net_cost(ln) * s
-        out["by_rule"] = [{"rule": i, "describe": c.describe(), "cost": r2(by_rule.get(i, 0.0))}
+        out["by_rule"] = [{"rule": i, "describe": c.describe(), "cost": self.money(by_rule.get(i, 0.0))}
                           for i, c in enumerate(self.matcher.rules.include)]
         return out
 
@@ -141,7 +142,7 @@ class Analysis:
             if reason and not self._taken_elsewhere(ln):
                 found.append((ln, reason))
         found.sort(key=lambda x: -abs(net_cost(x[0])))
-        return {"count": len(found), "amount": r2(sum(net_cost(x[0]) for x in found)),
+        return {"count": len(found), "amount": self.money(sum(net_cost(x[0]) for x in found)),
                 "lines": [public_line(ln) | {"reason": reason} for ln, reason in found[:limit]]}
 
     def overlaps(self) -> dict[str, Any]:
@@ -156,12 +157,13 @@ class Analysis:
                 amount += net_cost(ln) * s
                 for h, _ in hits:
                     names[h] += net_cost(ln) * s
-        return {"count": count, "amount": r2(amount),
-                "with": [{"name": n, "amount": r2(a)} for n, a in sorted(names.items(), key=lambda x: -abs(x[1]))]}
+        return {"count": count, "amount": self.money(amount),
+                "with": [{"name": n, "amount": self.money(a)} for n, a in sorted(names.items(), key=lambda x: -abs(x[1]))]}
 
     # -- 3. accrual against cash -----------------------------------------------------------------------------------
     def cash(self) -> dict[str, Any]:
         share: dict[int, float] = {id(ln): s for ln, s, _, _ in self.cost_lines}
+        nothing = half_unit(self.places)
         months: dict[str, dict[str, float]] = defaultdict(lambda: {"cost": 0.0, "cash": 0.0})
         paid_direct = non_cash = 0.0
         bills: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
@@ -175,8 +177,8 @@ class Analysis:
             for ln in lines:
                 if ln["account_class"] == "Payable":
                     payable[ln["_party"] or None] += float(ln["credit"] or 0) - float(ln["debit"] or 0)
-            raised = {p: v for p, v in payable.items() if v > 0.005}
-            settled = {p: -v for p, v in payable.items() if v < -0.005}
+            raised = {p: v for p, v in payable.items() if v > nothing}
+            settled = {p: -v for p, v in payable.items() if v < -nothing}
             if m:
                 months[month_key(day)]["cost"] += m
             if raised:
@@ -185,20 +187,20 @@ class Analysis:
                     bills[p].append({"date": day, "entry": entry, "amount": v, "open": v, "project": m * v / total})
                     if p is None and m:
                         party_missing += m * v / total
-            elif m and bank_out < -0.005:
+            elif m and bank_out < -nothing:
                 paid_direct += m
                 months[month_key(day)]["cash"] += m
             elif m:
                 non_cash += m
             for p, v in settled.items():
-                settlements.append((day, p, v, bank_out < -0.005))
+                settlements.append((day, p, v, bank_out < -nothing))
         paid_via = other_settled = 0.0
         for day, p, amount, is_cash in sorted(settlements, key=lambda s: s[0]):
             left = amount
             for b in sorted(bills.get(p, []), key=lambda b: (b["date"], b["entry"])):
-                if left <= 0.005:
+                if left <= nothing:
                     break
-                if b["open"] <= 0.005 or b["date"] > day:
+                if b["open"] <= nothing or b["date"] > day:
                     continue
                 take = min(left, b["open"])
                 b["open"] -= take
@@ -212,11 +214,12 @@ class Analysis:
         via = sum(b["project"] for bs in bills.values() for b in bs)
         unpaid = via - paid_via - other_settled
         accrual = paid_direct + via + non_cash
-        return {"accrual_cost": r2(accrual), "paid_direct": r2(paid_direct), "through_payables": r2(via),
-                "paid_through_payables": r2(paid_via), "settled_other": r2(other_settled), "unpaid": r2(unpaid),
-                "not_cash": r2(non_cash), "cash_paid": r2(paid_direct + paid_via),
-                "gap": r2(accrual - paid_direct - paid_via),
-                "supplier_missing": r2(party_missing),
+        return {"accrual_cost": self.money(accrual), "paid_direct": self.money(paid_direct), "through_payables": self.money(via),
+                "paid_through_payables": self.money(paid_via), "settled_other": self.money(other_settled),
+                "unpaid": self.money(unpaid),
+                "not_cash": self.money(non_cash), "cash_paid": self.money(paid_direct + paid_via),
+                "gap": self.money(accrual - paid_direct - paid_via),
+                "supplier_missing": self.money(party_missing),
                 "method": CASH_METHOD + (" Some payables lines carry no supplier, so those bills were settled in date "
                                          "order across all suppliers." if party_missing else ""),
                 "_months": months}
@@ -243,19 +246,19 @@ class Analysis:
                     hit = hit or "description"
             if hit:
                 amount = -sum(net_cost(ln) for ln in bank)
-                found.append({"date": min(ln["date"] for ln in lines), "entry": entry, "amount": r2(amount),
+                found.append({"date": min(ln["date"] for ln in lines), "entry": entry, "amount": self.money(amount),
                               "party": next((ln["party"] for ln in lines if ln.get("party")), None),
                               "description": next((ln["description"] for ln in lines if ln.get("description")), None),
                               "accounts": sorted({ln["account"] for ln in others}), "reason": hit})
         found.sort(key=lambda x: -x["amount"])
-        return {"count": len(found), "amount": r2(sum(f["amount"] for f in found)), "lines": found[:limit]}
+        return {"count": len(found), "amount": self.money(sum(f["amount"] for f in found)), "lines": found[:limit]}
 
     # -- 6. when the budget runs out -------------------------------------------------------------------------------
     def budget_total(self) -> float | None:
         if self.budget_lines:
-            return r2(sum(float(b["amount"] or 0) for b in self.budget_lines))
+            return self.money(sum(float(b["amount"] or 0) for b in self.budget_lines))
         v = self.cc.get("budget_amount")
-        return r2(float(v)) if v is not None else None
+        return self.money(float(v)) if v is not None else None
 
     def daily_costs(self, pick: Any = None) -> dict[str, float]:
         out: dict[str, float] = defaultdict(float)
@@ -277,18 +280,19 @@ class Analysis:
         per_day = in_window / days if days > 0 else 0.0
         end = date.fromisoformat(self.cc["end_date"]) if self.cc.get("end_date") else None
         out: dict[str, Any] = {
-            "budget": budget, "spent": r2(spent), "remaining": r2(budget - spent) if budget is not None else None,
+            "budget": budget, "spent": self.money(spent), "remaining": self.money(budget - spent) if budget is not None else None,
             "window_start": window_start.isoformat(), "window_end": self.as_of.isoformat(), "window_days": days,
-            "spent_in_window": r2(in_window), "per_day": r2(per_day), "per_month": r2(per_day * 365.25 / 12),
+            "spent_in_window": self.money(in_window), "per_day": self.money(per_day),
+            "per_month": self.money(per_day * 365.25 / 12),
             "run_out_date": None, "exceeded_on": None, "projected_at_end": None, "over_at_end": None,
             "days_before_end": None, "end_date": end.isoformat() if end else None,
             "method": f"Average daily cost over the last {n} month{'s' if n != 1 else ''} up to {self.as_of} "
-                      f"({days} days, {r2(in_window):,.2f}), applied to what is left of the budget."}
+                      f"({days} days, {self.money(in_window):,.{self.places}f}), applied to what is left of the budget."}
         if end and end > self.as_of:
             proj = spent + per_day * (end - self.as_of).days
-            out["projected_at_end"] = r2(proj)
+            out["projected_at_end"] = self.money(proj)
             if budget is not None:
-                out["over_at_end"] = r2(proj - budget)
+                out["over_at_end"] = self.money(proj - budget)
         if budget is None:
             out["status"] = "no_budget"
             return out
@@ -304,7 +308,7 @@ class Analysis:
         if days < 14:
             out["status"] = "too_early"
             return out
-        if per_day <= 0.005:
+        if per_day <= half_unit(self.places):
             out["status"] = "no_spend"
             return out
         run_out = self.as_of + timedelta(days=math.ceil((budget - spent) / per_day))
@@ -332,16 +336,16 @@ class Analysis:
                 actual = ro["spent"]
             else:
                 ro, actual = None, None
-            lines_out.append({"id": b.get("id"), "label": b["label"], "amount": r2(float(b["amount"] or 0)),
+            lines_out.append({"id": b.get("id"), "label": b["label"], "amount": self.money(float(b["amount"] or 0)),
                               "accounts": accounts, "source": b.get("source") or {}, "actual": actual,
-                              "remaining": r2(float(b["amount"] or 0) - actual) if actual is not None else None,
+                              "remaining": self.money(float(b["amount"] or 0) - actual) if actual is not None else None,
                               "used_pct": round(actual / float(b["amount"]) * 100, 1)
                               if actual is not None and b["amount"] else None,
                               "run_out_date": ro["run_out_date"] if ro else None,
                               "exceeded_on": ro["exceeded_on"] if ro else None, "status": ro["status"] if ro else
                               "unmapped"})
         outside = sum(net_cost(ln) * s for ln, s, _, _ in self.cost_lines if id(ln) not in mapped_ids)
-        return {"lines": lines_out, "unbudgeted_cost": r2(outside) if any(b["accounts"] for b in lines_out) else None,
+        return {"lines": lines_out, "unbudgeted_cost": self.money(outside) if any(b["accounts"] for b in lines_out) else None,
                 "unmapped": sum(1 for b in lines_out if not b["accounts"])}
 
     # -- everything -------------------------------------------------------------------------------------------------
@@ -357,8 +361,8 @@ class Analysis:
                 v = months_data.get(mk, {"cost": 0.0, "cash": 0.0})
                 cum_cost += v["cost"]
                 cum_cash += v["cash"]
-                series.append({"month": mk, "cost": r2(v["cost"]), "cash": r2(v["cash"]),
-                               "cumulative_cost": r2(cum_cost), "cumulative_cash": r2(cum_cash)})
+                series.append({"month": mk, "cost": self.money(v["cost"]), "cash": self.money(v["cash"]),
+                               "cumulative_cost": self.money(cum_cost), "cumulative_cash": self.money(cum_cash)})
         return {"as_of": self.as_of.isoformat(), "totals": totals, "cash": cash, "monthly": series,
                 "runout": self.runout(totals["budget"], self.daily_costs()), "budget": self.budget_report(),
                 "possibly_missing": self.possibly_missing(), "unassigned_bank": self.unassigned_bank(),
@@ -371,7 +375,7 @@ class Analysis:
                 -1 if ln["account_class"] in INCOME_CLASSES else 0
             out.append(public_line(ln) | {"share": round(s, 4), "rule": rule, "basis": "tag" if tagged else "rule",
                                           "counts_as": "cost" if sign == 1 else "revenue" if sign == -1 else "other",
-                                          "amount": r2(net_cost(ln) * s * sign) if sign else None})
+                                          "amount": self.money(net_cost(ln) * s * sign) if sign else None})
         return out
 
 

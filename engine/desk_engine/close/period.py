@@ -123,12 +123,12 @@ def _shares(start: date, end: date) -> tuple[tuple[str, int, int], ...]:
 
 
 def spread(amount: int, start: date, end: date) -> dict[str, int]:
-    """An amount in cents over the calendar months of a period. A whole month counts as one, and a month covered in
-    part as its days out of the days it has, so that 16 March to 15 March is twelve months. Each share is rounded to
-    the cent and the last month takes what is left."""
+    """An amount in the currency's smallest unit over the calendar months of a period. A whole month counts as one, and
+    a month covered in part as its days out of the days it has, so that 16 March to 15 March is twelve months. Each
+    share is rounded to that unit and the last month takes what is left."""
     out, left = {}, amount
     for month, part, whole in _shares(start, end):
-        out[month] = min(left, (2 * amount * part + whole) // (2 * whole))      # half a cent goes up
+        out[month] = min(left, (2 * amount * part + whole) // (2 * whole))      # half a unit goes up
         left -= out[month]
     out[month] += left
     return out

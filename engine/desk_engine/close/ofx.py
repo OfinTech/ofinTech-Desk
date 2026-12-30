@@ -14,11 +14,12 @@ import html
 import re
 from collections.abc import Iterator
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 from xml.parsers import expat
 
 from ..errors import Invalid
+from .bankfile import to_places
 
 #: Statements the reader takes, and the others it has to know to see that a file covers more than one account.
 READ = {"STMTRS", "CCSTMTRS"}
@@ -195,11 +196,11 @@ def _date(text: str) -> date | None:
         return None
 
 
-def _amount(text: str) -> float | None:
-    """The figure to the cent, worked out in decimal and handed over as every other reader hands it."""
+def _amount(text: str, places: int) -> float | None:
+    """The figure to the decimals the close keeps, worked out in decimal and handed over as every other reader hands it."""
     if not _AMOUNT.fullmatch(text):
         return None
-    return float(Decimal(text.replace(",", ".")).quantize(Decimal("0.01"), ROUND_HALF_UP)) + 0.0
+    return to_places(Decimal(text.replace(",", ".")), places)
 
 
 def _description(tran: _Node) -> str:
@@ -239,7 +240,7 @@ def _corrected(trans: list[_Node]) -> set[int]:
             if t.get("CORRECTACTION").upper() == "DELETE" or corrects.get(t.get("FITID"), n) != n}
 
 
-def read_ofx(data: bytes) -> dict[str, Any]:
+def read_ofx(data: bytes, places: int = 2) -> dict[str, Any]:
     """What ``read_statement`` returns for a table, read from the file's own fields: posted transactions only, the
     amount with the sign it is written with, and the ledger balance as the closing balance on its own date."""
     from ..data.importer import MAX_ROWS
@@ -255,7 +256,7 @@ def read_ofx(data: bytes) -> dict[str, Any]:
     for n, tran in enumerate(trans):
         if n in skip:
             continue
-        posted, amount = _date(tran.get("DTPOSTED")), _amount(tran.get("TRNAMT"))
+        posted, amount = _date(tran.get("DTPOSTED")), _amount(tran.get("TRNAMT"), places)
         if posted is None or amount is None:
             # A line left out in silence would come back as a difference nobody can find.
             what, tag = ("date", "DTPOSTED") if posted is None else ("amount", "TRNAMT")
@@ -272,7 +273,7 @@ def read_ofx(data: bytes) -> dict[str, Any]:
     if not lines:
         raise Invalid("This OFX file has no transactions: the bank sent a statement with nothing on it.",
                       code="no_transactions")
-    as_of, balance = _date(st.get("LEDGERBAL", "DTASOF")), _amount(st.get("LEDGERBAL", "BALAMT"))
+    as_of, balance = _date(st.get("LEDGERBAL", "DTASOF")), _amount(st.get("LEDGERBAL", "BALAMT"), places)
     closing = {"date": as_of.isoformat(), "amount": balance} if as_of and balance is not None else None
     return {"sheet": "OFX", "header_row": None, "lines": lines, "closing": closing,
             "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
