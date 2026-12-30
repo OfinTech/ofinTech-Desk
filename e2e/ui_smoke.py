@@ -170,6 +170,11 @@ def run_steps(pg, base, out, xlsx):
     pg.keyboard.press("Enter")
     pg.wait_for_selector("ol.sources", timeout=20000)
     pg.wait_for_selector("text=finance manager's approval", timeout=20000)
+    # both figures of that answer are the policy's own: said to be from a document, and not said to be in doubt
+    written = pg.locator(".figcheck", has_text="From a document or a message, not from the books:")
+    written.wait_for(timeout=20000)
+    assert "180, 1,000" in written.inner_text(), written.inner_text()
+    assert pg.locator(".msg").last.locator(".figcheck").count() == 1
     pg.screenshot(path=str(out / "chat-citations.png"))
     pg.locator("ol.sources .linklike").first.click()
     pg.wait_for_selector(".doc-text")

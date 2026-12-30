@@ -140,20 +140,22 @@ SEARCH_LINE = "- [{kind}] "
 NOT_FOR_AN_AGENT = "(Conversations are not searched for an agent.)"
 
 
-def what_a_search_read(answer: str) -> tuple[str, list[str], list[str]]:
+def what_a_search_read(answer: str) -> tuple[str, list[str], list[str], list[str]]:
     """An answer of ``search_workspace``, taken apart by what its lines are for the check of figures: what was read
-    (files, datasets and anything else), what somebody said in an earlier conversation, and what a memory says.
+    (datasets and anything else), what somebody said in an earlier conversation, what a memory says, and what a file
+    is called.
 
     A conversation holds what people and models said. Finding a figure there is finding that it was said: it is
     not evidence that the figure is in the books, and an answer that made a figure up would otherwise be the
-    source of the next one. A memory is a sentence a person approved, and counts as that."""
-    said, remembered, read = [], [], []
+    source of the next one. A memory is a sentence a person approved, and counts as that. Of a file the search shows
+    the title and the names of its rows: words that somebody, or the assistant itself, wrote, and not the books."""
+    said, remembered, filed, read = [], [], [], []
     starts = {SEARCH_LINE.format(kind=kind): into for kind, into in (
-        ("conversations", said), ("memory", remembered), ("files", read), ("datasets", read), ("documents", read))}
+        ("conversations", said), ("memory", remembered), ("files", filed), ("datasets", read), ("documents", read))}
     into = read
     for line in answer.splitlines():
         # a line that does not start a new one belongs to the one before it: an answer kept from before each thing
         # found was written on one line may hold a snippet that runs over several
         into = next((kind for start, kind in starts.items() if line.startswith(start)), into)
         into.append(line)
-    return "\n".join(read), said, remembered
+    return "\n".join(read), said, remembered, filed

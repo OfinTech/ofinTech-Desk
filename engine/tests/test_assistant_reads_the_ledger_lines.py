@@ -173,7 +173,7 @@ class AccountActivity(Base):
             self.assertEqual([m["label"] for m in r["matches"]], ["5100 Haulage"], asked)
             self.assertEqual((r["accounts"][0]["debit"], r["accounts"][0]["count"]), (17500.0, 5), asked)
         one = self.call("account_activity", {"account": "debtors", "party": "larkspur", "from_month": "2026-09"})
-        self.assertIn("lines with larkspur only", one.for_model())
+        self.assertIn("lines with “larkspur” only", one.for_model())
         self.assertEqual((one.data["accounts"][0]["debit"], one.data["accounts"][0]["credit"]), (6900.0, 920.0))
         self.assertIsNone(one.data["accounts"][0]["opening"], "one party's lines do not carry the account's balance")
 

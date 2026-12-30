@@ -314,6 +314,7 @@ function MessageView({ m }: { m: Message }): ReactNode {
   const flagged: string[] = m.payload?.unverified_figures || [];
   const fromUser: string[] = m.payload?.user_figures || [];
   const saidBefore: string[] = m.payload?.said_figures || [];
+  const fromText: string[] = m.payload?.document_figures || [];
   const unsourced: string[] = m.payload?.unsourced_inputs || [];
   return (
     <div className="msg">
@@ -337,6 +338,9 @@ function MessageView({ m }: { m: Message }): ReactNode {
       )}
       {saidBefore.length > 0 && (
         <div className="figcheck" dir="auto">{tr("Found only in an earlier conversation, where somebody said it. Not read from the books here:")}{" "}{saidBefore.join(", ")}</div>
+      )}
+      {fromText.length > 0 && (
+        <div className="figcheck plain" dir="auto">{tr("From a document or a message, not from the books:")}{" "}{fromText.join(", ")}</div>
       )}
     </div>
   );

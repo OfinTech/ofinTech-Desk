@@ -703,7 +703,7 @@ async def _account_activity(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     for x in r["accounts"]:
         acct = x["account"]
         out.append(f"Account {acct['label']} ({acct['class'] or acct['role']}), {_period(x['first'], x['last'])}"
-                   + (f", lines with {x['party']} only" if x["party"] else "") + f", in {cur}, from the general ledger "
+                   + (f", lines with “{x['party']}” only" if x["party"] else "") + f", in {cur}, from the general ledger "
                    f"“{r['ledger']['name']}”." + _provenance_note(r))
         if x["opening"] is not None:
             out.append(f"Balance at the start: {_side(x['opening'], places)}. Debits {x['debit']:,.{places}f}, credits "

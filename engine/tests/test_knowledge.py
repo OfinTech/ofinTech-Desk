@@ -292,6 +292,7 @@ class KnowledgeApi(unittest.TestCase):
         self.assertEqual(src["type"], "sources")
         self.assertEqual(src["items"][0]["page"], 2)
         self.assertEqual(data["messages"][-1]["payload"]["unverified_figures"], [])
+        self.assertEqual(data["messages"][-1]["payload"]["document_figures"], ["45 days", "1.5 percent"])
         self.assertNotIn("citation_issues", data["messages"][-1]["payload"])
         system = h.llm.calls[0]["messages"][0]["content"]
         self.assertIn("Knowledge base: 1 indexed documents", system)
