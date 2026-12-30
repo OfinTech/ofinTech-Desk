@@ -222,6 +222,11 @@ class SecondModel(unittest.TestCase):
         self.assertEqual(d["run"]["status"], "done", refused)
         answer = [m for m in d["messages"] if m["role"] == "assistant"][-1]
         self.assertEqual((answer["content"], answer["payload"]["provider_id"]), ("Still none.", self.first))
+        # a turn wholly on the second model, then one on the first: each is priced at the model it ran on
+        turns = self.h.engine.db.all("SELECT usage, state FROM agent_runs WHERE thread_id = ? ORDER BY created_at", (t,))
+        parts = {(m["provider_id"], m["name"]): (u["input_tokens"], u["output_tokens"])
+                 for m, u in trial.priced_parts({"name": "first-model", "provider_id": self.first}, turns)}
+        self.assertEqual(parts, {(self.second, "fake-large"): (200, 40), (self.first, "first-model"): (30, 18)})
 
     def test_each_turn_is_priced_at_the_model_it_ran_on(self) -> None:
         # a turn on the first model, and the next wholly on the second (a team's later step that starts in an outage)
