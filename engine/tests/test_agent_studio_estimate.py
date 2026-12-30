@@ -130,6 +130,24 @@ class WhatItRestsOn(Estimated):
         self.assertEqual((out["tests"], out["left_out"], out["model"]), (1, 1, "fake-large"))
         self.assertEqual(out["money"]["run"], {"mean": 0.138, "least": 0.138, "most": 0.138})
 
+    def test_a_newest_test_wholly_on_the_second_model_does_not_set_the_model(self) -> None:
+        # it moved to the second model at its first call, so it used one model, but not the one it was set up with:
+        # the estimate stays on the default model's tests
+        self.priced()
+        aid = self.agent(schedule=WEEKDAYS)
+        self.used(aid, input_tokens=36_000, output_tokens=2_000)
+        moved = self.used(aid, input_tokens=900_000, output_tokens=2_000)
+        thread = trial.thread_of(self.engine, self.ws, moved)
+        switch = {"provider_id": "p_second", "model": "second-model", "from_provider_id": "p_first",
+                  "from_model": "fake-large", "code": "llm_unavailable"}
+        self.engine.db.execute("UPDATE agent_runs SET state = json_set(state, '$.model_switch', json(?)) WHERE thread_id = ?",
+                               (dumps(switch), thread))
+        self.engine.db.execute("UPDATE messages SET payload = json_set(payload, '$.model', 'second-model') WHERE thread_id = ? "
+                               "AND role = 'assistant'", (thread,))
+        out = self.asked(aid)
+        self.assertEqual((out["tests"], out["left_out"], out["model"]), (1, 1, "fake-large"))
+        self.assertEqual(out["money"]["run"], {"mean": 0.138, "least": 0.138, "most": 0.138})
+
     def test_an_agent_that_was_not_tested_has_no_estimate(self) -> None:
         self.priced()
         out = self.h.api("GET", self.path(f"/agents/{self.agent(schedule=WEEKDAYS)}/estimate"))

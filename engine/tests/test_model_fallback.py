@@ -228,6 +228,38 @@ class SecondModel(unittest.TestCase):
                  for m, u in trial.priced_parts({"name": "first-model", "provider_id": self.first}, turns)}
         self.assertEqual(parts, {(self.second, "fake-large"): (200, 40), (self.first, "first-model"): (30, 18)})
 
+    def test_two_models_on_one_provider_entry_are_sent_ids_each_takes(self) -> None:
+        # a gateway: the second model is on the same provider entry as the first. Its calls reach the first model on
+        # the next turn, which here takes only ids of nine letters or digits
+        self.h.api("PUT", f"/api/w/{self.h.ws}/fallback-model", json={"provider_id": self.first, "model": "other-model"})
+        turn, refused = [1], []
+
+        def gateway(request):
+            body = json.loads(request.content)
+            if body["model"] == "first-model":
+                if turn[0] == 1:
+                    return httpx.Response(503, text="overloaded")
+                ids = [c["id"] for m in body["messages"] for c in m.get("tool_calls") or []]
+                ids += [m["tool_call_id"] for m in body["messages"] if m.get("tool_call_id")]
+                refused.extend(i for i in ids if not (len(i) == 9 and i.isalnum()))
+                if refused:
+                    return httpx.Response(400, json={"error": {"message": "Tool call id must be 9 letters or digits"}})
+                return sse_text("Still none.")
+            if not any(m["role"] == "tool" for m in body["messages"]):
+                return sse_tool_call("call_gateway_1", "list_datasets", {})
+            return sse_text("There are no datasets yet.")
+        self.h.router.add("POST", f"{FIRST}/chat/completions", gateway)
+        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json={})["id"]
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "Which datasets do we have?"})
+        d = self.h.wait_run(t)
+        self.assertEqual(d["run"]["status"], "done")
+        self.assertEqual(len(self.events(d, "model_switch")), 1)
+        turn[0] = 2
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "And now?"})
+        d = self.h.wait_run(t)
+        self.assertEqual(d["run"]["status"], "done", refused)
+        self.assertEqual([m for m in d["messages"] if m["role"] == "assistant"][-1]["content"], "Still none.")
+
     def test_each_turn_is_priced_at_the_model_it_ran_on(self) -> None:
         # a turn on the first model, and the next wholly on the second (a team's later step that starts in an outage)
         first = {"name": "first-model", "provider_id": "p1"}

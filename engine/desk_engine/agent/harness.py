@@ -556,7 +556,8 @@ class Agent:
             # a step asked again (another model, no images) keeps its message: its start was already published
             msg_id, again = again or new_id("m_"), None
             try:
-                sent = portable_ids(messages) if self._calls_of_another(thread["id"], provider_id) else messages
+                sent = portable_ids(messages) if self._calls_of_another(thread["id"], provider_id, model_name) \
+                    else messages
                 result, timing = await self._call_model(model, sent, specs, thread["id"], msg_id, model_name)
             except AppError as exc:
                 if exc.code == "vision_unsupported" and turn_images and vision_allowed:
@@ -737,14 +738,15 @@ class Agent:
         raise AppError(f"Stopped after {MAX_STEPS} steps without a final answer. Try a narrower request.",
                        code="too_many_steps")
 
-    def _calls_of_another(self, thread_id: str, provider_id: str) -> bool:
-        """Whether the conversation holds tool calls another provider made: after a run moved to the second model,
-        on the next turn back on the first, or when its model was changed. Their ids are then sent in a form every
+    def _calls_of_another(self, thread_id: str, provider_id: str, model: str) -> bool:
+        """Whether the conversation holds tool calls another model made: after a run moved to the second model, on
+        the next turn back on the first, or when its model was changed. The model counts as well as the provider, as
+        one provider entry (a gateway) may offer several companies' models. Their ids are then sent in a form every
         provider takes (see portable_ids)."""
         return self.engine.db.one(
             "SELECT 1 FROM messages WHERE thread_id = ? AND role = 'assistant' "
-            "AND json_extract(payload, '$.provider_id') != ? AND json_array_length(payload, '$.tool_calls') > 0 LIMIT 1",
-            (thread_id, provider_id)) is not None
+            "AND (json_extract(payload, '$.provider_id') != ? OR json_extract(payload, '$.model') != ?) "
+            "AND json_array_length(payload, '$.tool_calls') > 0 LIMIT 1", (thread_id, provider_id, model)) is not None
 
     def _switch_model(self, run: dict[str, Any], state: dict[str, Any], workspace: dict[str, Any],
                       first: tuple[str, str], second: tuple[str, str], exc: AppError) -> Any:
