@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from ..currency import decimals
 from ..errors import AppError, Invalid
 from ..llm.arguments import INVALID
 from ..llm.base import ImageInput, ToolSpec
@@ -346,27 +347,29 @@ class ToolRegistry:
 registry = ToolRegistry()
 
 
-def fmt_money(value: float | int | None, currency: str = "") -> str:
-    if value is None:
-        return "—"
-    sign = "-" if value < 0 else ""
-    body = f"{abs(value):,.2f}"
-    return f"{sign}{currency + ' ' if currency else ''}{body}"
-
-
 def table_block(columns: list[dict[str, str]], rows: list[list[Any]], title: str | None = None) -> dict[str, Any]:
     """columns: [{"key": "name", "label": "Name", "format": "text|number|money|percent|date"}]"""
     return {"type": "table", "title": title, "columns": columns, "rows": rows[:500],
             "truncated": len(rows) > 500, "total_rows": len(rows)}
 
 
-def table_text(columns: list[dict[str, str]], rows: list[list[Any]], limit: int = 60) -> str:
+def table_text(columns: list[dict[str, str]], rows: list[list[Any]], limit: int = 60,
+               *, currency: str | None = None) -> str:
     head = " | ".join(c["label"] for c in columns)
     lines = [head, "-" * min(len(head), 80)]
+    places = decimals(currency)
+
+    def show(v: Any, column: dict[str, str]) -> str:
+        if v is None:
+            return ""
+        if places == 3 and column.get("format") == "money" and isinstance(v, (float, int)):
+            return f"{v:,.{places}f}"
+        if isinstance(v, float):
+            return f"{v:,.4g}" if abs(v) < 1 else f"{v:,.2f}"
+        return str(v)
+
     for row in rows[:limit]:
-        lines.append(" | ".join("" if v is None else (f"{v:,.4g}" if isinstance(v, float) and abs(v) < 1 else
-                                                         f"{v:,.2f}" if isinstance(v, float) else str(v))
-                                for v in row))
+        lines.append(" | ".join(show(v, columns[i] if i < len(columns) else {}) for i, v in enumerate(row)))
     if len(rows) > limit:
         lines.append(f"… {len(rows) - limit} more rows")
     return "\n".join(lines)

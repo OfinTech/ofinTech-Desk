@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from itertools import islice
 from typing import TYPE_CHECKING, Any
 
+from ..currency import rounding
 from ..db import loads
 from ..errors import Invalid
 from .ledger import EntryKey, Ledger, entry_key
@@ -69,6 +70,7 @@ class Operations:
                 account: str | None = None, party: str | None = None, kind: str | None = None, min_amount: float | None = None,
                 unbalanced_only: bool = False, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
+        money = rounding(led.currency)
         m = led.months[i] if month else None
         needle = (q or "").strip().lower()
         pn = (party or "").strip().lower()
@@ -89,7 +91,7 @@ class Operations:
             credit = sum(x["credit"] for x in lines)
             if min_amount is not None and max(debit, credit) < min_amount:
                 continue
-            balanced = abs(debit - credit) < 0.005
+            balanced = abs(debit - credit) < led.half_unit
             if unbalanced_only and balanced:
                 continue
             if needle:
@@ -102,18 +104,19 @@ class Operations:
             parties = sorted({x.get("party") for x in lines if x.get("party")})
             out.append({"entry": entry, "date": dates[0], "type": next((x.get("type") for x in lines if x.get("type")), None),
                         "description": desc, "party": parties[0] if len(parties) == 1 else (f"{parties[0]} +{len(parties) - 1}" if parties else None),
-                        "lines": len(lines), "debit": _r(debit), "credit": _r(credit), "balanced": balanced,
+                        "lines": len(lines), "debit": money(debit), "credit": money(credit), "balanced": balanced,
                         "accounts": [led.names.get(account_key(x["account_code"], x["account"]), x["account"]) for x in lines[:4]]})
         out.sort(key=lambda e: (e["date"], e["entry"]), reverse=True)
         total_debit = sum(e["debit"] or 0 for e in out)
         return {"month": m, "months": led.months, "currency": workspace.get("base_currency"), "count": len(out),
-                "total_debit": _r(total_debit), "unbalanced": sum(1 for e in out if not e["balanced"]),
+                "total_debit": money(total_debit), "unbalanced": sum(1 for e in out if not e["balanced"]),
                 "offset": offset, "limit": limit, "rows": out[offset: offset + limit],
                 "types": sorted({(x.get("type") or "") for x in led.lines if x.get("type")}),
                 "provenance": self.engine.overview._provenance(meta)}
 
     def accounts(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
+        money = rounding(led.currency)
         months = led.months
         m = months[i]
         chosen = self.engine.analysis._roles(ws_id, meta["ledger"]["id"])
@@ -144,8 +147,8 @@ class Operations:
                 balance = None
             rows.append({"key": key, "code": key.split("|", 1)[0] or None, "name": led.names.get(key, key), "class": classes.get(key),
                          "role": role, "confirmed": key in chosen, "lines": n, "lines_month": month_counts.get(key, 0),
-                         "debit_month": _r(debit.get(key, 0.0)), "credit_month": _r(credit.get(key, 0.0)),
-                         "balance": _r(balance), "kind": "balance" if role in BALANCE_ROLES else "pl" if role in PL_ROLES else None,
+                         "debit_month": money(debit.get(key, 0.0)), "credit_month": money(credit.get(key, 0.0)),
+                         "balance": money(balance), "kind": "balance" if role in BALANCE_ROLES else "pl" if role in PL_ROLES else None,
                          "suspense": any(w in (led.names.get(key, key)).lower() for w in SUSPENSE_WORDS)})
         rows.sort(key=lambda r: (r["code"] or "~", r["name"]))
         return {"month": m, "months": months, "currency": workspace.get("base_currency"), "rows": rows,
@@ -154,6 +157,7 @@ class Operations:
     # -- validation ----------------------------------------------------------------------------------------------------
     def validation(self, ws_id: str, workspace: dict[str, Any], month: str | None = None) -> dict[str, Any]:
         led, meta, i = self._load(ws_id, month)
+        money = rounding(led.currency)
         months = led.months
         m = months[i] if month else None
         today = service_today()
@@ -169,13 +173,15 @@ class Operations:
         for ln in lines:
             s = sums[key(ln)]
             s[0] += ln["debit"]; s[1] += ln["credit"]; s[2] += 1
-        unbalanced = [{"entry": e, "debit": _r(d), "credit": _r(c), "difference": _r(d - c)} for (e, _), (d, c, _) in sums.items() if abs(d - c) > 0.01]
+        tolerance = 0.01 if led.places == 2 else led.half_unit
+        unbalanced = [{"entry": e, "debit": money(d), "credit": money(c), "difference": money(d - c)}
+                      for (e, _), (d, c, _) in sums.items() if abs(d - c) > tolerance]
         add("unbalanced_entries", "high", sorted(unbalanced, key=lambda x: -abs(x["difference"])))
-        add("single_line_entries", "medium", [{"entry": e, "debit": _r(d), "credit": _r(c)} for (e, _), (d, c, n) in sums.items() if n == 1])
+        add("single_line_entries", "medium", [{"entry": e, "debit": money(d), "credit": money(c)} for (e, _), (d, c, n) in sums.items() if n == 1])
         add("no_account", "high", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if not ln["account"]])
         add("no_date", "high", [{"entry": ln["entry"], "row": ln.get("row")} for ln in raw if not ln["date"]])
         add("future_date", "medium", [{"entry": ln["entry"], "row": ln.get("row"), "date": ln["date"]} for ln in lines if ln["date"] > today])
-        add("debit_and_credit", "medium", [{"entry": ln["entry"], "row": ln.get("row"), "debit": _r(ln["debit"]), "credit": _r(ln["credit"])}
+        add("debit_and_credit", "medium", [{"entry": ln["entry"], "row": ln.get("row"), "debit": money(ln["debit"]), "credit": money(ln["credit"])}
                                            for ln in lines if ln["debit"] > 0 and ln["credit"] > 0])
         add("zero_lines", "low", [{"entry": ln["entry"], "row": ln.get("row"), "account": ln["account"]} for ln in lines if ln["debit"] == 0 and ln["credit"] == 0])
         # suspense and clearing accounts with a balance at the month end
@@ -184,8 +190,8 @@ class Operations:
         for key, series in led.balances.items():
             name = led.names.get(key, key).lower()
             bal = series.get(mm, 0.0)
-            if any(w in name for w in SUSPENSE_WORDS) and abs(bal) > 0.005:
-                susp.append({"key": key, "account": led.names.get(key, key), "balance": _r(bal)})
+            if any(w in name for w in SUSPENSE_WORDS) and abs(bal) > led.half_unit:
+                susp.append({"key": key, "account": led.names.get(key, key), "balance": money(bal)})
         add("suspense_balances", "high", sorted(susp, key=lambda x: -abs(x["balance"])))
         chosen = self.engine.analysis._roles(ws_id, meta["ledger"]["id"])
         used = {account_key(ln["account_code"], ln["account"]) for ln in lines}
@@ -198,17 +204,17 @@ class Operations:
             if role is None:
                 continue
             bal = series.get(mm, 0.0)
-            if (role in ("cash", "receivables") and bal < -0.005) or (role == "payables" and bal > 0.005):
-                neg.append({"key": key, "account": led.names.get(key, key), "role": role, "balance": _r(bal if role != "payables" else -bal)})
+            if (role in ("cash", "receivables") and bal < -led.half_unit) or (role == "payables" and bal > led.half_unit):
+                neg.append({"key": key, "account": led.names.get(key, key), "role": role, "balance": money(bal if role != "payables" else -bal)})
         add("unexpected_balance_sign", "medium", neg)
         # income or expense posted to the wrong side in the month (a credit on an expense account, a debit on revenue)
         wrong = []
         for ln in lines:
             role = led.role_of(ln)
             if role in INCOME_ROLES and ln["debit"] > 0 and ln["credit"] == 0:
-                wrong.append({"entry": ln["entry"], "row": ln.get("row"), "account": ln["account"], "amount": _r(ln["debit"]), "side": "debit"})
+                wrong.append({"entry": ln["entry"], "row": ln.get("row"), "account": ln["account"], "amount": money(ln["debit"]), "side": "debit"})
             elif role in PL_ROLES and role not in INCOME_ROLES and ln["credit"] > 0 and ln["debit"] == 0:
-                wrong.append({"entry": ln["entry"], "row": ln.get("row"), "account": ln["account"], "amount": _r(ln["credit"]), "side": "credit"})
+                wrong.append({"entry": ln["entry"], "row": ln.get("row"), "account": ln["account"], "amount": money(ln["credit"]), "side": "credit"})
         add("contra_postings", "low", wrong)
         order = {"high": 0, "medium": 1, "low": 2}
         checks.sort(key=lambda c: (order[c["level"]], -c["count"]))

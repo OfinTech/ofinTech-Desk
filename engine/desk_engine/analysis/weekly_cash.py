@@ -30,6 +30,7 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
+from ..currency import half_unit
 from ..errors import Invalid
 from .ledger import EntryKey, Ledger, month_of, open_item_order
 from .roles import account_key
@@ -92,71 +93,71 @@ def open_items(led: Ledger, kind: str, as_of: date, cash: dict[EntryKey, float])
         p = out[(ln.get("party") or "").strip() or NO_PARTY]
         raised = ln["debit"] if kind == "receivables" else ln["credit"]
         settled = ln["credit"] if kind == "receivables" else ln["debit"]
-        if raised > 0.005:
+        if raised > led.half_unit:
             doc = {"date": ln["date"], "entry": ln["entry"], "amount": raised, "left": raised}
             take = min(p["credit"], raised)
             doc["left"] -= take
             p["credit"] -= take
             p["documents"].append(doc)
-        if settled > 0.005:
+        if settled > led.half_unit:
             left = settled
             for doc in p["documents"]:
-                if left <= 0.005:
+                if left <= led.half_unit:
                     break
-                if doc["left"] <= 0.005:
+                if doc["left"] <= led.half_unit:
                     continue
                 take = min(doc["left"], left)
                 doc["left"] -= take
                 left -= take
-                if abs(cash.get(led.entry_of(ln), 0.0)) > 0.005:
+                if abs(cash.get(led.entry_of(ln), 0.0)) > led.half_unit:
                     p["paid"].append({"raised": doc["date"], "paid": ln["date"], "amount": take,
                                       "document": (doc["date"], doc["entry"])})
-            if left > 0.005:
+            if left > led.half_unit:
                 p["credit"] += left
     return out
 
 
-def habit(paid: list[dict[str, Any]], as_of: date) -> dict[str, Any] | None:
+def habit(paid: list[dict[str, Any]], as_of: date, places: int = 2) -> dict[str, Any] | None:
     """The days a party's settled documents took, weighted by amount; None without enough of them to say."""
     since = (as_of - timedelta(days=HISTORY_DAYS)).isoformat()
     recent = [x for x in paid if x["paid"] >= since]
     documents = {x["document"] for x in recent}
     total = sum(x["amount"] for x in recent)
-    if len(documents) < HISTORY_DOCUMENTS or total <= 0.005:
+    if len(documents) < HISTORY_DOCUMENTS or total <= half_unit(places):
         return None
     days = sum(x["amount"] * (date.fromisoformat(x["paid"]) - date.fromisoformat(x["raised"])).days for x in recent) / total
     return {"days": max(0, round(days)), "documents": len(documents)}
 
 
-def _place(parties: dict[str, dict[str, Any]], as_of: date, terms: int) -> dict[str, Any]:
+def _place(parties: dict[str, dict[str, Any]], as_of: date, terms: int, places: int) -> dict[str, Any]:
     """Every open document in the week it is expected, and what could not be given a week."""
     items, by_party, credit = [], [], 0.0
     for name, p in parties.items():
         credit += p["credit"]
-        open_docs = [d for d in p["documents"] if d["left"] > 0.005]
+        open_docs = [d for d in p["documents"] if d["left"] > half_unit(places)]
         if not open_docs:
             continue
-        h = habit(p["paid"], as_of)
+        h = habit(p["paid"], as_of, places)
         days = h["days"] if h else terms
         for d in open_docs:
             expected = date.fromisoformat(d["date"]) + timedelta(days=days)
             overdue = expected <= as_of
             week = 1 if overdue else _week(expected, as_of)
-            items.append({"party": name, "entry": d["entry"], "raised": d["date"], "amount": round(d["left"], 2),
+            items.append({"party": name, "entry": d["entry"], "raised": d["date"], "amount": round(d["left"], places),
                           "expected": expected.isoformat(), "overdue": overdue, "week": week if week <= WEEKS else None,
                           "basis": "history" if h else "terms", "days": days})
-        by_party.append({"party": name, "open": round(sum(d["left"] for d in open_docs), 2), "documents": len(open_docs),
+        by_party.append({"party": name, "open": round(sum(d["left"] for d in open_docs), places), "documents": len(open_docs),
                          "basis": "history" if h else "terms", "days": days,
                          "settled_documents": h["documents"] if h else len({x["document"] for x in p["paid"]})})
     items.sort(key=lambda x: (x["week"] or WEEKS + 1, -x["amount"], x["party"], x["entry"]))
     by_party.sort(key=lambda x: (-x["open"], x["party"]))
     placed = [x for x in items if x["week"]]
-    by_week = [round(sum(x["amount"] for x in placed if x["week"] == n), 2) for n in range(1, WEEKS + 1)]
-    return {"open": round(sum(x["amount"] for x in items), 2), "by_week": by_week,
-            "placed": round(sum(x["amount"] for x in placed), 2),
-            "overdue": round(sum(x["amount"] for x in placed if x["overdue"]), 2),
-            "later": round(sum(x["amount"] for x in items if not x["week"]), 2),
-            "credit": round(credit, 2), "terms_days": terms,
+    by_week = [round(sum(x["amount"] for x in placed if x["week"] == n), places) for n in range(1, WEEKS + 1)]
+    return {"open": round(sum(x["amount"] for x in items), places), "by_week": by_week,
+            "placed": round(sum(x["amount"] for x in placed), places),
+            "overdue": round(sum(x["amount"] for x in placed if x["overdue"]), places),
+            "later": round(sum(x["amount"] for x in items if not x["week"]), places),
+            "credit": round(credit, places), "terms_days": terms,
             "by_history": sum(1 for x in by_party if x["basis"] == "history"),
             "by_terms": sum(1 for x in by_party if x["basis"] == "terms"),
             "parties": by_party[:MAX_PARTIES], "items": items[:MAX_ITEMS], "more_items": max(0, len(items) - MAX_ITEMS)}
@@ -167,7 +168,7 @@ def _direct_payments(led: Ledger, last: str, cash: dict[EntryKey, float]) -> tup
     the bank that the open invoices and bills do not explain."""
     lines: dict[EntryKey, list[dict[str, Any]]] = defaultdict(list)
     for ln in led.lines:
-        if ln["date"] <= last and abs(cash.get(led.entry_of(ln), 0.0)) > 0.005:
+        if ln["date"] <= last and abs(cash.get(led.entry_of(ln), 0.0)) > led.half_unit:
             lines[led.entry_of(ln)].append(ln)
     keys: dict[tuple[str, str], dict[str, Any]] = {}
     seen: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -192,16 +193,17 @@ def _direct_payments(led: Ledger, last: str, cash: dict[EntryKey, float]) -> tup
         acct = account_key(to["account_code"], to["account"])
         k = keys.setdefault((acct, party), {"account": led.names.get(acct, to["account"]), "party": party,
                                             "payments": defaultdict(list)})
-        k["payments"][m].append({"date": day, "entry": ref[0], "amount": round(-net, 2)})
+        k["payments"][m].append({"date": day, "entry": ref[0], "amount": round(-net, led.places)})
     return keys, seen
 
 
-def _steady(totals: list[float]) -> bool:
+def _steady(totals: list[float], places: int) -> bool:
     mid = median(totals)
-    return mid > 0.005 and all(abs(t - mid) <= PATTERN_SPREAD * mid + 0.005 for t in totals)
+    threshold = half_unit(places)
+    return mid > threshold and all(abs(t - mid) <= PATTERN_SPREAD * mid + threshold for t in totals)
 
 
-def _rhythm(paid: list[dict[str, Any]], start: date, as_of: date) -> tuple[int, date, float] | None:
+def _rhythm(paid: list[dict[str, Any]], start: date, as_of: date, places: int) -> tuple[int, date, float] | None:
     """The step in days (7 or 14), the last regular payday and the latest amount of payments kept up from ``start`` to
     ``as_of``; None when a payday is missing at the beginning, in between or at the end, when two fall in one step, or
     when the amounts are too far apart. What was paid on one day is one payday."""
@@ -215,8 +217,8 @@ def _rhythm(paid: list[dict[str, Any]], start: date, as_of: date) -> tuple[int, 
         if (on_day >= RHYTHM_ON_DAY * len(days) and all(abs(n) <= RHYTHM_MOVED for n in moved)
                 and all((b - a).days == step for a, b in zip(due, due[1:]))
                 and (due[0] - start).days < step + RHYTHM_MOVED and due[-1] + timedelta(days=step) > as_of
-                and _steady(list(days.values()))):
-            return step, due[-1], round(list(days.values())[-1], 2)
+                and _steady(list(days.values()), places)):
+            return step, due[-1], round(list(days.values())[-1], places)
     return None
 
 
@@ -234,13 +236,13 @@ def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[EntryKey,
     found, varying, carried_keys = [], [], set()
     for key, k in keys.items():
         paid = k["payments"]
-        total = {m: round(sum(x["amount"] for x in v), 2) for m, v in paid.items()}
+        total = {m: round(sum(x["amount"] for x in v), led.places) for m, v in paid.items()}
         label = k["account"] + (f" ({k['party']})" if k["party"] else "")
         every = base = rhythm = None
         if all(m in paid for m in window):
             # before the rule by month: two paydays in each month would pass it, and the next third one would be missed
-            rhythm = _rhythm([x for m in window for x in paid[m]], date.fromisoformat(f"{window[0]}-01"), as_of)
-            if rhythm or _steady([total[m] for m in window]):
+            rhythm = _rhythm([x for m in window for x in paid[m]], date.fromisoformat(f"{window[0]}-01"), as_of, led.places)
+            if rhythm or _steady([total[m] for m in window], led.places):
                 every, base, months = 1, window[-1], window
             else:
                 varying.append({"label": label, "account": k["account"], "party": k["party"],
@@ -252,7 +254,7 @@ def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[EntryKey,
             quarters = [led.months[li - 3 * n] for n in range(PATTERN_MONTHS) if li - 3 * n >= 0]
             between = [m for m in led.months[max(0, li - 3 * (PATTERN_MONTHS - 1)): i + 1] if m in paid]
             if (len(quarters) == PATTERN_MONTHS and li > i - 3 and sorted(between) == sorted(quarters)
-                    and _steady([total[m] for m in quarters])):
+                    and _steady([total[m] for m in quarters], led.places)):
                 every, base, months = 3, latest, sorted(quarters)
         if not every:
             continue
@@ -275,18 +277,18 @@ def standing_payments(led: Ledger, month: str, as_of: date, cash: dict[EntryKey,
                       "from": [{"date": x["date"], "entry": x["entry"], "amount": x["amount"]}
                                for m in months for x in paid[m]],
                       "next": sorted(nxt, key=lambda x: x["date"]),
-                      "in_forecast": round(sum(x["amount"] for x in nxt), 2)})
+                      "in_forecast": round(sum(x["amount"] for x in nxt), led.places)})
     found.sort(key=lambda x: (-x["in_forecast"], x["label"]))
     varying.sort(key=lambda x: -sum(b["amount"] for b in x["by_month"]))
     other_out = sum(x["amount"] for key, k in keys.items() if key not in carried_keys
                     for m in window for x in k["payments"].get(m, []))
     n = len(window)
     return {"window": window, "found": found, "varying": varying[:20],
-            "in_forecast": round(sum(x["in_forecast"] for x in found), 2),
-            "recent": {"customer_receipts": round(sum(seen[m]["customer_receipts"] for m in window) / n, 2),
-                       "supplier_payments": round(sum(seen[m]["supplier_payments"] for m in window) / n, 2),
-                       "other_receipts": round(sum(seen[m]["other_receipts"] for m in window) / n, 2),
-                       "other_payments": round(other_out / n, 2)}}
+            "in_forecast": round(sum(x["in_forecast"] for x in found), led.places),
+            "recent": {"customer_receipts": round(sum(seen[m]["customer_receipts"] for m in window) / n, led.places),
+                       "supplier_payments": round(sum(seen[m]["supplier_payments"] for m in window) / n, led.places),
+                       "other_receipts": round(sum(seen[m]["other_receipts"] for m in window) / n, led.places),
+                       "other_payments": round(other_out / n, led.places)}}
 
 
 def _terms(value: Any, what: str) -> int:
@@ -315,18 +317,18 @@ def weekly_cash(led: Ledger, month: str, customer_terms: Any = None, supplier_te
         raise Invalid("The floor is an amount of zero or more.", code="bad_floor")
     as_of = month_end(month)
     cash = _cash_by_entry(led, as_of.isoformat())
-    receipts = _place(open_items(led, "receivables", as_of, cash), as_of, c_terms)
-    bills = _place(open_items(led, "payables", as_of, cash), as_of, s_terms)
+    receipts = _place(open_items(led, "receivables", as_of, cash), as_of, c_terms, led.places)
+    bills = _place(open_items(led, "payables", as_of, cash), as_of, s_terms, led.places)
     standing = standing_payments(led, month, as_of, cash)
-    opening = round(led.value("cash", month) or 0.0, 2)
+    opening = round(led.value("cash", month) or 0.0, led.places)
 
     missing: list[str] = []
     for kind, part, word in (("receivables", receipts, "customers"), ("payables", bills, "suppliers")):
         ledger_balance = led.value(kind, month) or 0.0
-        part["ledger_balance"] = round(ledger_balance, 2)
-        part["unplaced"] = round(ledger_balance - (part["open"] - part["credit"]), 2)
+        part["ledger_balance"] = round(ledger_balance, led.places)
+        part["unplaced"] = round(ledger_balance - (part["open"] - part["credit"]), led.places)
         if abs(part["unplaced"]) > 0.5:
-            missing.append(f"{part['unplaced']:,.2f} of the balance with {word} has no document in the ledger (an "
+            missing.append(f"{part['unplaced']:,.{led.places}f} of the balance with {word} has no document in the ledger (an "
                            "opening balance, most likely): no week could be given to it.")
     if standing is None:
         missing.append(f"Standing payments (rent, payroll, loan instalments, tax): the ledger has {led.months.index(month) + 1} "
@@ -346,20 +348,20 @@ def weekly_cash(led: Ledger, month: str, customer_terms: Any = None, supplier_te
         if standing is None:
             row |= {"standing": None, "payments": None, "opening": None, "closing": None}
         else:
-            paid = round(standing_by_week[n], 2)
-            row |= {"standing": paid, "payments": round(b + paid, 2), "opening": balance}
-            balance = round(balance + r - b - paid, 2)
+            paid = round(standing_by_week[n], led.places)
+            row |= {"standing": paid, "payments": round(b + paid, led.places), "opening": balance}
+            balance = round(balance + r - b - paid, led.places)
             row["closing"] = balance
-            if below is None and balance < low - 0.005:
+            if below is None and balance < low - led.half_unit:
                 below = {"week": n, "start": row["start"], "end": row["end"], "closing": balance}
         weeks.append(row)
     complete = standing is not None
-    total_r, total_b = round(sum(w["receipts"] for w in weeks), 2), round(sum(w["bills"] for w in weeks), 2)
-    total_s = round(sum(w["standing"] for w in weeks), 2) if complete else None
+    total_r, total_b = round(sum(w["receipts"] for w in weeks), led.places), round(sum(w["bills"] for w in weeks), led.places)
+    total_s = round(sum(w["standing"] for w in weeks), led.places) if complete else None
     return {"month": month, "as_of": as_of.isoformat(), "weeks_ahead": WEEKS, "complete": complete,
-            "opening_cash": opening, "floor": round(low, 2), "weeks": weeks,
+            "opening_cash": opening, "floor": round(low, led.places), "weeks": weeks,
             "totals": {"receipts": total_r, "bills": total_b, "standing": total_s,
-                       "payments": round(total_b + total_s, 2) if complete else None,
+                       "payments": round(total_b + total_s, led.places) if complete else None,
                        "closing": weeks[-1]["closing"]},
             "first_week_below": below, "receipts": receipts, "bills": bills, "standing": standing,
             "could_not_work_out": missing}
