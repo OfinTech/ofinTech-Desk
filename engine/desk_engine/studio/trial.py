@@ -218,10 +218,10 @@ TOKENS = ("input_tokens", "output_tokens", "cache_read", "cache_write")
 
 
 def priced_parts(model: dict[str, Any] | None, turns: list[dict[str, Any]]) -> list[tuple[dict[str, Any] | None, dict[str, int]]]:
-    """The tokens of these turns (rows of ``agent_runs`` with their usage and state), by the model that used them. A
-    run that moved to the workspace's second model used two; its state keeps the count of each
-    (``agent.harness._count_by_model``). A run that used one is counted under ``model``, the model of the first
-    answer, with the run's total, as before."""
+    """The tokens of these turns (rows of ``agent_runs`` with their usage and state), by the model that used them,
+    as each turn's state counts them (``agent.harness._count_by_model``): a turn that moved to the workspace's second
+    model used two, and a later turn may run on the second alone. A turn stored before that count was kept is counted
+    under ``model``, the model of the first answer, with its total."""
     parts: dict[tuple[Any, Any], tuple[dict[str, Any] | None, dict[str, int]]] = {}
 
     def add(m: dict[str, Any] | None, used: dict[str, Any]) -> None:
@@ -233,7 +233,7 @@ def priced_parts(model: dict[str, Any] | None, turns: list[dict[str, Any]]) -> l
     for t in turns:
         by_model = [{"name": r.get("model"), "provider_id": r.get("provider_id"), "used": r}
                     for r in (loads(t.get("state"), {}) or {}).get("usage_by_model") or [] if isinstance(r, dict)]
-        if len(by_model) > 1:
+        if by_model:
             for m in by_model:
                 add({"name": m["name"], "provider_id": m["provider_id"]}, m["used"])
         else:

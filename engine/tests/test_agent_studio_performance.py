@@ -449,6 +449,13 @@ class WhatItIsNot(Measured):
         self.assertEqual(used["tokens"]["input_tokens"], 100)                    # the run's total is unchanged
         self.assertEqual(self.how(aid)["cost"], {"by_currency": [{"currency": "USD", "amount": cost, "runs": 1}],
                                                 "priced_runs": 1, "unpriced_runs": 0})
+        # the two priced in two currencies: the run is in both, and it is one priced run
+        self.call("owner", "POST", "/prices", 200, json=RATE | {"model": "first-model", "currency": "EUR", "input_per_m": 1.0,
+                                                                "output_per_m": 2.0, "effective_from": "2026-06-01"})
+        self.assertEqual(self.how(aid)["cost"], {"by_currency": [{"currency": "EUR", "amount": 0.00005, "runs": 1},
+                                                                 {"currency": "USD", "amount": 0.000405, "runs": 1}],
+                                                "priced_runs": 1, "unpriced_runs": 0})
+        self.assertIsNone(self.call("editor", "GET", activity, 200)["usage"]["money"])      # no one amount
         # one of the two with no rate: the run is not priced, rather than priced at half
         self.db.execute("DELETE FROM model_prices WHERE model = 'first-model'")
         self.assertIsNone(self.call("editor", "GET", activity, 200)["usage"]["money"])

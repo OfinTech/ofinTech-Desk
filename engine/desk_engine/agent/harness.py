@@ -68,6 +68,10 @@ TRANSIENT_MODEL_ERRORS = {"llm_rate_limited", "llm_unavailable", "llm_timeout", 
 # itself (a bad key, a refused prompt, a model that does not exist) never moves to another provider.
 FALLBACK_MODEL_ERRORS = {"llm_rate_limited", "llm_unavailable", "llm_timeout", "llm_network"}
 
+# what the switch notice says of the first model, by the error it ended with
+SWITCH_REASONS = {"llm_rate_limited": "is rate-limited", "llm_unavailable": "is unavailable",
+                  "llm_timeout": "did not answer in time", "llm_network": "could not be reached"}
+
 VISION_POLICY_NOTE = (
     "[Note: Sending document images to cloud models is off by default for this workspace "
     "(Settings -> Data boundaries). Rely on any extracted/OCR text above; if no text layer was "
@@ -79,8 +83,9 @@ VISION_POLICY_NOTE = (
 def portable_ids(messages: list[ChatMessage]) -> list[ChatMessage]:
     """The messages with each tool call's id in a form every provider accepts: nine letters and digits (Mistral takes
     no other; Anthropic takes letters, digits, _ and -). A run that moved to the second model sends that model the
-    first one's calls, with ids in the first provider's form. The same id gives the same new one, so a call and its
-    result still match; what is stored keeps the ids the providers gave."""
+    first one's calls, with ids in the first provider's form, and the next turn on the first sends it the second's.
+    The same id gives the same new one, so a call and its result still match; what is stored keeps the ids the
+    providers gave."""
     def short(call_id: str | None) -> str | None:
         return None if call_id is None else hashlib.sha256(call_id.encode()).hexdigest()[:9]
     return [dataclasses.replace(m, tool_calls=[dataclasses.replace(c, id=short(c.id)) for c in m.tool_calls],
@@ -481,7 +486,13 @@ class Agent:
         await self._resolve_pending(ctx, run, state, tools)
 
         model = None
+        own = thread["provider_id"] or thread["model"]
         switched = state.get("model_switch")
+        if switched and own:
+            # a model was chosen for the conversation while the run waited (for an approval, say): it goes first, as
+            # the second model stands in for the workspace's default only
+            state.pop("model_switch")
+            switched = None
         if switched:
             # the run moved to the workspace's second model earlier (see _switch_model) and stays on it, also after
             # an approval pause or a restart. If that model can no longer be used (its provider was deleted, the
@@ -497,7 +508,6 @@ class Agent:
             provider_id, model_name = resolve_choice(engine, workspace, thread["provider_id"], thread["model"])
             # a conversation given its own model keeps it: the second model stands in for the workspace's default
             # only, because a model chosen for a conversation may have been chosen to keep its content where it is
-            own = thread["provider_id"] or thread["model"]
             fallback = None if own else fallback_choice(workspace, provider_id, model_name)
             model = build_model(engine, workspace["id"], provider_id, model_name)
         # the prompt's context (skills, connections, datasets, memories) is a dozen reads: built in a worker thread
@@ -546,7 +556,7 @@ class Agent:
             # a step asked again (another model, no images) keeps its message: its start was already published
             msg_id, again = again or new_id("m_"), None
             try:
-                sent = portable_ids(messages) if state.get("model_switch") else messages
+                sent = portable_ids(messages) if self._calls_of_another(thread["id"], provider_id) else messages
                 result, timing = await self._call_model(model, sent, specs, thread["id"], msg_id, model_name)
             except AppError as exc:
                 if exc.code == "vision_unsupported" and turn_images and vision_allowed:
@@ -727,6 +737,15 @@ class Agent:
         raise AppError(f"Stopped after {MAX_STEPS} steps without a final answer. Try a narrower request.",
                        code="too_many_steps")
 
+    def _calls_of_another(self, thread_id: str, provider_id: str) -> bool:
+        """Whether the conversation holds tool calls another provider made: after a run moved to the second model,
+        on the next turn back on the first, or when its model was changed. Their ids are then sent in a form every
+        provider takes (see portable_ids)."""
+        return self.engine.db.one(
+            "SELECT 1 FROM messages WHERE thread_id = ? AND role = 'assistant' "
+            "AND json_extract(payload, '$.provider_id') != ? AND json_array_length(payload, '$.tool_calls') > 0 LIMIT 1",
+            (thread_id, provider_id)) is not None
+
     def _switch_model(self, run: dict[str, Any], state: dict[str, Any], workspace: dict[str, Any],
                       first: tuple[str, str], second: tuple[str, str], exc: AppError) -> Any:
         """Moves the run to the workspace's second model after the first failed with ``exc``. The second is built the
@@ -744,20 +763,16 @@ class Agent:
         log.warning("model %s failed (%s), the run goes on with %s", model_label(first[1]), exc.code,
                     model_label(second[1]))
 
-        def label(choice: tuple[str, str]) -> str:
-            row = engine.db.one("SELECT label FROM llm_providers WHERE id = ? AND workspace_id = ?",
-                                (choice[0], workspace["id"]))
-            return f"{choice[1]} ({row['label']})" if row else choice[1]
-
         switch = {"provider_id": second[0], "model": second[1], "from_provider_id": first[0], "from_model": first[1],
                   "code": exc.code}
         state["model_switch"] = switch
         engine.db.execute("UPDATE agent_runs SET state = ?, updated_at = ? WHERE id = ?",
                           (dumps(state), now(), run["id"]))
         msg_id = new_id("m_")
-        why = exc.message.rstrip(". ")
-        text = (f"{label(first)} could not answer ({why}). This run goes on with the workspace's second model, "
-                f"{label(second)}.")
+        # the notice is passed on as it is, also to the users of an embedded chat: it names no provider and quotes
+        # nothing of its error; which models they were is in the payload
+        text = f"The model {SWITCH_REASONS.get(exc.code or '', 'could not answer')}, so this run goes on with the " \
+               "workspace's second model."
         engine.db.insert("messages", {"id": msg_id, "thread_id": run["thread_id"], "role": "event", "author_id": None,
                                       "content": text, "payload": dumps({"kind": "model_switch", "run_id": run["id"],
                                                                          **switch}),

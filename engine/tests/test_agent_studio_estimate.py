@@ -36,7 +36,9 @@ class Estimated(Case):
         """A test that ended well, with these tokens and this length."""
         rid = self.tried(aid, ["Nothing is overdue."])["id"]
         thread = trial.thread_of(self.engine, self.ws, rid)
-        self.engine.db.execute("UPDATE agent_runs SET usage = ? WHERE thread_id = ?", (dumps(tokens), thread))
+        # the tokens stand in for what the provider reported, so the run's count by model is not kept beside them
+        self.engine.db.execute("UPDATE agent_runs SET usage = ?, state = json_remove(state, '$.usage_by_model') "
+                               "WHERE thread_id = ?", (dumps(tokens), thread))
         self.engine.db.execute("UPDATE workflow_runs SET finished_at = started_at + ? WHERE id = ?", (seconds, rid))
         return rid
 
@@ -112,6 +114,20 @@ class WhatItRestsOn(Estimated):
         self.used(aid, input_tokens=36_000, output_tokens=2_000)
         out = self.asked(aid)
         self.assertEqual((out["tests"], out["left_out"], out["model"]), (1, 2, "fake-large"))
+        self.assertEqual(out["money"]["run"], {"mean": 0.138, "least": 0.138, "most": 0.138})
+
+    def test_a_test_that_moved_to_the_second_model_is_left_out(self) -> None:
+        # issue #246: it used two models, so it says nothing of what a run on one costs
+        self.priced()
+        aid = self.agent(schedule=WEEKDAYS)
+        self.used(aid, input_tokens=36_000, output_tokens=2_000)
+        moved = self.used(aid, input_tokens=900_000, output_tokens=2_000)
+        both = [{"provider_id": "p_first", "model": "first-model", "input_tokens": 400_000, "output_tokens": 1_000},
+                {"provider_id": "p_second", "model": "fake-large", "input_tokens": 500_000, "output_tokens": 1_000}]
+        self.engine.db.execute("UPDATE agent_runs SET state = json_set(state, '$.usage_by_model', json(?)) WHERE thread_id = ?",
+                               (dumps(both), trial.thread_of(self.engine, self.ws, moved)))
+        out = self.asked(aid)
+        self.assertEqual((out["tests"], out["left_out"], out["model"]), (1, 1, "fake-large"))
         self.assertEqual(out["money"]["run"], {"mean": 0.138, "least": 0.138, "most": 0.138})
 
     def test_an_agent_that_was_not_tested_has_no_estimate(self) -> None:

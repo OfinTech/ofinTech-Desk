@@ -311,7 +311,7 @@ def of_agent(engine: Engine, ws_id: str, agent_id: str, *, team: bool = False, d
 
     rates = pricing.rates_for(engine.db, ws_id)
     money: dict[str, list[float]] = {}          # by currency: what the runs cost, and how many runs that is
-    unpriced = 0
+    priced = unpriced = 0
     for w in kept:
         if not w["model_calls"] or not w["model"] or w["at"] is None:
             continue
@@ -325,7 +325,8 @@ def of_agent(engine: Engine, ws_id: str, agent_id: str, *, team: bool = False, d
         for _, used, rate in parts:
             money.setdefault(rate["currency"], [0.0, 0])[0] += pricing.cost_of(used, rate)
         for currency in {rate["currency"] for _, _, rate in parts}:
-            money[currency][1] += 1
+            money[currency][1] += 1             # a run priced in two currencies is in both, and is one priced run
+        priced += 1
 
     versions: dict[int, dict[str, int]] = {}
     read_in: dict[str, list[dict[str, Any]]] = {}
@@ -368,7 +369,7 @@ def of_agent(engine: Engine, ws_id: str, agent_id: str, *, team: bool = False, d
                     "with_from_memory": sum(1 for f in checked if f["from_memory"])},
         "usage": {"model_calls": sum(w["model_calls"] for w in kept), "tokens": tokens},
         "cost": {"by_currency": [{"currency": c, "amount": round(money[c][0], 6), "runs": money[c][1]} for c in sorted(money)],
-                 "priced_runs": sum(n for _, n in money.values()), "unpriced_runs": unpriced},
+                 "priced_runs": priced, "unpriced_runs": unpriced},
         "errors": _errors(runs),
         # nothing independent says what a result should have been, so no accuracy is stated, whatever people decided
         "accuracy": None, "accuracy_why": NO_GROUND_TRUTH,

@@ -103,8 +103,12 @@ class SecondModel(unittest.TestCase):
                 switch = self.events(d, "model_switch")
                 self.assertEqual(len(switch), 1)
                 self.assertEqual(switch[0]["payload"]["code"], code)
-                self.assertIn("first-model (First)", switch[0]["content"])
-                self.assertIn("fake-large (Second)", switch[0]["content"])
+                # the notice names no provider and quotes nothing of its error: an embedded chat passes it on
+                for told in ("First", "Second", "first.test", "overloaded", "slow down", "refused"):
+                    self.assertNotIn(told, switch[0]["content"])
+                self.assertIn("second model", switch[0]["content"])
+                self.assertEqual((switch[0]["payload"]["from_model"], switch[0]["payload"]["model"]),
+                                 ("first-model", "fake-large"))
                 self.assertEqual(self.usage(), [(self.second, "fake-large")])   # under the model that answered
                 self.assertEqual(self.events(d, "error"), [])
 
@@ -173,6 +177,63 @@ class SecondModel(unittest.TestCase):
         self.assertEqual((answer["payload"]["provider_id"], answer["payload"]["model"]), (self.first, "first-model"))
         self.assertNotIn("switched_from", answer["payload"])
         self.assertNotIn("model_switch", self.run_state(d))
+
+    def test_a_model_chosen_for_the_conversation_during_the_wait_goes_first(self) -> None:
+        self.name_second()
+        self.fail_first(httpx.Response(503, text="overloaded"))
+        self.h.llm.script = [[("message_colleague", {"member": "me@this-computer.local", "message": "Post the accruals."})]]
+        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json={})["id"]
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "remind the team"})
+        self.assertEqual(self.h.wait_run(t)["run"]["status"], "waiting_approval")
+        self.h.api("PATCH", f"/api/w/{self.h.ws}/threads/{t}", json={"provider_id": self.first, "model": "first-model"})
+        self.h.router.add("POST", f"{FIRST}/chat/completions", lambda request: sse_text("Sent."))
+        approval = self.h.api("GET", f"/api/w/{self.h.ws}/approvals")[0]
+        self.h.api("POST", f"/api/w/{self.h.ws}/approvals/{approval['id']}/decide", json={"approve": True})
+        d = self.h.wait_run(t)
+        self.assertEqual(d["run"]["status"], "done")
+        self.assertEqual(len(self.h.llm.calls), 1)                # the second model was not asked after the wait
+        answer = [m for m in d["messages"] if m["role"] == "assistant"][-1]
+        self.assertEqual((answer["payload"]["provider_id"], answer["payload"]["model"]), (self.first, "first-model"))
+        self.assertNotIn("switched_from", answer["payload"])
+        self.assertNotIn("model_switch", self.run_state(d))
+
+    def test_the_next_turn_back_on_the_first_provider_is_sent_ids_it_takes(self) -> None:
+        # the first provider here takes only ids of nine letters or digits (Mistral's rule); the second model's calls
+        # reach it on the next turn of the conversation, once it is back
+        self.name_second()
+        self.fail_first(httpx.Response(503, text="overloaded"))
+        self.h.llm.script = [[("list_datasets", {})], "There are no datasets yet."]
+        t = self.h.api("POST", f"/api/w/{self.h.ws}/threads", json={})["id"]
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "Which datasets do we have?"})
+        self.assertEqual(self.h.wait_run(t)["run"]["status"], "done")
+        refused: list[str] = []
+
+        def strict(request):
+            body = json.loads(request.content)
+            ids = [c["id"] for m in body["messages"] for c in m.get("tool_calls") or []]
+            ids += [m["tool_call_id"] for m in body["messages"] if m.get("tool_call_id")]
+            refused.extend(i for i in ids if not (len(i) == 9 and i.isalnum()))
+            if refused:
+                return httpx.Response(400, json={"error": {"message": "Tool call id must be 9 letters or digits"}})
+            return sse_text("Still none.")
+        self.h.router.add("POST", f"{FIRST}/chat/completions", strict)
+        self.h.api("POST", f"/api/w/{self.h.ws}/threads/{t}/messages", json={"text": "And now?"})
+        d = self.h.wait_run(t)
+        self.assertEqual(d["run"]["status"], "done", refused)
+        answer = [m for m in d["messages"] if m["role"] == "assistant"][-1]
+        self.assertEqual((answer["content"], answer["payload"]["provider_id"]), ("Still none.", self.first))
+
+    def test_each_turn_is_priced_at_the_model_it_ran_on(self) -> None:
+        # a turn on the first model, and the next wholly on the second (a team's later step that starts in an outage)
+        first = {"name": "first-model", "provider_id": "p1"}
+        turns = [{"usage": json.dumps({"input_tokens": 20, "output_tokens": 12}), "state": json.dumps({"usage_by_model": [
+                     {"provider_id": "p1", "model": "first-model", "input_tokens": 20, "output_tokens": 12}]})},
+                 {"usage": json.dumps({"input_tokens": 100, "output_tokens": 20}), "state": json.dumps({"usage_by_model": [
+                     {"provider_id": "p2", "model": "fake-large", "input_tokens": 100, "output_tokens": 20}]})},
+                 {"usage": json.dumps({"input_tokens": 5, "output_tokens": 1}), "state": "{}"}]     # kept before the count
+        parts = {(m["provider_id"], m["name"]): (t["input_tokens"], t["output_tokens"])
+                 for m, t in trial.priced_parts(first, turns)}
+        self.assertEqual(parts, {("p1", "first-model"): (25, 13), ("p2", "fake-large"): (100, 20)})
 
     def test_the_answer_keeps_the_message_the_failed_call_started(self) -> None:
         # the embedded chat (AG-UI) opens a message at its start: the second model's answer is that message

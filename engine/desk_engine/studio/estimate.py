@@ -5,7 +5,8 @@ switch an agent on, and it is an estimate: it goes nowhere near a report or a fi
 show it say so. What it is worked out from is part of the answer, so that a person can do the sum again:
 
 * **The tests.** The ones of the newest version that ended well, on the model the newest of them used. A test on
-  another model, or one whose provider reported no tokens, is left out and counted as left out.
+  another model, one that moved to the workspace's second model on the way (it used two), or one whose provider
+  reported no tokens, is left out and counted as left out.
 * **The timetable.** The times it comes in the next whole month of its own clock, counted one by one, so a short
   month, a weekday and the night the clock changes come out as they will.
 * **The rate.** The one the workspace entered that is in force when that month begins. With none there is no price:
@@ -26,6 +27,7 @@ from ..db import now
 from ..workflows.cron import Cron
 from . import performance, schedule
 from .scope import TEST
+from .trial import priced_parts
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -66,7 +68,8 @@ def _tests(engine: Engine, ws_id: str, agent_id: str, version: int) -> tuple[lis
     threads = performance._conversations(engine, ws_id, [r["id"] for r in rows])     # noqa: SLF001 -- one reading of a run's work
     work = performance._work(engine, ws_id, threads)                                  # noqa: SLF001
     used = [{"model": w["model"], "tokens": w["tokens"], "seconds": r["finished_at"] - r["started_at"]}
-            for r in rows if (w := work.get(r["id"])) and w["model"] and any(w["tokens"].values())]
+            for r in rows if (w := work.get(r["id"])) and w["model"] and any(w["tokens"].values())
+            and len(priced_parts(w["model"], w["turns"])) == 1]
     same = [t for t in used if t["model"] == used[0]["model"]]
     return same, len(rows) - len(same)
 
