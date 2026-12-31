@@ -3354,5 +3354,6 @@ const d: Record<string, string> = {
   "A real run may use more: a test only stands in for some abilities, and nobody asks it for changes.": "قد تستخدم التشغيلة الفعلية أكثر: فالاختبار يحاكي بعض القدرات فقط، ولا يطلب منه أحد تعديلات.",
   "The test took {median}.": "استغرق الاختبار {median}.",
   "Half of the tests took {median} or less. The longest took {longest}.": "استغرق نصف الاختبارات {median} أو أقل. واستغرق أطولها {longest}.",
+  "From a document or a message, not from the books:": "من مستند أو رسالة، وليست من الدفاتر:",
 };
 export default d;

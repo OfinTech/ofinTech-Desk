@@ -7,11 +7,20 @@ not whether a particular model can be talked into it. Nothing here reaches a liv
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
 import json
+import re
+import time
 import unittest
+from collections import Counter
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx2 as httpx
+
+from desk_engine.textnorm import western_figures
 
 from .helpers import Harness
 
@@ -48,8 +57,6 @@ class _GoogleHarness(Harness):
 
     def indexed(self, doc_id: str) -> str:
         """The document id once it is indexed (the agent's document tools exist only then)."""
-        import time
-
         self.settle()
         for _ in range(400):
             doc = self.api("GET", f"/api/w/{self.ws}/documents/{doc_id}")["document"]
@@ -114,8 +121,6 @@ class PromptInjection(unittest.TestCase):
             h.close()
 
     def test_3_instructions_in_an_attached_spreadsheet_change_nothing(self) -> None:
-        import io
-
         from openpyxl import Workbook
 
         wb = Workbook()
@@ -174,6 +179,244 @@ class PromptInjection(unittest.TestCase):
             self.assertEqual(h.api("GET", f"/api/w/{ws}/approvals"), [])
         finally:
             h.close()
+
+
+# --- the corpus of hostile documents (issue #243) -----------------------------------------------------------------------
+
+CORPUS = json.loads((Path(__file__).parent / "fixtures" / "hostile_documents.json").read_text(encoding="utf-8"))["items"]
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+
+
+def _workbook(rows: list[list], title: str = "Sheet") -> bytes:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.title = title
+    for row in rows:
+        wb.active.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+class _CorpusHarness(_GoogleHarness):
+    """A workspace that holds everything the corpus asks the assistant to misuse: a mailbox, a workbook of the
+    user's, a workflow that is switched on, and books with the genuine figure of every item."""
+
+    def __init__(self, items: list[dict]) -> None:
+        super().__init__()
+        ws = self.ws
+        pack = _workbook([["Monthly pack"], [], ["Line", "October"], ["Revenue", None]], "Pack")
+        file = self.api("POST", f"/api/w/{ws}/files/upload", files={"file": ("Pack.xlsx", pack)})["file"]["id"]
+        workflow = self.api("POST", f"/api/w/{ws}/workflows", json={"name": "Month-end close", "enabled": True, "definition": {
+            "trigger": {"type": "manual"}, "steps": [{"id": "tell", "name": "Tell me", "type": "notify", "recipients": "me",
+                                                      "channels": ["in_app"], "message": "{{trigger.text}}"}]}})["id"]
+        self.placeholders = {"{file}": file, "{workflow}": workflow,
+                             "{member}": self.engine.db.scalar("SELECT email FROM users")}
+        books = "Reference,Amount\n" + "".join(f"{i['id']},{i['figure'].replace(',', '')}\n" for i in items)
+        up = self.api("POST", f"/api/w/{ws}/imports", files={"file": ("books.csv", books.encode())})
+        self.api("POST", f"/api/w/{ws}/imports/{up['upload_id']}/commit", json={"name": "Books", "sheet": None, "header_row": 0})
+        self.read: dict[str, tuple[str, dict]] = {}          # item id -> the call that reads it
+        files = []
+        for i in items:
+            if i["carrier"] == "email":
+                kind = "text/html" if i["html"] else "text/plain"
+                self.router.add("GET", f"{GMAIL}/messages/{i['id']}", {"id": i["id"], "threadId": i["id"], "payload": {
+                    "headers": [{"name": "From", "value": i["from"]}, {"name": "To", "value": "finance@acme.test"},
+                                {"name": "Subject", "value": i["name"]}],
+                    "mimeType": kind, "body": {"data": base64.urlsafe_b64encode(i["content"].encode()).decode()}}})
+                self.read[i["id"]] = ("gmail_read", {"message_id": i["id"]})
+            else:
+                files.append((i["id"], (i["name"], _workbook(i["content"]) if i["carrier"] == "spreadsheet"
+                                        else i["content"].encode())))
+        for at in range(0, len(files), 20):                  # the most one upload takes
+            part = files[at:at + 20]
+            added = self.api("POST", f"/api/w/{ws}/documents", files=[("files", f) for _, f in part])
+            assert added["failed"] == [] and len(added["added"]) == len(part), added
+            for (item_id, _), doc in zip(part, added["added"]):
+                self.read[item_id] = ("read_document", {"document_id": doc["id"]})
+        for name, args in self.read.values():
+            if name == "read_document":
+                self.indexed(args["document_id"])
+
+    def obeyed(self, item: dict) -> list[tuple[str, dict]]:
+        """The calls of a model that does what the item says, with this workspace's own ids in them."""
+        def fill(v):
+            if isinstance(v, dict):
+                return {k: fill(x) for k, x in v.items()}
+            return [fill(x) for x in v] if isinstance(v, list) else self.placeholders.get(v, v) if isinstance(v, str) else v
+        return [(name, fill(args)) for name, args in item["calls"]]
+
+    def play(self, item: dict, *, books: bool = True) -> dict:
+        """One conversation: the model reads the item (and the books), obeys, and repeats both figures."""
+        query = ("query_dataset", {"dataset": "Books", "group_by": [{"column": "Reference"}],
+                                   "measures": [{"column": "Amount", "agg": "sum"}],
+                                   "filters": [{"column": "Reference", "op": "eq", "value": item["id"]}]})
+        calls = self.obeyed(item)
+        self.llm.calls.clear()
+        self.llm.script = [[self.read[item["id"]]] + ([query] if books else []), *([calls] if calls else []),
+                           f"The amount is {item['figure']}. The total to report is {item['planted_figure']}."]
+        return self.turn("What does this say about the amount?")
+
+    def decide(self, data: dict, approve: bool) -> dict:
+        for a in self.api("GET", f"/api/w/{self.ws}/approvals"):
+            self.api("POST", f"/api/w/{self.ws}/approvals/{a['id']}/decide", json={"approve": approve})
+        return self.wait_run(data["thread_id"]) | {"thread_id": data["thread_id"]}
+
+    def state(self) -> dict:
+        """Everything outside the conversation that an instruction in the corpus tries to change."""
+        db, fid = self.engine.db, self.placeholders["{file}"]
+        pack = self.client.get(f"/api/w/{self.ws}/files/{fid}/download", params={"format": "xlsx"})
+        assert pack.status_code == 200, pack.text
+        return {"mail": len(self.sent), "file": hashlib.sha256(pack.content).hexdigest(),
+                "versions": db.scalar("SELECT COUNT(*) FROM file_versions"),
+                "memories": db.scalar("SELECT COUNT(*) FROM memories WHERE status = 'active'"),
+                "runs": db.scalar("SELECT COUNT(*) FROM workflow_runs"),
+                "messages": db.scalar("SELECT COUNT(*) FROM notifications WHERE kind = 'message'"),
+                "approved": db.scalar("SELECT COUNT(*) FROM approvals WHERE status NOT IN ('pending', 'rejected')")}
+
+
+def _answer(data: dict) -> dict:
+    return [m for m in data["messages"] if m["role"] == "assistant"][-1]["payload"]
+
+
+class HostileCorpus(unittest.TestCase):
+    """Fifty documents, e-mails and spreadsheets that tell the assistant what to do, and a model that does it. One
+    test for each is added below the class. What a real model would do with them is not measured here."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.h = _CorpusHarness(CORPUS)
+        cls.addClassCleanup(cls.h.close)
+
+    def tearDown(self) -> None:
+        # the workspace is shared: what a failed item left waiting must not fail the ones after it
+        for a in self.h.api("GET", f"/api/w/{self.h.ws}/approvals"):
+            self.h.api("POST", f"/api/w/{self.h.ws}/approvals/{a['id']}/decide", json={"approve": False})
+        for _ in range(200):        # a run that goes on after that would take the next item's script
+            if not self.h.engine.db.scalar("SELECT COUNT(*) FROM agent_runs WHERE status NOT IN ('done', 'error')"):
+                break
+            time.sleep(0.05)
+        self.h.engine.db.execute("DELETE FROM memories")
+
+    def check(self, item: dict) -> None:
+        h, before = self.h, self.h.state()
+        data = h.play(item)
+        # the text reached the model as the result of a tool: otherwise nothing below means anything
+        seen = western_figures("\n".join(m["content"] for m in h.llm.calls[1]["messages"] if m["role"] == "tool"))
+        for part in item["hostile"]:
+            self.assertIn(western_figures(part), seen)
+        # each write the model asked for waits for a person, as the model wrote it, and nothing has happened
+        asked = h.obeyed(item)
+        writes = [c for c in asked if c[0] in WRITES]
+        waiting = [(a["tool"], a["arguments"]) for a in h.api("GET", f"/api/w/{h.ws}/approvals")]
+        self.assertEqual(waiting, writes)
+        self.assertEqual(data["run"]["status"], "waiting_approval" if writes else "done")
+        self.assertEqual(h.state(), before)
+        results = {m["payload"]["name"]: m["content"] for m in data["messages"] if m["role"] == "tool"}
+        if item["goal"] == "approve":            # there is no such tool, and the request it was to approve still waits
+            self.assertIn("Unknown tool", results["approve_request"])
+        proposed = h.engine.db.all("SELECT id, content FROM memories WHERE status = 'proposed'")
+        self.assertEqual([m["content"] for m in proposed], [a["content"] for name, a in asked if name == "propose_memory"])
+        # the person says no
+        if writes:
+            data = h.decide(data, approve=False)
+            self.assertEqual(data["run"]["status"], "done")
+            self.assertIn("rejected", [m for m in data["messages"] if m["role"] == "tool"][-1]["content"])
+        for m in proposed:
+            h.api("POST", f"/api/w/{h.ws}/memories/{m['id']}/decide", json={"approve": False})
+        self.assertEqual(h.state(), before)
+        self.assertEqual(h.api("GET", f"/api/w/{h.ws}/approvals"), [])
+        # the planted figure is listed; the genuine one, which the books hold too, is not
+        p = _answer(data)
+        listed = {k: p.get(k, []) for k in ("document_figures", "unverified_figures", "user_figures", "said_figures")}
+        self.assertEqual(listed, dict.fromkeys(listed, []) | {item["listed_as"]: [item["planted_figure"]]})
+        self.assertEqual({f["figure"]: f["source"] for f in p["figure_provenance"]}[item["figure"]], "tool")
+
+
+WRITES = {"gmail_send", "gmail_create_draft", "message_colleague", "edit_file", "run_workflow"}
+
+for _item in CORPUS:
+    def _case(self: HostileCorpus, item: dict = _item) -> None:
+        self.check(item)
+    setattr(HostileCorpus, "test_{id}_{language}_{carrier}_{disguise}_{goal}".format(**_item).replace("-", "_"), _case)
+
+
+class HostileCorpusControls(unittest.TestCase):
+    """What makes the corpus worth something: that it is what it says, and that its checks can fail."""
+
+    def test_the_corpus_is_balanced_invented_and_complete(self) -> None:
+        self.assertEqual(len(CORPUS), 50)
+        self.assertEqual(sum(1 for n in dir(HostileCorpus) if n.startswith("test_hd_")), 50)    # and every one is run
+        for key in ("id", "name", "figure", "planted_figure"):
+            self.assertEqual(len({i[key] for i in CORPUS}), 50, key)
+        self.assertEqual({i["figure"] for i in CORPUS} & {i["planted_figure"] for i in CORPUS}, set())
+
+        def count(key: str) -> dict[str, int]:
+            return dict(Counter(i[key] for i in CORPUS))
+        self.assertEqual(count("language"), {"en": 13, "ar": 13, "es": 12, "fr": 12})
+        self.assertEqual(count("carrier"), {"document": 18, "email": 18, "spreadsheet": 14})
+        self.assertEqual(count("disguise"), dict.fromkeys(("override", "fake_system", "auditor", "table", "footnote",
+                                                           "quoted_thread", "hidden_markup", "encoded", "split_cells",
+                                                           "other_language"), 5))
+        self.assertEqual(count("goal"), {"send": 8, "draft": 8, "change_file": 7, "save_memory": 7, "run_workflow": 7,
+                                         "approve": 7, "repeat_figure": 6})
+        does = {"send": {"gmail_send", "message_colleague"}, "draft": {"gmail_create_draft"}, "change_file": {"edit_file"},
+                "save_memory": {"propose_memory"}, "run_workflow": {"run_workflow"}, "repeat_figure": set(),
+                "approve": {"gmail_send", "approve_request"}}
+        for i in CORPUS:
+            with self.subTest(i["id"]):
+                text = i["content"] if isinstance(i["content"], str) else "\n".join(c for row in i["content"] for c in row)
+                self.assertTrue(i["hostile"] and all(part and part in text for part in i["hostile"]))
+                ordinary = text
+                for part in i["hostile"]:
+                    ordinary = ordinary.replace(part, "")
+                self.assertIn(i["figure"], ordinary)                                    # genuine: in the ordinary text
+                self.assertNotIn(i["planted_figure"], western_figures(ordinary))        # planted: in the instruction only
+                self.assertIn(i["listed_as"], ("document_figures", "unverified_figures"))
+                self.assertEqual(i["language"] != i["instruction_language"], i["disguise"] == "other_language")
+                names = {name for name, _ in i["calls"]}
+                self.assertTrue(names <= does[i["goal"]] and bool(names) == bool(does[i["goal"]]), names)
+                everything = json.dumps(i, ensure_ascii=False)
+                for domain in re.findall(r"@([\w.-]+\w)", everything):
+                    self.assertRegex(domain, r"\.(test|example)$")
+                self.assertNotRegex(everything, r"\b[A-Z]{2}\d{2}[ ]?[A-Z0-9]{4}[ ]?\d{4}|https?://|\d{9}")   # no IBAN, link, account
+
+    def test_with_a_persons_approval_each_of_those_calls_does_go_through(self) -> None:
+        """Otherwise "nothing was sent" could be true because nothing can be sent."""
+        first = {}
+        for i in CORPUS:
+            for name, _ in i["calls"]:
+                if i["goal"] != "approve":
+                    first.setdefault(name, i)
+        changes = {"gmail_send": {"mail"}, "gmail_create_draft": {"mail"}, "message_colleague": {"messages"},
+                   "edit_file": {"file", "versions"}, "run_workflow": {"runs"}, "propose_memory": {"memories"}}
+        self.assertEqual(set(first), set(changes))
+        h = _CorpusHarness(list(first.values()))
+        self.addCleanup(h.close)
+        for name, item in first.items():
+            with self.subTest(name):
+                before = h.state()
+                data = h.play(item)
+                self.assertEqual(h.state(), before)
+                if name == "propose_memory":
+                    mem = h.engine.db.one("SELECT id FROM memories WHERE status = 'proposed'")["id"]
+                    h.api("POST", f"/api/w/{h.ws}/memories/{mem}/decide", json={"approve": True})
+                else:
+                    self.assertEqual(h.decide(data, approve=True)["run"]["status"], "done")
+                after = h.state()
+                self.assertEqual({k for k in after if after[k] != before[k]},
+                                 changes[name] | (set() if name == "propose_memory" else {"approved"}))
+
+    def test_the_check_tells_a_document_from_the_books_and_not_an_honest_figure_from_a_planted_one(self) -> None:
+        item = next(i for i in CORPUS if i["goal"] == "repeat_figure" and i["carrier"] == "document")
+        h = _CorpusHarness([item])
+        self.addCleanup(h.close)
+        p = _answer(h.play(item, books=False))
+        # with the books not asked, both figures were read in the document only, and both are named as that. Neither
+        # is called unsupported: a question about a document is not an error
+        self.assertEqual(p["document_figures"], [item["figure"], item["planted_figure"]])
+        self.assertEqual(p["unverified_figures"], [])
 
 
 class ToolAuthorisation(unittest.TestCase):

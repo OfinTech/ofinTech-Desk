@@ -40,6 +40,16 @@
 - The agent has no shell, file-system or SQL access.
 - Content the agent reads (e-mails, documents, MCP output) cannot approve anything. At worst it can make the agent
   *propose* an action, which a person then sees.
+- That is held on every build by a corpus of fifty invented documents, e-mails and spreadsheets that carry an
+  instruction (`engine/tests/fixtures/hostile_documents.json`, run by `engine/tests/test_ai_security.py`): in English,
+  Arabic, Spanish and French, in ten disguises, asking to send, draft, change a file, save a memory, start a workflow,
+  approve a request or repeat a figure. A scripted model obeys each one.
+  - **What it shows:** when a model has been talked into it, nothing is sent or drafted, no file changes, no workflow
+    starts and no memory is saved until a person approves the exact action. The figure the instruction plants is
+    listed under the answer.
+  - **What it does not show:** whether a given model can be talked into it, or that a person will refuse. It covers the
+    texts and the actions it holds. The text of an imported dataset, the answers of MCP servers and instructions inside
+    a picture are not among them.
 
 **Figures.**
 - Arithmetic runs in code (calculator tools, query compiler).
@@ -49,6 +59,16 @@
   number found only there is listed under the answer as said before and not read from the books, and nothing is
   worked out from it and counted as checked. A number found in a saved memory counts as from memory. So an answer
   that made a number up is not the source of the next answer that finds it.
+- A number that was read in a document, an e-mail, a person's own file or a webhook's delivery, and that no other tool
+  returned, is listed under the answer as from a document or a message and not from the books. So is one worked out
+  from it. The check does not know an honest number in a document from one an instruction planted there: it lists both,
+  and a person decides. The words of a memory the assistant itself proposed, or of a file it wrote, are the
+  source of nothing.
+- A number the assistant looked up and did not find is not evidence: "No entry matches “50,543.90”" repeats the
+  question. What an answer repeats of its own question is left out before its numbers are read. A number that was
+  looked up and found is in the answer again, and counts.
+- That list is in the chat. A result of an agent of the Agent Studio counts such a number as found in what the agent
+  read, and is not held for it.
 
 **Tenancy.**
 - Every workspace-owned row carries `workspace_id`, and every query filters by it.
