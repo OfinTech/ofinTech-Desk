@@ -238,7 +238,9 @@ and give the balance the statement starts from as well as the one it ends on. Al
 - Figures are added up with every decimal the bank wrote. The close then works to the decimals of the workspace
   currency: three for KWD, BHD, JOD and OMR, two for the others.
 - A statement keeps the number of decimals it was read with. One added before the close kept the third decimal has two,
-  so it is compared with the ledger to two until the file is added again.
+  so it is compared with the ledger to two until the file is added again. A bank charge, an interest line, an unknown
+  payment or a group whose amount then gains a third decimal is a new item: it is decided again, and its old note is not
+  carried over.
 
 **A workbook with several accounts.** Keep one statement on each sheet. The close lists the sheets it read and
 any it skipped, including empty sheets and summaries. Check the list before matching. Leave the bank account
