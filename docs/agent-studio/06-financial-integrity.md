@@ -91,6 +91,10 @@ result was passed on as checked. Two things were changed, each with its test
 A figure found in a memory by searching counts as from memory, and is named apart like one the run was told
 (`test_a_figure_found_only_in_a_memory_is_named_as_from_memory`).
 
+**A figure from a text is told apart in the chat, and not here.** The check gives a figure that only a document, an
+e-mail or another text holds a source of its own, `document`, and the chat lists it under the answer. For an agent's
+result it counts as found, as it did before: the result is not held for it, and it is not named to the reader.
+
 What this does and does not mean. A figure that is named may be right: it may come from something the check does
 not read, or be a rounding the check does not recognise. A person decides, which is the point. And a figure that
 is *not* named was found in what the agent read; whether the agent read the right thing is not something this

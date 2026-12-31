@@ -3358,5 +3358,6 @@ const d: Record<string, string> = {
   "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "Si el proveedor del modelo predeterminado no responde o limita las solicitudes, la ejecución del agente continúa con este modelo.",
   "No second model": "Sin segundo modelo",
   "Second model": "Segundo modelo",
+  "From a document or a message, not from the books:": "De un documento o un mensaje, no de la contabilidad:",
 };
 export default d;

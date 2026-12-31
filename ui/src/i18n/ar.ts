@@ -3358,5 +3358,6 @@ const d: Record<string, string> = {
   "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "عندما يتعطّل مزوّد النموذج الافتراضي أو يحدّ من عدد الطلبات، يكمل الوكيل عمله بهذا النموذج.",
   "No second model": "بلا نموذج ثانٍ",
   "Second model": "النموذج الثاني",
+  "From a document or a message, not from the books:": "من مستند أو رسالة، وليست من الدفاتر:",
 };
 export default d;

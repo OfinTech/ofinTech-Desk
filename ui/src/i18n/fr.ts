@@ -3358,5 +3358,6 @@ const d: Record<string, string> = {
   "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "Si le fournisseur du modèle par défaut est indisponible ou limite les requêtes, l’exécution de l’agent continue avec ce modèle.",
   "No second model": "Aucun second modèle",
   "Second model": "Second modèle",
+  "From a document or a message, not from the books:": "Tirés d’un document ou d’un message, et non de la comptabilité :",
 };
 export default d;
