@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import Response
 
 from ..files.cells import csv_safe
+from ..currency import decimals
 from ..data import importer, store
 from ..data.query import QuerySpec, dataset_summary, run_query
 from ..db import new_id
@@ -106,10 +107,11 @@ async def upload(ctx: Ctx) -> dict[str, Any]:
     await _expire_uploads(ctx)
     await ctx.engine.keep(ctx.ws_id, f"uploads/{ctx.ws_id}/{upload_id}", data)
     await ctx.engine.keep(ctx.ws_id, f"uploads/{ctx.ws_id}/{upload_id}.json", json.dumps({"filename": filename}).encode())
+    places = decimals(ctx.workspace.get("base_currency"))
     previews = []
     for t in tables[:20]:
         try:
-            previews.append(importer.preview(importer.shape(t)))
+            previews.append(importer.preview(importer.shape(t, places=places)))
         except Exception as exc:  # one odd sheet should not block the others
             previews.append({"sheet": t.name, "error": getattr(exc, "message", str(exc))})
     return {"upload_id": upload_id, "filename": filename, "sheets": previews}
@@ -145,7 +147,8 @@ async def _load(ctx: Ctx, upload_id: str, b: ShapeIn) -> tuple[importer.Table, s
         table = next((t for t in tables if t.name == b.sheet), None) if b.sheet else tables[0]
         if table is None:
             raise NotFound("Sheet not found.")
-        shaped = importer.shape(table, header_row=b.header_row, decimal_comma=b.decimal_comma, date_order=b.date_order)
+        shaped = importer.shape(table, header_row=b.header_row, decimal_comma=b.decimal_comma, date_order=b.date_order,
+                                places=decimals(ctx.workspace.get("base_currency")))
         if b.unpivot:
             shaped = importer.unpivot(shaped, b.unpivot.id_columns, b.unpivot.value_name, b.unpivot.variable_name)
         return shaped

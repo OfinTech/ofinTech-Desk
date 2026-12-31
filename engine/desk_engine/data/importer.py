@@ -198,7 +198,7 @@ class Table:
     columns: list[Column] = field(default_factory=list)
     rows: list[list[Any]] = field(default_factory=list)
     delimiter: str = ""   # what separates the fields of a text file; "" for a workbook
-    # The first number whose comma or point nothing in the file settled: as it is written, and as it was read.
+    # The first number that reads two ways when the file does not settle which: as it is written, and as it was read.
     assumed: tuple[str, float] | None = None
     # How the file was read, for what is read later: period headings, and figures in a column of text.
     decimal_comma: bool = False
@@ -331,8 +331,9 @@ def infer_type(values: list[Any], decimal_comma: bool, date_order: str) -> str:
     return "text"
 
 
-def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool, bool]:
-    """Whether the comma is the decimal mark of a file, and whether anything in the file shows which mark is.
+def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "", places: int = 2) -> tuple[bool, bool]:
+    """Whether the comma is the decimal mark of a file, and whether the file settles it. It does not when nothing in it
+    shows the mark, or when the figures that read both ways outvote the ones that show it.
 
     One answer for the whole file, because "12,500" alone reads both ways. The larger number of figures written one way
     or the other decides: "1,234.50" and "12.5" against "1.234,50" and "12,5". The two that read both ways:
@@ -345,11 +346,15 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
 
     "1,23,456" (lakh) shows that the comma groups, so neither of the two counts as a decimal comma beside it.
 
+    ``places`` is the decimals of the workspace's currency. With three, "400.253" is how an amount is written: unless a
+    figure shows a decimal comma, it counts as a decimal point, with a currency too. Where semicolons make "12,500"
+    count as a decimal comma beside a figure with a point, the larger number wins and the file does not settle it.
+
     A figure with a currency, a side, spaces or a percent sign is asked only when no plain one counts: it may be quoted
     from elsewhere ("USD 10.50" beside "9,20").
     """
     plain, dressed = [0, 0], [0, 0]           # figures that show [a decimal point, a decimal comma]
-    lone_commas = lone_points = noughts = three_after_point = lakhs = 0
+    lone_commas = lone_points = noughts = three_after_point = lakhs = dressed_points = 0
     for row in raw[:500]:
         for v in row:
             if not isinstance(v, str) or not ("," in v or "." in v or not v.isascii()):
@@ -361,6 +366,8 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
                 if tally is plain:            # "$3.459" and "12,500 EUR" say no more than they do without the currency
                     lone_commas += "," in figure
                     lone_points += "." in figure
+                else:
+                    dressed_points += "." in figure
             elif _THREE_AFTER_POINT.match(figure):
                 three_after_point += tally is plain
                 if tally is plain and "," not in figure:
@@ -375,6 +382,11 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
             elif _US_NUMBER.match(figure):
                 tally[0] += 1
     shown = bool(any(plain) or noughts or (lone_commas and delimiter == ";") or (any(dressed) and not lone_points))
+    two_ways = lone_commas + lone_points
+    thousandths = places == 3 and not (plain[1] or dressed[1])
+    if thousandths:
+        plain[0] += lone_points + dressed_points
+        lone_points = 0
     if three_after_point and not plain[1]:
         plain[0] += noughts
         lone_points = 0
@@ -382,10 +394,13 @@ def guess_decimal_comma(raw: list[list[Any]], delimiter: str = "") -> tuple[bool
         lone_points += noughts
     if lakhs and not plain[1]:
         lone_commas = lone_points = 0
+    clear = plain if any(plain) else dressed
+    outvoted = two_ways > 0 and any(clear) and clear[0] >= clear[1]       # should the comma win below
+    contested = thousandths and delimiter == ";" and lone_commas > 0 and plain[0] > 0
     if plain[1] or dressed[1] or lone_points or delimiter == ";":
         plain[1] += lone_points + lone_commas
     point, comma = plain if any(plain) else dressed
-    return comma > point, shown
+    return comma > point, shown and not contested and not (outvoted and comma > point)
 
 
 def money_decimal_comma(cells: list[Any]) -> tuple[bool, str | None]:
@@ -442,12 +457,12 @@ def guess_date_order(raw: list[list[Any]]) -> str:
 
 
 def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | None = None,
-          date_order: str | None = None) -> Table:
+          date_order: str | None = None, places: int = 2) -> Table:
     raw = table.raw
     hr = detect_header_row(raw) if header_row is None else header_row
     if hr >= len(raw):
         raise Invalid("Header row is beyond the end of the sheet.")
-    dc, shown = guess_decimal_comma(raw, table.delimiter) if decimal_comma is None else (decimal_comma, True)
+    dc, shown = guess_decimal_comma(raw, table.delimiter, places) if decimal_comma is None else (decimal_comma, True)
     order = guess_date_order(raw) if date_order in (None, "auto") else date_order
     header = raw[hr]
     width = max((len(r) for r in raw[hr:hr + 1000]), default=0)
@@ -468,7 +483,8 @@ def shape(table: Table, *, header_row: int | None = None, decimal_comma: bool | 
         rows.append([convert(r[src_i], col.type, dc, order) for src_i, col in zip(keep, columns, strict=True)])
     assumed = None if shown else next(
         ((r[i].strip(), row[k]) for r, row in zip(body[:500], rows, strict=False) for k, i in enumerate(keep)
-         if columns[k].type == "number" and isinstance(r[i], str) and _LONE_MARK.match(r[i].strip())), None)
+         if columns[k].type == "number" and isinstance(r[i], str) and ("," in r[i] or "." in r[i])
+         and _LONE_MARK.match(_figure_in(r[i].strip()))), None)
     return Table(table.name, raw, hr, columns, rows, table.delimiter, assumed, dc, order)
 
 
@@ -547,4 +563,5 @@ def preview(table: Table, limit: int = 20) -> dict[str, Any]:
         "rows": table.rows[:limit],
         "row_count": len(table.rows),
         "period_columns": period_columns(table),
+        "assumed_figure": {"written": table.assumed[0][:40], "read": table.assumed[1]} if table.assumed else None,
     }

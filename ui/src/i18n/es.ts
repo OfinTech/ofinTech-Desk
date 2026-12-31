@@ -1523,6 +1523,7 @@ const d: Record<string, string> = {
   "No date in this statement shows whether the day or the month comes first. It was read month first, as statements in the United States are written. Check the dates above.": "Ninguna fecha de este extracto indica si va primero el día o el mes. Se ha leído con el mes primero, como se escriben los extractos en Estados Unidos. Compruebe las fechas de arriba.",
   "No date in this statement shows whether the day or the month comes first. It was read day first. Check the dates above.": "Ninguna fecha de este extracto indica si va primero el día o el mes. Se ha leído con el día primero. Compruebe las fechas de arriba.",
   "No figure in this statement shows whether the comma or the point is the decimal mark. {0} was read as {1}. Check the amounts.": "Ninguna cifra de este extracto indica si el separador decimal es la coma o el punto. {0} se ha leído como {1}. Compruebe los importes.",
+  "It is not clear from this file whether the comma or the point is the decimal mark. {0} was read as {1}. If that is wrong, choose the decimal separator and update the preview.": "En este archivo no queda claro si el separador decimal es la coma o el punto. {0} se ha leído como {1}. Si no es correcto, elija el separador decimal y actualice la vista previa.",
   "Optional when the file has a balance column": "Opcional si el archivo tiene una columna de saldo",
   "Apply": "Aplicar",
   "Replace statement": "Reemplazar el extracto",
