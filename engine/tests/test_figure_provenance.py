@@ -330,6 +330,8 @@ class LookedUp(unittest.TestCase):
         cls.h = Harness()
         cls.addClassCleanup(cls.h.close)
         cls.ws = cls.h.setup_workspace()
+        # a saved file's automatic review asks the same scripted model, and could take the answer meant for the run
+        cls.h.api("PUT", f"/api/w/{cls.ws}/files-settings", json={"auto_review": False})
         # an invented company's books: one invoice, whose number and amount are looked up below, and money in the bank
         rows = ["Date,Entry,Type,Account code,Account,Account class,Debit,Credit,Description,Party,Cost centre tags"]
         rows += [f'2026-10-05,SI/0001,Invoice,{account},{amounts},"Haulage, 12,650.75 agreed",Larkspur Fittings,'
