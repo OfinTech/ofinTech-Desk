@@ -336,6 +336,10 @@ class LookedUp(unittest.TestCase):
         rows = ["Date,Entry,Type,Account code,Account,Account class,Debit,Credit,Description,Party,Cost centre tags"]
         rows += [f'2026-10-05,SI/0001,Invoice,{account},{amounts},"Haulage, 12,650.75 agreed",Larkspur Fittings,'
                  for account, amounts in (("1100,Trade debtors,Receivable", "12650.75,0"), ("4000,Sales,Income", "0,12650.75"))]
+        # money that was paid in and back again: July ends with no cash and no burn
+        rows += [f"{month}-01,JV/{month},Journal,{account},{amounts},Capital,,"
+                 for month, paid, back in (("2026-06", "800", "0"), ("2026-07", "0", "800"))
+                 for account, amounts in (("1000,Bank current account,Bank", f"{paid},{back}"), ("3000,Share capital,Equity", f"{back},{paid}"))]
         rows += [f"{month}-01,JV/{month},Journal,{account},{amounts},Capital paid in,,"
                  for month, paid in (("2026-08", "9000"), ("2026-09", "400.25"))
                  for account, amounts in (("1000,Bank current account,Bank", f"{paid},0"), ("3000,Share capital,Equity", f"0,{paid}"))]
@@ -408,6 +412,18 @@ class LookedUp(unittest.TestCase):
             with self.subTest(burn=burn, cash=cash):
                 self.assertIn(said, _runway_line(after, 2, {"burn": burn, "cash": cash}))
 
+    def test_a_result_worked_out_only_from_given_figures_is_not_read_in_the_books(self) -> None:
+        def given(kind: str, *amounts: float) -> tuple[str, dict]:
+            return "cash_runway", {"month": "2026-07", "changes": [{"kind": kind, "amount": x} for x in amounts]}
+        for call, said in ((given("cash_out", 50543.9), "the cash of “-50,543.90”"),
+                           (given("cash_in", 50000, 543.9), "the cash of “50,543.90”"),
+                           (given("cost_added", 50000, 543.9), "burn “50,543.90” a month"),
+                           (given("income_added", 50000, 543.9), "“50,543.90” a month comes in")):
+            with self.subTest(said):
+                source, answer = self.source(self.PLANTED, [call])
+                self.assertIn(said, answer)
+                self.assertEqual(source, "unsupported")
+
     def test_what_a_what_if_read_in_the_books_still_counts(self) -> None:
         figure = "9,400.25"
         for changes in ([], [{"kind": "cash_out", "amount": 9400.25}]):      # also when the call gave the same figure
@@ -451,6 +467,9 @@ class LookedUp(unittest.TestCase):
                          "“”, “”, “”, “”: 50,543.90 and 1,250.")
         self.assertEqual(without_echo("“50,543.91”, “1,251”, “1” and “Rent 1,250” stay.", args),
                          "“50,543.91”, “1,251”, “1” and “Rent 1,250” stay.")
+        self.assertEqual(without_echo("“-50,543.90” and “-1,251”", args), "“” and “-1,251”")
+        # cash_runway puts a number there only if it comes from the call alone
+        self.assertEqual(without_echo("“51,793.90”, “-7.00” and 51,793.90", args, "cash_runway"), "“”, “” and 51,793.90")
 
 
 class OneStepAlongARow(unittest.TestCase):
