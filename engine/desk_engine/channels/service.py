@@ -17,6 +17,7 @@ import httpx2 as httpx
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Forbidden, Invalid, NotConfigured, UpstreamError
 from ..security import Recent, new_token, token_hash
+from ..token_budget import BudgetReached
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -222,9 +223,13 @@ class Channels:
             if member["role"] == "viewer":
                 await self.reply(connection, external_id, "Running workflows needs the editor role.")
                 return
-            run_id = engine.workflows.start(workspace, {**wf, "definition": loads(wf["definition"], {})},
-                                            {"type": "channel_command", "text": text, "channel": connection["provider"],
-                                             "link_id": link["id"]}, link["user_id"])
+            try:
+                run_id = engine.workflows.start(workspace, {**wf, "definition": loads(wf["definition"], {})},
+                                                {"type": "channel_command", "text": text,
+                                                 "channel": connection["provider"], "link_id": link["id"]}, link["user_id"])
+            except BudgetReached as exc:
+                await self.reply(connection, external_id, exc.message)
+                return
             await self.reply(connection, external_id, f"Started workflow '{wf['name']}'. I'll send the result here.")
             engine.db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
                               "value = excluded.value", (f"wf_reply:{run_id}", dumps({"link_id": link["id"]})))

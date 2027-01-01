@@ -43,6 +43,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from .. import token_budget
 from ..agent.harness import TRANSIENT_MODEL_ERRORS
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Conflict
@@ -72,9 +73,9 @@ MISSING_DATA = "agent_missing_data"     # the refusal of a run whose abilities h
 # language (ui/src/lib/studio.ts); a code added here without words there is caught by
 # tests/test_agent_studio_interface.py. The sentences below are what the API, the audit log and an outgoing
 # webhook carry.
-BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDECIDED, CANNOT_START, NO_DATA = (
+BUSY, OWNER, MISSED, SUPERSEDED, NOT_ACTIVE, DELETED, DEADLINE, CANCELLED, UNDECIDED, CANNOT_START, NO_DATA, BUDGET = (
     "busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline", "cancelled", "undecided",
-    "cannot_start", "missing_data")
+    "cannot_start", "missing_data", token_budget.CODE)
 # Why an approval the run was waiting for became void, which ends the run (desk_engine.studio.review).
 AGENT_CHANGED, RECIPIENTS_CHANGED, DATA_CHANGED, CONTENT_CHANGED, UNVERIFIABLE = (
     "agent_changed", "recipients_changed", "data_changed", "content_changed", "unverifiable")
@@ -101,6 +102,7 @@ WORDS = {
     CANNOT_START: "This run could not start.",
     # the row's own sentence names the abilities; the agent's page says what each of them is missing
     NO_DATA: "Something this agent reads or connects to was missing when its time came, so it did not run.",
+    BUDGET: "The workspace had used its budget for language models for the month, so this run did not start.",
     AGENT_CHANGED: "The agent was changed while this run waited for approval, so the approval no longer stands and "
                    "the run was ended. Nothing was sent.",
     RECIPIENTS_CHANGED: "The people this would have reached changed while it waited for approval, so the approval no "
@@ -459,6 +461,10 @@ def due(engine: Engine, workspace: dict[str, Any], wf: dict[str, Any], ts: float
         return passed_over(MISSED)
     if not engine.workflows._may_act(ws_id, agent["owner_id"]):  # noqa: SLF001 -- the engine's own rule for who a run acts as
         return passed_over(OWNER)
+    # asked before a run that waits for a person is ended to make room: nothing would start in its place
+    spent = token_budget.reached(engine, workspace)
+    if spent:
+        return passed_over(BUDGET, spent)
     marks = ", ".join("?" for _ in UNDER_WAY)
     for other in engine.db.all(
             f"SELECT * FROM workflow_runs INDEXED BY ix_runs_open WHERE finished_at IS NULL AND status IN ({marks}) "  # noqa: S608
@@ -515,7 +521,7 @@ def start_try(engine: Engine, row: dict[str, Any], ts: float) -> None:
         if exc.code == "agent_running":
             drop(BUSY)
         elif exc.code != "slot_taken":             # taken: another caller made this very try a moment ago
-            drop(NO_DATA if exc.code == MISSING_DATA else CANNOT_START, exc.message)
+            drop({MISSING_DATA: NO_DATA, BUDGET: BUDGET}.get(exc.code, CANNOT_START), exc.message)
 
 
 async def out_of_time(engine: Engine, ts: float) -> None:

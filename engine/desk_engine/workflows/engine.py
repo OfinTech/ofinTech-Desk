@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .. import token_budget
 from ..agent.tools import ToolContext
 from ..conversations import PRIVATE, TEST as TEST_CONVERSATION, WORKSPACE
 from ..db import dumps, loads, new_id, now
@@ -363,6 +364,8 @@ class Workflows:
         definition = agent["definition"] if agent else wf.get("definition")
         if isinstance(definition, dict):
             require_complete(WorkflowDef.model_validate(definition), "run")
+        if token_budget.uses_model(definition) and not (agent and agent.get("team_run_id")):
+            token_budget.check(self.engine, workspace)        # a step of a team's plan is part of a run under way
         run_id = waiting["id"] if waiting else new_id("wr_")
         context = {"trigger": trigger, "steps": {}, "workspace": {"name": workspace["name"],
                                                                   "currency": workspace.get("base_currency")},
@@ -1152,6 +1155,8 @@ class Workflows:
             except AppError as exc:
                 log.warning("e-mail trigger for %s: %s", wf["id"], exc.message)
                 continue
+            if messages and token_budget.uses_model(definition) and token_budget.reached(self.engine, workspace):
+                continue  # the cursor stays where it is, so this mail starts the workflow once the budget allows it
             self._set(key, started)
             for m in reversed(messages):
                 payload = {"type": "email", "message_id": m["id"], "from": m["from"], "subject": m["subject"],

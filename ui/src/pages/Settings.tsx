@@ -3,6 +3,7 @@ import { del, download, get, patch, post, put } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
 import { CURRENCIES, MONTHS, fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtRelative } from "../lib/format";
 import { Confirm, ErrorBox, Field, Icon, LanguagePicker, Loading, Modal, PageHead, errorText, go, useAction, useLoad, useToast } from "../components/ui";
+import { TokenBudgetPanel } from "../components/token-budget";
 import { modelOnSwitch, modelToTest } from "../lib/models";
 import { openExternal } from "../lib/api";
 import { N, tr } from "../lib/i18n";
@@ -441,6 +442,8 @@ function Usage(): ReactNode {
           {d.currencies.length > 0 && <tr><td colSpan={6}><strong>{tr("Total")}</strong></td>
             <td className="num"><strong><CostCell amounts={d.totals} /></strong></td></tr>}
         </tbody></table></div>
+
+      <TokenBudgetPanel currencies={[...new Set<string>(rates.data.prices.map((r: any) => r.currency))].sort()} />
 
       <div className="panel panel-pad stack">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>

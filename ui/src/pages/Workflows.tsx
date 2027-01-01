@@ -3,6 +3,7 @@ import { del, get, post, put } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
 import { fmtDateTime, fmtRelative, formatLocale } from "../lib/format";
 import { Comments } from "../components/comments";
+import { TokenBudgetNotice } from "../components/token-budget";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, StatusTag, go, query, useAction, useLoad } from "../components/ui";
 import { N, lang, tr } from "../lib/i18n";
 
@@ -88,6 +89,7 @@ function WorkflowList(): ReactNode {
         actions={can(ws, "editor") && <button className="btn primary" onClick={() => create({ name: "New workflow", description: "",
           definition: { trigger: { type: "manual" }, steps: [{ id: "step1", name: "Ask the assistant", type: "agent", prompt: "" }] } })}>
           <Icon name="plus" />{tr("New workflow")}</button>} />
+      <TokenBudgetNotice />
       <ErrorBox error={list.error} />
       {list.loading ? <Loading /> : (list.data || []).length > 0 && (
         <ul className="list panel">

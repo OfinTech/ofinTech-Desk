@@ -160,6 +160,7 @@ stopping the conversation of the agent's step, or deleting it, stops the run the
 | `owner_cannot_act` | `skipped`, `stopped` | The owner is disabled, removed or a viewer |
 | `cannot_start` | `skipped` | Something of the agent's own stood in the way; the row's `error` says what |
 | `missing_data` | `skipped` | An ability of the agent had nothing to work with: a dataset or a connection it reads is gone. The row's `error` names the abilities |
+| `budget_reached` | `skipped` | The workspace had used its monthly budget for model calls (`docs/COSTS.md`) |
 | `superseded` | `skipped` | A try that waited, dropped because a newer run started |
 | `not_active` | `skipped`, `stopped` | The agent was paused, archived or switched off |
 | `deleted` | `skipped`, `stopped` | The agent was deleted |

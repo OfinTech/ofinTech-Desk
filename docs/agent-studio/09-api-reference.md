@@ -196,7 +196,7 @@ these; they hold none of the run's words.
 | `attempt`, `tries`, `retry_of` | Which try of its time this is, out of how many at most (3), and the first try's run. `tries` is empty for a run started by hand, which is never tried again |
 | `start_after` | For `scheduled`: when the try starts |
 | `time_given` | How many seconds after its start the run is ended when it has not finished, as it was set when the run started. Empty for a row that has not run |
-| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `missing_data`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable`; and six of a team: `team_step_failed`, `team_limit_calls`, `team_limit_budget`, `team_limit_time` and `team_path` for a team's run, `team_ended` for a step whose team's run ended (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
+| `reason` | Why the Studio passed the time over or ended the run: `busy`, `missed`, `owner_cannot_act`, `cannot_start`, `missing_data`, `budget_reached`, `superseded`, `not_active`, `deleted`, `undecided`, `cancelled`, `deadline`, and the five for which an approval no longer stood: `agent_changed`, `recipients_changed`, `data_changed`, `content_changed`, `unverifiable`; and six of a team: `team_step_failed`, `team_limit_calls`, `team_limit_budget`, `team_limit_time` and `team_path` for a team's run, `team_ended` for a step whose team's run ended (`08-workflow-engine.md` says what each is). Empty for a run that ended by itself. `error` has the same in an English sentence, for the owner and admins |
 
 A `skipped` or `scheduled` row has no steps: `timeline` is empty. The interface has a sentence for each reason in
 its four languages, and `tests/test_agent_studio_interface.py` fails when a reason has none.
@@ -617,6 +617,7 @@ first time the version was switched on and is empty for a version that never was
 | 409 | `agent_not_active` | Also: a run was asked of an agent that is not switched on |
 | 409 | `agent_deleted` | A run was to start for an agent that no longer exists |
 | 409 | `agent_running` | `run` while a run of the agent is under way. One run of an agent at a time |
+| 409 | `budget_reached` | `run` or `test` when the workspace has used its monthly budget for model calls (`docs/COSTS.md`) |
 | 409 | `agent_missing_data` | `run` while an ability of the agent has nothing to work with: a dataset or a connection it reads is gone. `details` names each such ability. A time of the timetable in the same state is passed over with the reason `missing_data` |
 | 409 | `team_not_ready` | `run` of a team while a step of its plan could not run: an agent of it is gone, is not switched on, is itself a team or is not the team's owner's own, or an ability the plan calls by itself cannot be used by the team's owner now. `details` is the list. A time of the timetable in the same state is passed over with the reason `cannot_start` |
 | 409 | `team_in_team` | A team was to run as a step of a team's plan |

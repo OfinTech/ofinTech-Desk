@@ -18,6 +18,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from .. import token_budget
 from ..db import dumps, loads, new_id, now
 from ..metrics import model_label, tool_label
 from ..errors import AppError, Conflict, NotFound
@@ -278,6 +279,8 @@ class Agent:
         if self.thread_busy(thread_id):
             raise Conflict("The assistant is still working on this conversation or waiting for an approval.",
                            code="thread_busy")
+        if (parent or {}).get("type") != "workflow_run":      # a turn inside a workflow's run is part of that run
+            token_budget.check(self.engine, workspace)
         ts = now()
         msg_id = new_id("m_")
         run_id = new_id("run_")

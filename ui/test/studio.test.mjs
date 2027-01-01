@@ -292,7 +292,7 @@ test("every reason a run was ended or passed over has words, and one that ran ou
   assert.ok(said.every(Boolean));
   assert.equal(new Set(said).size, RUN_REASONS.length);                    // no two reasons are said the same way
   assert.deepEqual([...RUN_REASONS], ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-    "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
+    "cancelled", "undecided", "cannot_start", "missing_data", "budget_reached", "agent_changed", "recipients_changed", "data_changed",
     "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
     "team_limit_time", "team_path", "workspace_stopped", "server_stopped"]);
   for (const none of [null, undefined, "", "something_new"]) assert.equal(runReasonWords(none, tr), null);

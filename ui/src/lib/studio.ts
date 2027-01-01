@@ -400,7 +400,7 @@ export const RUN_PASSED_OVER = "skipped";
 /** Every reason the engine gives for passing a time over or ending a run (schedule.REASONS; engine/tests keeps the
  *  two the same). */
 export const RUN_REASONS = ["busy", "owner_cannot_act", "missed", "superseded", "not_active", "deleted", "deadline",
-  "cancelled", "undecided", "cannot_start", "missing_data", "agent_changed", "recipients_changed", "data_changed",
+  "cancelled", "undecided", "cannot_start", "missing_data", "budget_reached", "agent_changed", "recipients_changed", "data_changed",
   "content_changed", "unverifiable", "team_ended", "team_step_failed", "team_limit_calls", "team_limit_budget",
   "team_limit_time", "team_path", "workspace_stopped", "server_stopped"] as const;
 
@@ -430,6 +430,7 @@ export function runReasonWords(reason: string | null | undefined, tr: Tr, given?
     case "undecided": return tr("Nobody decided on it in time, so it was ended.");
     case "cannot_start": return tr("It could not start. Its owner and the workspace's admins can read why.");
     case "missing_data": return tr("Something it reads or connects to was missing when its time came, so it did not run. What is missing now is listed on the agent's page.");
+    case "budget_reached": return tr("The workspace had used its budget for language models for the month, so it did not run.");
     case "agent_changed": return tr("The agent was changed while this waited for approval, so the approval no longer stood. Nothing was sent.");
     case "recipients_changed": return tr("The people it would have reached changed while it waited for approval, so the approval no longer stood. Nothing was sent.");
     case "data_changed": return tr("The workspace's data changed while it waited for approval, so what it prepared might no longer be right. Nothing was sent.");
@@ -633,6 +634,7 @@ export function refusalWords(code: string, tr: Tr): string | null {
     case "agent_not_compilable": return tr("This agent cannot be turned into steps the Desk can run. Shorten its words and save again.");
     case "agent_running": return tr("This agent is already running. Wait for that run to end, or stop it.");
     case "agent_missing_data": return tr("This agent cannot run now: something it reads or connects to is missing. What is missing is listed on this page.");
+    case "budget_reached": return tr("This month's budget for language models is used up, so nothing new starts. An admin of this workspace can raise it.");
     case "run_ended": return tr("It has already ended.");
     case "run_busy": return tr("It is in the middle of a step that cannot be interrupted. Try again in a moment.");
     case "test_running": return tr("A test of this agent is still under way. Wait for it to end.");

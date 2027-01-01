@@ -1208,6 +1208,21 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, dataset_id, kind, key)
     );
     """,
+    # 42 — the monthly budget for model calls (desk_engine/token_budget.py). One row a workspace; no row means no
+    #      budget. ``currency`` is NULL for a budget in tokens. ``told`` is the month and the level people were last
+    #      told of, so that they are told once.
+    """
+    CREATE TABLE token_budgets (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        unit TEXT NOT NULL,
+        amount REAL NOT NULL,
+        currency TEXT,
+        warn_percent INTEGER NOT NULL,
+        told TEXT,
+        updated_by TEXT,
+        updated_at REAL NOT NULL
+    );
+    """,
 ]
 
 
