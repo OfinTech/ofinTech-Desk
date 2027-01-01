@@ -1,6 +1,7 @@
 """Bank statements for the close: read a statement file and match it to the ledger's bank lines.
 
-Matching is by amount (to the cent) and date (within five days, nearest first). What is left is the reconciliation:
+Matching is by amount (to the currency's smallest unit) and date (within five days, nearest first). What is left is the
+reconciliation:
 
 * in the ledger, not yet on the statement: cheques and transfers not cleared, deposits in transit;
 * on the statement, not in the ledger: bank charges, interest, receipts nobody recorded.
@@ -24,11 +25,12 @@ from typing import Any
 
 from ..analysis.reconcile import combinations
 from ..costcentres.rules import norm
+from ..currency import half_unit
 from ..data.importer import parse_number
 from ..db import dumps
 from ..errors import Invalid
 from .camt053 import is_camt, read_camt053
-from .compute import r2
+from .compute import rounded
 from .mt940 import is_mt940, read_mt940
 from .ofx import is_ofx, read_ofx
 
@@ -187,29 +189,29 @@ def _written(cell: Any) -> str:
 
 
 def _unread(day: date | None, amount: float | None, date_cell: Any, money: list[Any],
-            comma: bool) -> str | None:
+            comma: bool, least: float) -> str | None:
     """Why a row that is not read as a line has to be shown: "date" or "amount" for a cell that cannot be read,
     "no_date" for money on a row without one. None when nothing on it was lost: a blank row, a heading, an opening
-    balance with no amount beside it, a line of zero."""
+    balance with no amount beside it, a line of zero (less than ``least``)."""
     garbled = [_written(c) for c in money if _written(c) and _figure(c, comma) is None]
     if day is not None:
         return "amount" if amount is None and garbled else None
-    if amount is not None and abs(amount) >= 0.005:
+    if amount is not None and abs(amount) >= least:
         return "date" if _written(date_cell) else "no_date"
     # Neither can be read. With a digit in both it was a line; without, it is the heading repeated on a new page.
     both = re.search(r"\d", _written(date_cell)) and any(re.search(r"\d", c) for c in garbled)
     return "date" if both else None
 
 
-def _balance_moved(balance: float | None, lines: list[dict[str, Any]]) -> bool:
+def _balance_moved(balance: float | None, lines: list[dict[str, Any]], least: float) -> bool:
     """Whether a balance with no amount beside it is neither what the line above left nor what it started from."""
     before = lines[-1] if lines else None
     if balance is None or before is None or before["balance"] is None:
         return False
-    return all(abs(balance - known) >= 0.005 for known in (before["balance"], before["balance"] - before["amount"]))
+    return all(abs(balance - known) >= least for known in (before["balance"], before["balance"] - before["amount"]))
 
 
-def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]], comma: bool) -> bool:
+def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, Any]], comma: bool, least: float) -> bool:
     """Whether a row without a date is the statement's own total: it says so, and it is what the lines above it come
     to. Either one alone could be a payment ("Total Energies", or a second receipt equal to the first)."""
     words = [norm(w) for w in TOTAL_WORDS]
@@ -219,8 +221,8 @@ def _adds_up_the_lines(raw: list[Any], money: list[Any], lines: list[dict[str, A
     gone = -sum(x["amount"] for x in lines if x["amount"] < 0)
     said = [_figure(c, comma) or 0.0 for c in money]
     if len(said) == 1:
-        return abs(said[0] - (came - gone)) < 0.005
-    return abs(abs(said[0]) - gone) < 0.005 and abs(said[1] - came) < 0.005
+        return abs(said[0] - (came - gone)) < least
+    return abs(abs(said[0]) - gone) < least and abs(said[1] - came) < least
 
 
 def _statement_columns(names: list[str], rows: list[list[Any]], words: dict[str, list[str]], c_date: int) -> slice:
@@ -259,10 +261,12 @@ def read_statement(data: bytes, filename: str, country: str | None = None) -> di
     return read_statements(data, filename, country)[0][0]
 
 
-def read_statements(data: bytes, filename: str, country: str | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+def read_statements(data: bytes, filename: str, country: str | None = None,
+                    places: int = 2) -> tuple[list[dict[str, Any]], list[str]]:
     """One statement per account sheet in workbook order, and the names of the sheets left out. Each statement
     gives the lines (date, description, amount with money in positive) and the closing balance if it has a
-    balance column. Raises Invalid naming what is missing if no sheet holds a statement.
+    balance column. Raises Invalid naming what is missing if no sheet holds a statement. Amounts are kept to ``places``
+    decimals.
 
     An OFX or QFX file, a camt.053 and an MT940 state these facts in fields of their own and are read by ``read_ofx``,
     ``read_camt053`` and ``read_mt940``; everything else is a table.
@@ -291,15 +295,16 @@ def read_statements(data: bytes, filename: str, country: str | None = None) -> t
     from ..data.marks import find_marks, holds_marks
 
     if is_ofx(data, filename):
-        return [read_ofx(data)], []
+        return [read_ofx(data, places)], []
     if is_camt(data, filename):
-        return [read_camt053(data)], []
+        return [read_camt053(data, places)], []
     if is_mt940(data, filename):
-        return [read_mt940(data)], []
+        return [read_mt940(data, places)], []
     words = {"date": [norm(w) for w in DATE_WORDS], "desc": [norm(w) for w in DESC_WORDS],
              "desc_first": [norm(w) for w in DESC_FIRST],
              "amount": [norm(w) for w in AMOUNT_WORDS], "out": [norm(w) for w in OUT_WORDS],
              "in": [norm(w) for w in IN_WORDS], "balance": [norm(w) for w in BALANCE_WORDS]}
+    least = half_unit(places)
     directionless = False
     statements, skipped = [], []
     for table in read_workbook(data, filename, include_empty=True):
@@ -374,31 +379,31 @@ def read_statements(data: bytes, filename: str, country: str | None = None) -> t
                     figure = amount = in_v - abs(out_v) if (out_v or in_v) else None
                 text = str(raw[c_desc]).strip()[:200] if c_desc is not None and raw[c_desc] not in (None, "") else ""
                 bal = _figure(raw[c_bal], comma) if c_bal is not None else None
-                if d is None or amount is None or abs(amount) < 0.005:
+                if d is None or amount is None or abs(amount) < least:
                     alone = not any(_written(c) for i, c in enumerate(raw) if i != c_desc)
                     if text and alone and lines and last_row == n - 1:
                         lines[-1]["description"] = f"{lines[-1]['description']} {text}".strip()[:200]
                         last_row = n
                         continue
-                    why = _unread(d, figure, raw[c_date], money, comma)
-                    if why is None and not any(_written(c) for c in money) and _balance_moved(bal, lines):
+                    why = _unread(d, figure, raw[c_date], money, comma, least)
+                    if why is None and not any(_written(c) for c in money) and _balance_moved(bal, lines, least):
                         why = "amount"
-                    if d is not None and amount is None and figure is not None and abs(figure) >= 0.005:
+                    if d is not None and amount is None and figure is not None and abs(figure) >= least:
                         why, directionless = "direction", True
-                    if why and not (d is None and _adds_up_the_lines(raw, money, lines, comma)):
+                    if why and not (d is None and _adds_up_the_lines(raw, money, lines, comma, least)):
                         unread += 1
                         if len(unread_rows) < UNREAD_SHOWN:
                             cell = money[0] if why == "direction" else raw[c_date] if why != "amount" else next(
                                 (c for c in money if _written(c) and _figure(c, comma) is None), None)
                             unread_rows.append({"row": n, "reason": why, "cell": _written(cell)[:40],
                                                 "date": d.isoformat() if d else None,
-                                                "amount": r2(amount) if amount is not None else None,
+                                                "amount": rounded(amount, places) if amount is not None else None,
                                                 "description": text})
                     continue
                 last_row = n
-                lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": r2(amount),
+                lines.append({"id": f"s{n}", "row": n, "date": d.isoformat(), "amount": rounded(amount, places),
                               "description": text,
-                              "balance": r2(bal) if bal is not None else None})
+                              "balance": rounded(bal, places) if bal is not None else None})
                 if order and order["by"] == "assumed":
                     # Nothing settled the order, so the reading that was not taken is kept beside the one that
                     # was: what it would change can then be worked out rather than guessed (``turned``).
@@ -454,20 +459,22 @@ def _days(a: str, b: str) -> int:
     return abs((date.fromisoformat(a) - date.fromisoformat(b)).days)
 
 
-def _match(stmt: list[dict[str, Any]], book: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Pairs under the rule (same amount to the cent, dates at most MATCH_DAYS apart), as many as the rule allows.
+def _match(stmt: list[dict[str, Any]], book: list[dict[str, Any]],
+           places: int) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Pairs under the rule (same amount to the smallest unit, dates at most MATCH_DAYS apart), as many as the rule allows.
 
     Each statement line, in date order, tries its candidates nearest date first; when the one it wants is taken, the
     line holding it looks for another (an augmenting path). Taking the nearest line greedily could leave a later
     statement line with nothing although a full pairing existed, and report two false exceptions."""
+    unit, near_enough = 10 ** places, half_unit(places)
     by_amount: dict[int, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
     for n, b in enumerate(book):
-        by_amount[round(b["amount"] * 100)].append((n, b))
+        by_amount[round(b["amount"] * unit)].append((n, b))
 
     def candidates(s: dict[str, Any]) -> list[dict[str, Any]]:
-        cents = round(s["amount"] * 100)        # a cent to either side: a bank may write a third decimal
-        near = [(_days(b["date"], s["date"]), b["date"], n, b) for c in (cents - 1, cents, cents + 1)
-                for n, b in by_amount.get(c, ()) if abs(b["amount"] - s["amount"]) < 0.005]
+        units = round(s["amount"] * unit)       # one to either side: a bank may write one more decimal
+        near = [(_days(b["date"], s["date"]), b["date"], n, b) for c in (units - 1, units, units + 1)
+                for n, b in by_amount.get(c, ()) if abs(b["amount"] - s["amount"]) < near_enough]
         return [x[3] for x in sorted(x for x in near if x[0] <= MATCH_DAYS)]
 
     cands = {s["id"]: candidates(s) for s in stmt}
@@ -511,20 +518,21 @@ def _said(line: dict[str, Any]) -> tuple[Any, ...]:
             line.get("description") or "", line.get("party") or "")
 
 
-def _group(statement: list[dict[str, Any]], ledger: list[dict[str, Any]], account: dict[str, Any]) -> dict[str, Any]:
+def _group(statement: list[dict[str, Any]], ledger: list[dict[str, Any]], account: dict[str, Any],
+           places: int) -> dict[str, Any]:
     """One line of one side and the several of the other that add up to it, as an item of the close. Its key is what
     the lines say, so a group with a line that says something else is another group."""
     one, many = (statement[0], ledger) if len(statement) == 1 else (ledger[0], statement)
     said = [account.get("key"), sorted(map(_said, statement)), sorted(map(_said, ledger))]
     where = ("ledger", "statement") if many is ledger else ("statement", "ledger")
     return {"key": "bank_group:" + sha256(dumps(said).encode()).hexdigest(), "kind": "bank_group",
-            "amount": r2(one["amount"]), "date": one["date"], "account_key": account.get("key"),
+            "amount": rounded(one["amount"], places), "date": one["date"], "account_key": account.get("key"),
             "statement": statement, "ledger": ledger, "days": max(_days(one["date"], x["date"]) for x in many),
-            "title": f"{one['date']} {one['amount']:,.2f}: {len(many)} lines in the {where[0]} for one in the {where[1]}"}
+            "title": f"{one['date']} {one['amount']:,.{places}f}: {len(many)} lines in the {where[0]} for one in the {where[1]}"}
 
 
 def _apply(accepted: Collection[dict[str, Any]], stmt_only: list[dict[str, Any]], ledger_only: list[dict[str, Any]],
-           account: dict[str, Any]) -> list[dict[str, Any]]:
+           account: dict[str, Any], places: int) -> list[dict[str, Any]]:
     """The accepted groups whose lines are all among those left over, as they were, with the lines of today."""
     left: dict[str, dict[Any, list[dict[str, Any]]]] = {"statement": defaultdict(list), "ledger": defaultdict(list)}
     for side, lines in (("statement", stmt_only), ("ledger", ledger_only)):
@@ -537,13 +545,13 @@ def _apply(accepted: Collection[dict[str, Any]], stmt_only: list[dict[str, Any]]
                                                          for w, n in wanted[side].items()):
             continue
         out.append(_group(*([left[side][w].pop() for w, n in wanted[side].items() for _ in range(n)] for side in left),
-                          account))
+                          account, places))
     return out
 
 
-def propose_groups(rec: dict[str, Any], days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Among the lines of a reconciliation that are left over: one line that is several on the other side, to the cent
-    and within ``days`` of each of them. Returns the groups to propose, and what cannot be proposed.
+def propose_groups(rec: dict[str, Any], days: int, places: int = 2) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Among the lines of a reconciliation that are left over: one line that is several on the other side, to the smallest
+    unit and within ``days`` of each of them. Returns the groups to propose, and what cannot be proposed.
 
     A line that was found in two combinations is in no proposal: nothing says which of them is right, so they are
     shown. Nothing here changes the reconciliation; a person accepts a group (``reconcile``, ``accepted``)."""
@@ -553,14 +561,14 @@ def propose_groups(rec: dict[str, Any], days: int) -> tuple[list[dict[str, Any]]
         return [{"at": (side, n), "date": x["date"], "in": max(x["amount"], 0.0), "out": max(-x["amount"], 0.0),
                  "text": x["description"], "entry": _said(x)[2], "party": x.get("party")} for n, x in enumerate(sides[side])]
 
-    found, unfinished = combinations(moves("statement"), moves("ledger"), days, max_parties=GROUP_PARTIES)
+    found, unfinished = combinations(moves("statement"), moves("ledger"), days, max_parties=GROUP_PARTIES, places=places)
     groups = []
     for pair in found:
         s, b = ([sides[side][n] for side, n in (x["at"] for x in part)] for part in pair)
-        if abs(sum(x["amount"] for x in s) - sum(x["amount"] for x in b)) < 0.005:     # also with a third decimal
-            groups.append(([x["at"] for part in pair for x in part], _group(s, b, rec["account"])))
-    held = Counter(at for places, _ in groups for at in places)
-    proposed = [g for places, g in groups if all(held[at] == 1 for at in places)]
+        if abs(sum(x["amount"] for x in s) - sum(x["amount"] for x in b)) < half_unit(places):     # also with one more decimal
+            groups.append(([x["at"] for part in pair for x in part], _group(s, b, rec["account"], places)))
+    held = Counter(at for spots, _ in groups for at in spots)
+    proposed = [g for spots, g in groups if all(held[at] == 1 for at in spots)]
     # the others by the lines they share, each set once
     root: dict[Any, Any] = {}
 
@@ -569,13 +577,13 @@ def propose_groups(rec: dict[str, Any], days: int) -> tuple[list[dict[str, Any]]
             at = root[at]
         return at
 
-    for places, _ in groups:
-        for at in places[1:]:
-            root[top(at)] = top(places[0])
+    for spots, _ in groups:
+        for at in spots[1:]:
+            root[top(at)] = top(spots[0])
     unclear: dict[Any, list[dict[str, Any]]] = defaultdict(list)
-    for places, g in groups:
-        if any(held[at] > 1 for at in places):
-            unclear[top(places[0])].append({k: g[k] for k in ("amount", "date", "statement", "ledger")})
+    for spots, g in groups:
+        if any(held[at] > 1 for at in spots):
+            unclear[top(spots[0])].append({k: g[k] for k in ("amount", "date", "statement", "ledger")})
     shown = sorted(unclear.values(), key=lambda c: (c[0]["date"], -abs(c[0]["amount"])))
     return proposed, {"days": days, "unfinished": unfinished, "unclear_count": len(shown),
                       "unclear": [{"count": len(c), "combinations": c[:UNCLEAR_SHOWN]} for c in shown[:UNCLEAR_SHOWN]]}
@@ -583,24 +591,25 @@ def propose_groups(rec: dict[str, Any], days: int) -> tuple[list[dict[str, Any]]
 
 def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, month: str, month_end: str,
               account: dict[str, Any], book_balance: float, closing_balance: float | None,
-              accepted: Collection[dict[str, Any]] = ()) -> dict[str, Any]:
+              accepted: Collection[dict[str, Any]] = (), places: int = 2) -> dict[str, Any]:
     """Match the month's statement lines to the month's ledger lines on the bank account and reconcile. Lines are paired
-    first; an accepted group then takes its lines from what is left, if they are all there as they were."""
+    first; an accepted group then takes its lines from what is left, if they are all there as they were. Both sides are
+    held against each other with ``places`` decimals."""
     stmt = [x for x in statement["lines"] if x["date"][:7] == month]
     # by what the lines say and not by their place in the files, so that the order of either file changes nothing
-    book = [{"id": f"l{ln['row']}", "date": ln["date"], "amount": r2(ln["debit"] - ln["credit"]), "entry": ln["entry"],
-             "description": ln.get("description") or "", "party": ln.get("party")}
-            for ln in ledger_lines if ln["date"][:7] == month and abs(ln["debit"] - ln["credit"]) > 0.005]
+    book = [{"id": f"l{ln['row']}", "date": ln["date"], "amount": rounded(ln["debit"] - ln["credit"], places),
+             "entry": ln["entry"], "description": ln.get("description") or "", "party": ln.get("party")}
+            for ln in ledger_lines if ln["date"][:7] == month and abs(ln["debit"] - ln["credit"]) > half_unit(places)]
     book.sort(key=lambda b: (b["date"], b["amount"], str(b["entry"] or ""), b["description"], b["party"] or ""))
     free = {b["id"]: b for b in book}
     matched = []
-    for s, best in _match(sorted(stmt, key=lambda x: (x["date"], x["amount"], x["description"] or "")), book):
+    for s, best in _match(sorted(stmt, key=lambda x: (x["date"], x["amount"], x["description"] or "")), book, places):
         del free[best["id"]]
         matched.append({"statement": s, "ledger": best})
     matched_ids = {m["statement"]["id"] for m in matched}
     stmt_only = [s for s in stmt if s["id"] not in matched_ids]
     ledger_only = sorted(free.values(), key=lambda b: b["date"])
-    groups = _apply(accepted, stmt_only, ledger_only, account)
+    groups = _apply(accepted, stmt_only, ledger_only, account, places)
     used = {x["id"] for g in groups for side in ("statement", "ledger") for x in g[side]}
     stmt_only, ledger_only = ([x for x in lines if x["id"] not in used] for lines in (stmt_only, ledger_only))
     for b in ledger_only:
@@ -613,24 +622,26 @@ def reconcile(statement: dict[str, Any], ledger_lines: list[dict[str, Any]], *, 
         "matched": len(matched) + sum(len(g["statement"]) for g in groups), "accepted_groups": groups,
         "unread": (statement.get("unread") or {}).get("count", 0),      # rows of the file, whatever their month
         "matched_pairs": matched[:500], "statement_only": stmt_only, "ledger_only": ledger_only,
-        "statement_in": r2(sum(s["amount"] for s in stmt if s["amount"] > 0)),
-        "statement_out": r2(-sum(s["amount"] for s in stmt if s["amount"] < 0)),
-        "book_balance": r2(book_balance), "closing_balance": r2(closing) if closing is not None else None,
-        "ledger_only_total": r2(sum(b["amount"] for b in ledger_only)),
-        "statement_only_total": r2(sum(s["amount"] for s in stmt_only)),
+        "statement_in": rounded(sum(s["amount"] for s in stmt if s["amount"] > 0), places),
+        "statement_out": rounded(-sum(s["amount"] for s in stmt if s["amount"] < 0), places),
+        "book_balance": rounded(book_balance, places),
+        "closing_balance": rounded(closing, places) if closing is not None else None,
+        "ledger_only_total": rounded(sum(b["amount"] for b in ledger_only), places),
+        "statement_only_total": rounded(sum(s["amount"] for s in stmt_only), places),
     }
     if closing is not None:
         adjusted_bank = closing + out["ledger_only_total"]
         adjusted_book = book_balance + out["statement_only_total"]
-        out["adjusted_bank"] = r2(adjusted_bank)
-        out["adjusted_book"] = r2(adjusted_book)
-        out["difference"] = r2(adjusted_bank - adjusted_book)
+        out["adjusted_bank"] = rounded(adjusted_bank, places)
+        out["adjusted_book"] = rounded(adjusted_book, places)
+        out["difference"] = rounded(adjusted_bank - adjusted_book, places)
     else:
         out["difference"] = None
     return out
 
 
-def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str,
+                        places: int = 2) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Entries for bank charges and interest that are on the statement only, and review items for the rest."""
     account = rec["account"]
     bank_line = {"account_code": account["code"], "account": account["name"], "account_class": "Bank"}
@@ -639,31 +650,31 @@ def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str) -> tupl
     entries, review = [], []
     for s in rec["statement_only"]:
         text = norm(s["description"])
-        amt = abs(s["amount"])
+        amt = rounded(abs(s["amount"]), places)
         evidence = [{"date": s["date"], "entry": f"statement row {s['row']}", "description": s["description"],
                      "debit": 0.0, "credit": 0.0, "amount": s["amount"]}]
         if s["amount"] < 0 and FEE.search(text):
             acc = fee_acc or {"code": None, "name": "Bank charges", "class": "Expense"}
             entries.append({"key": f"bank_fee:{s['date']}:{s['amount']}:{norm(s['description'])[:40]}",
-                            "kind": "bank_fee", "amount": r2(amt), "date": s["date"], "description": s["description"],
+                            "kind": "bank_fee", "amount": amt, "date": s["date"], "description": s["description"],
                             "title": f"Bank charge {s['date']}: {s['description'] or 'no description'}",
-                            "reason": f"On the bank statement ({s['date']}, {s['amount']:,.2f}) and not in the ledger.",
+                            "reason": f"On the bank statement ({s['date']}, {s['amount']:,.{places}f}) and not in the ledger.",
                             "method": "The statement line, charged to bank charges.",
                             "lines": [{"account_code": acc["code"], "account": acc["name"], "account_class": acc["class"],
-                                       "debit": r2(amt), "credit": 0.0}, {**bank_line, "debit": 0.0, "credit": r2(amt)}],
+                                       "debit": amt, "credit": 0.0}, {**bank_line, "debit": 0.0, "credit": amt}],
                             "warning": None if fee_acc else "“Bank charges” is not in this ledger's chart of accounts; "
                                                             "choose the account you use before importing the journal.",
                             "evidence": evidence})
         elif s["amount"] > 0 and INTEREST.search(text):
             acc = int_acc or {"code": None, "name": "Interest income", "class": "Other income"}
             entries.append({"key": f"bank_interest:{s['date']}:{s['amount']}:{norm(s['description'])[:40]}",
-                            "kind": "bank_interest", "amount": r2(amt), "date": s["date"], "description": s["description"],
+                            "kind": "bank_interest", "amount": amt, "date": s["date"], "description": s["description"],
                             "title": f"Interest received {s['date']}: {s['description'] or 'no description'}",
-                            "reason": f"On the bank statement ({s['date']}, {s['amount']:,.2f}) and not in the ledger.",
+                            "reason": f"On the bank statement ({s['date']}, {s['amount']:,.{places}f}) and not in the ledger.",
                             "method": "The statement line, credited to interest income.",
-                            "lines": [{**bank_line, "debit": r2(amt), "credit": 0.0},
+                            "lines": [{**bank_line, "debit": amt, "credit": 0.0},
                                       {"account_code": acc["code"], "account": acc["name"], "account_class": acc["class"],
-                                       "debit": 0.0, "credit": r2(amt)}],
+                                       "debit": 0.0, "credit": amt}],
                             "warning": None if int_acc else "“Interest income” is not in this ledger's chart of "
                                                             "accounts; choose the account you use before importing.",
                             "evidence": evidence})
@@ -671,7 +682,7 @@ def statement_proposals(rec: dict[str, Any], accts: Any, month_end: str) -> tupl
             review.append({"key": f"bank_unknown:{s['date']}:{s['amount']}:{norm(s['description'])[:40]}",
                            "kind": "bank_unknown", "amount": s["amount"], "date": s["date"], "description": s["description"],
                            "title": f"On the statement, not in the ledger: {s['date']} {s['description'] or ''} "
-                                    f"{s['amount']:,.2f}".replace("  ", " "),
+                                    f"{s['amount']:,.{places}f}".replace("  ", " "),
                            "reason": ("Money in that nobody recorded: find the invoice it pays, or record it."
                                       if s["amount"] > 0 else
                                       "Money out that nobody recorded: find the bill or the transfer, or record it."),

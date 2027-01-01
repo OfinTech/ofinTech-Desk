@@ -60,6 +60,10 @@ account classes with their usual aliases (`Cash`, `Accounts receivable`, `Debtor
 `COGS`, `Opex` …), reads dates and numbers in the usual notations, and refuses a file that is not a ledger or has a
 row without a date, an entry number, an account or a known class, naming each row (up to 20).
 
+Amounts keep the decimals of the workspace currency: three for KWD, BHD, JOD and OMR, two for the others. The same goes
+for the budgets, the reports and the number formats of the templates. A ledger imported while the third decimal was
+dropped has to be imported again to get it.
+
 The reply says what was read: the sheet, the number of lines and entries, the first and last dates, and the entries
 whose debits and credits differ (`unbalanced_entries`), so a broken export is noticed before cost centres are built
 on it. As a new ledger, the dataset is named `<file name> · General ledger`; with *Replace "…"* chosen, the rows of

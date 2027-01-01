@@ -4,16 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..currency import decimals
 from ..errors import Invalid, NotFound
 from .tools import ToolContext, ToolOutput, registry, schema, table_block, table_text
 
 
 def _has(ctx: ToolContext) -> bool:
     return ctx.engine.db.one("SELECT 1 FROM cost_centres WHERE workspace_id = ? LIMIT 1", (ctx.ws_id,)) is not None
-
-
-def _money(v: Any) -> str:
-    return "—" if v is None else f"{float(v):,.2f}"
 
 
 @registry.tool("list_cost_centres", "List the workspace's cost centres (projects, departments) with cost to date, "
@@ -29,7 +26,8 @@ async def _list(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
              i.get("exceeded_on") and f"exceeded {i['exceeded_on']}" or i.get("run_out_date"), i.get("untagged_share")]
             for i in items]
     errors = [f"- {i['name']}: {i['error']}" for i in items if i.get("error")]
-    return ToolOutput(table_text(cols, rows) + ("\nNot available:\n" + "\n".join(errors) if errors else ""),
+    return ToolOutput(table_text(cols, rows, currency=ctx.workspace.get("base_currency"))
+                      + ("\nNot available:\n" + "\n".join(errors) if errors else ""),
                       [table_block(cols, rows, "Cost centres")], items)
 
 
@@ -46,17 +44,21 @@ async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     except (Invalid, NotFound) as exc:
         return ToolOutput(exc.message)
     cc, t, c, ro, b = r["cost_centre"], r["totals"], r["cash"], r["runout"], r["budget"]
+    currency = ctx.workspace.get("base_currency")
+
+    def money(v: Any) -> str:
+        return "—" if v is None else f"{float(v):,.{decimals(currency)}f}"
     lines = [f"Cost centre {cc['name']} as of {r['as_of']} (ledger “{r['ledger']['name']}”, rules version "
              f"{r['rules_version']}).",
              "Rules: " + "; ".join(r["rules"]) + (" — except " + "; ".join(r["excludes"]) if r["excludes"] else ""),
-             f"Cost {_money(t['cost'])}, revenue {_money(t['revenue'])}, margin {_money(t['margin'])}; "
+             f"Cost {money(t['cost'])}, revenue {money(t['revenue'])}, margin {money(t['margin'])}; "
              f"{t['matched_lines']} ledger lines.",
-             f"Tagged in the ledger {_money(t['tagged_cost'])}; picked up by account/party/keyword rules "
-             f"{_money(t['rule_cost'])} (untagged share {t['untagged_share']}%).",
-             f"Cash: paid directly {_money(c['paid_direct'])}; through supplier bills {_money(c['through_payables'])}, "
-             f"of which paid {_money(c['paid_through_payables'])}, settled otherwise {_money(c['settled_other'])}, "
-             f"unpaid {_money(c['unpaid'])}; not cash (accruals, depreciation) {_money(c['not_cash'])}. "
-             f"Cash paid in total {_money(c['cash_paid'])}. Method: {c['method']}"]
+             f"Tagged in the ledger {money(t['tagged_cost'])}; picked up by account/party/keyword rules "
+             f"{money(t['rule_cost'])} (untagged share {t['untagged_share']}%).",
+             f"Cash: paid directly {money(c['paid_direct'])}; through supplier bills {money(c['through_payables'])}, "
+             f"of which paid {money(c['paid_through_payables'])}, settled otherwise {money(c['settled_other'])}, "
+             f"unpaid {money(c['unpaid'])}; not cash (accruals, depreciation) {money(c['not_cash'])}. "
+             f"Cash paid in total {money(c['cash_paid'])}. Method: {c['method']}"]
     if ro["budget"] is None:
         lines.append("No budget is set.")
     else:
@@ -68,18 +70,18 @@ async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                   "open_ended": f"at this pace the budget runs out on {ro['run_out_date']}",
                   "no_spend": "there was no cost in the measuring window, so no run-out date",
                   "too_early": "fewer than 14 days of history, so no run-out date yet"}.get(ro["status"], ro["status"])
-        lines.append(f"Budget {_money(ro['budget'])}, spent {_money(ro['spent'])}, remaining {_money(ro['remaining'])}; "
-                     f"pace {_money(ro['per_month'])} a month; {status}. Method: {ro['method']}")
+        lines.append(f"Budget {money(ro['budget'])}, spent {money(ro['spent'])}, remaining {money(ro['remaining'])}; "
+                     f"pace {money(ro['per_month'])} a month; {status}. Method: {ro['method']}")
         if ro.get("projected_at_end") is not None:
-            lines.append(f"Projected cost at the planned end: {_money(ro['projected_at_end'])} "
-                         f"({_money(ro['over_at_end'])} against the budget).")
+            lines.append(f"Projected cost at the planned end: {money(ro['projected_at_end'])} "
+                         f"({money(ro['over_at_end'])} against the budget).")
     for key, label in (("possibly_missing", "Cost lines possibly missing from this cost centre"),
                        ("unassigned_bank", "Bank payments not charged to any cost centre that may belong here")):
         if r[key]["count"]:
-            lines.append(f"{label}: {r[key]['count']} for {_money(r[key]['amount'])}.")
+            lines.append(f"{label}: {r[key]['count']} for {money(r[key]['amount'])}.")
     if r["overlaps"]["count"]:
         lines.append(f"Also counted by other cost centres: {r['overlaps']['count']} lines for "
-                     f"{_money(r['overlaps']['amount'])}.")
+                     f"{money(r['overlaps']['amount'])}.")
     blocks: list[dict[str, Any]] = [{"type": "kpis", "items": [
         {"label": "Cost to date", "value": t["cost"], "format": "money"},
         {"label": "Budget", "value": t["budget"], "format": "money"},
@@ -91,7 +93,7 @@ async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             ("used_pct", "Used %", "number"), ("run_out_date", "Runs out", "date"), ("source", "Source", "text"))]
         rows = [[x["label"], x["amount"], x["actual"], x["used_pct"], x["exceeded_on"] and f"exceeded {x['exceeded_on']}"
                  or x["run_out_date"], (x["source"] or {}).get("cell")] for x in b["lines"]]
-        lines.append(table_text(cols, rows, 30))
+        lines.append(table_text(cols, rows, 30, currency=currency))
         blocks.append(table_block(cols, rows, "Budget lines"))
     return ToolOutput("\n".join(lines), blocks, r)
 
@@ -123,4 +125,5 @@ async def _lines(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
                  x["party"], x["description"], x.get("reason") or (f"{x['basis']} rule {x['rule'] + 1}"
                                                                     + (f", {x['share'] * 100:g}%" if x["share"] < 1 else ""))]
                 for x in r["lines"]]
-    return ToolOutput(f"{r['total']} lines.\n" + table_text(cols, rows, 50), [table_block(cols, rows)], r)
+    text = table_text(cols, rows, 50, currency=ctx.workspace.get("base_currency"))
+    return ToolOutput(f"{r['total']} lines.\n{text}", [table_block(cols, rows)], r)

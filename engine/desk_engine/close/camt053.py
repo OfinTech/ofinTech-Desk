@@ -174,7 +174,7 @@ def _page(stmt: Element, message: Element) -> tuple[bool, bool]:
     return first, last
 
 
-def read_camt053(data: bytes) -> dict[str, Any]:
+def read_camt053(data: bytes, places: int = 2) -> dict[str, Any]:
     """What ``read_statement`` returns for a table, read from the file's own fields: booked entries only, with the
     number of the others under ``left_out``."""
     from ..data.importer import MAX_ROWS
@@ -216,4 +216,4 @@ def read_camt053(data: bytes) -> dict[str, Any]:
         parts.append(part)
     if not parts:
         raise Invalid("No camt.053 bank statement was found in this XML file.", code="not_a_statement")
-    return statement(parts, "camt.053") | {"left_out": dict(left_out)}
+    return statement(parts, "camt.053", places) | {"left_out": dict(left_out)}

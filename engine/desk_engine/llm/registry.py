@@ -45,6 +45,15 @@ def resolve_choice(engine: Engine, workspace: dict[str, Any], provider_id: str |
     return pid, mdl
 
 
+def fallback_choice(workspace: dict[str, Any], provider_id: str, model: str) -> tuple[str, str] | None:
+    """The workspace's second model, which an agent run moves to when the first cannot be reached
+    (``agent.harness``). None when none is named, or when it is the model the run already uses."""
+    pid, mdl = workspace.get("fallback_provider_id"), workspace.get("fallback_model")
+    if not pid or not mdl or (pid, mdl) == (provider_id, model):
+        return None
+    return pid, mdl
+
+
 def build_model(engine: Engine, ws_id: str, provider_id: str, model: str) -> ChatModel:
     from ..egress import MaskedModel, image_egress_allowed
     row = provider_row(engine, ws_id, provider_id)

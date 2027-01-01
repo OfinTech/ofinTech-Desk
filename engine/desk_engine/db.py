@@ -1208,7 +1208,13 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (workspace_id, dataset_id, kind, key)
     );
     """,
-    # 42 — the monthly budget for model calls (desk_engine/token_budget.py). One row a workspace; no row means no
+    # 42 — a second model an agent run moves to when the first provider is out or rate-limited (desk_engine/agent/
+    #      harness.py). Off while empty.
+    """
+    ALTER TABLE workspaces ADD COLUMN fallback_provider_id TEXT;
+    ALTER TABLE workspaces ADD COLUMN fallback_model TEXT;
+    """,
+    # 43 — the monthly budget for model calls (desk_engine/token_budget.py). One row a workspace; no row means no
     #      budget. ``currency`` is NULL for a budget in tokens. ``told`` is the month and the level people were last
     #      told of, so that they are told once.
     """

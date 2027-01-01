@@ -75,11 +75,13 @@ proposal names the entry it comes from, the months it covers, the words they wer
   ("in advance", "12 months", "annual insurance"), and in the month of the invoice. An answer holds for every close of
   the ledger; rejecting the question stops it in the other months.
 - **Shares.** Whole months get equal shares. A month covered in part counts as its days out of the days it has, so 16
-  March to 15 March is twelve months. Each share is rounded to the cent and the last month takes the rest: 1,000.00 over
-  three months is 333.33, 333.33 and 333.34. Months before the invoice are charged with it.
-- **Already posted.** A share found in the ledger, by its amount to the cent or as part of one entry for all shares of
-  the account, is not proposed. When another amount was moved on the account that month, nothing is proposed and the
-  item says why. Earlier months without a share are named; prepare those months for them.
+  March to 15 March is twelve months. Each share is rounded to the cent, or to the fils in a currency with three
+  decimals (KWD, BHD, JOD, OMR), and the last month takes the rest: 1,000.00 over three months is 333.33, 333.33 and
+  333.34. Months before the invoice are charged with it.
+- **Already posted.** A share found in the ledger, by its exact amount or as part of one entry for all shares of
+  the account, is not proposed. In a currency with three decimals a share posted with two (83.33 for 83.333) counts too.
+  When another amount was moved on the account that month, nothing is proposed and the item says why. Earlier months
+  without a share are named; prepare those months for them.
 - **Credit notes.** A credit of the full amount ends the prepayment. After a credit of a part, nothing is proposed and
   the item gives the amount, for a person to work out.
 - **Tax.** Only the amount on the cost or prepayment line is spread. Recoverable tax has its own line, and accounts for
@@ -118,8 +120,8 @@ every close of the ledger, and is written to the audit log.
 | When an asset in an opening balance was bought | The day, on or before that of the balance. A synced balance sheet gives the balances from before a synced ledger. |
 | Which asset a credit is for, when it is not the whole cost of exactly one | The line it is taken from. |
 
-**The months.** Shares are worked out as those of a prepayment: equal for whole months, rounded to the cent, the last month
-takes the rest. The first month settles the month of sale too:
+**The months.** Shares are worked out as those of a prepayment: equal for whole months, rounded the same way, the
+last month takes the rest. The first month settles the month of sale too:
 
 | First month | Bought on 16 April, 1,000.00 a month | Sold on 10 April |
 |---|---|---|
@@ -131,7 +133,8 @@ takes the rest. The first month settles the month of sale too:
 
 - *Charged in the month:* credits on accumulated depreciation against a cost, or on the asset's own account against
   depreciation, less what was taken back. The last 36 months are listed. The result is *agrees*, *too low*, *too high*,
-  *twice the amount* (in more than one entry) or *not charged*. One cent for each line of the register is rounding.
+  *twice the amount* (in more than one entry) or *not charged*. One cent, or one fils, for each line of the register
+  is rounding.
 - *Accumulated at the month end:* the register against the balance of the accounts. A month made good later shows as a
   difference in both months and not here.
 - *Cost:* the register against the balance of each account. A credit that has no asset yet is the difference.
@@ -232,8 +235,12 @@ and give the balance the statement starts from as well as the one it ends on. Al
 - An entry of zero is left out, as in OFX.
 - A file with more than one account or currency is refused, and so is one that is damaged, that has no transactions, or
   in which one entry cannot be read. Interim reports and notifications (camt.052, camt.054, MT942) are not statements.
-- Figures are added up with every decimal the bank wrote; the close then works to the cent, also for a currency with
-  three decimals.
+- Figures are added up with every decimal the bank wrote. The close then works to the decimals of the workspace
+  currency: three for KWD, BHD, JOD and OMR, two for the others.
+- A statement keeps the number of decimals it was read with. One added before the close kept the third decimal has two,
+  so it is compared with the ledger to two until the file is added again. A bank charge, an interest line, an unknown
+  payment or a group whose amount then gains a third decimal is a new item: it is decided again, and its old note is not
+  carried over.
 
 **A workbook with several accounts.** Keep one statement on each sheet. The close lists the sheets it read and
 any it skipped, including empty sheets and summaries. Check the list before matching. Leave the bank account
@@ -248,9 +255,9 @@ items across the assigned sheets. Once all included sheets have an account and a
 the sum of the absolute differences for several accounts, so a shortfall cannot cancel a surplus. For one
 account the difference keeps its sign.
 
-**Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount
-(to the cent) dated within five days, nearest first. For a single statement, the default is the account with
-the most lines in the month. You can choose a different one.
+**Matching.** Each statement line in the month is matched to a ledger line on the bank account with the same amount (to
+the last decimal of the currency) dated within five days, nearest first. For a single statement, the default is the
+account with the most lines in the month. You can choose a different one.
 
 **One line for several.** What is left over is then searched for one line that is several on the other side: a deposit
 that the ledger has as five receipts, or a payment that the bank made in three transfers. The Desk proposes it with every
@@ -260,7 +267,7 @@ line and the sum. **A person accepts it; the Desk never does.**
 |---|---|---|
 | 5 Dec, 1,500.00 | 3 Dec, five receipts of 300.00 | proposed: 0 of 1 matched. Accepted: 1 of 1 matched |
 
-- **What is proposed.** Two to eight lines on one side whose sum is the line on the other, to the cent, all money in or
+- **What is proposed.** Two to eight lines on one side whose sum is exactly the line on the other, all money in or
   all money out. Each is within the days allowed of that line: five at first, and a person can set 0 to 31 for the month.
   The lines can be of one party or of several, as in a payment run.
 - **Two combinations are never proposed as one.** When a line was found in more than one, for example two deposits of
@@ -287,7 +294,7 @@ line and the sum. **A person accepts it; the Desk never does.**
 
 A deposit is found by the party of its receipts. A bank line names no party that the Desk knows, so a payment in several
 transfers is hidden by the other lines of its days once there are many. The last row is why a person decides: lines that
-have nothing to do with each other can add up to the cent.
+have nothing to do with each other can add up exactly.
 
 `DESK_BANK_LINES=20000 python -m unittest tests.test_close_groups.Time` measures it again.
 

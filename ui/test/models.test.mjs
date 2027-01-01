@@ -16,6 +16,9 @@ test("Test asks the model the workspace uses with that provider, not the first o
   // the model for short jobs is a model in use too
   assert.equal(modelToTest(catalogue, { default_provider_id: "p_other", default_model: "x",
                                         utility_provider_id: "p_azure", utility_model: "Phi-4" }), "Phi-4");
+  // and so is the second model
+  assert.equal(modelToTest(catalogue, { default_provider_id: "p_other", default_model: "x",
+                                        fallback_provider_id: "p_azure", fallback_model: "Cohere-command-r" }), "Cohere-command-r");
   // and the default wins where a provider is both
   assert.equal(modelToTest(catalogue, { default_provider_id: "p_azure", default_model: "my-deployment",
                                         utility_provider_id: "p_azure", utility_model: "Phi-4" }), "my-deployment");

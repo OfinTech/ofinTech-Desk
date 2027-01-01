@@ -19,7 +19,8 @@ each request small and shaped for the providers' prompt caches.
 ## Seeing the effect
 
 Settings → Usage lists calls, input and output tokens per model for the last 30 days, the share of input tokens
-served **from cache**, and what the calls cost.
+served **from cache**, and what the calls cost. A run that moved to the workspace's second model (Settings → Models)
+records the calls after the move under that model, and the Studio prices each model's calls at its own rate.
 
 ## How well the groups are chosen
 

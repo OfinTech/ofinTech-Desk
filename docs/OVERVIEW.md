@@ -88,7 +88,7 @@ The Receivables and Payables tabs, the `changes` part of `GET …/overview/parti
 assistant's `ageing_report` with `changes` set to true give the same figures:
 
 - **By party and in total:** opening, invoiced or billed, settled (payments and credit notes), closing, and the change
-  in each age group and in unapplied payments. Opening + invoiced − settled = closing, to the cent; the changes by age
+  in each age group and in unapplied payments. Opening + invoiced − settled = closing, exactly; the changes by age
   less the change in unapplied payments add up to closing − opening. A party that paid everything in the month is
   listed. The list shows the 60 parties with the most invoiced and settled and says how many
   there are; the totals cover all.
@@ -102,9 +102,9 @@ The ledger's first month has no month before it: `changes.since` is null and no 
 because the ledger holds nothing earlier; a balance taken from a balance sheet belongs to no party and stays in
 `difference`. Of one day, documents are read before payments, wherever they are in the file. A payment that found no
 open document stays unapplied, also when a later document is raised, so that
-document still ages and can be listed as moved although the party owes nothing net. Amounts with a third decimal
-(dinars) are added up in full and shown to two; where rounding alone would miss the sum by a cent, that cent is put on
-the figure that was rounded furthest.
+document still ages and can be listed as moved although the party owes nothing net. Amounts keep the decimals of
+the workspace currency, three for KWD, BHD, JOD and OMR; the page still shows two. Where rounding alone would miss the
+sum by one in the last decimal, that one is put on the figure that was rounded furthest.
 
 **Year in review** (`GET …/review`) shows the same ledger's year as cards made to be shared, each figure with the
 number of ledger lines behind it; see `docs/YEAR_IN_REVIEW.md`.

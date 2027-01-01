@@ -13,6 +13,7 @@ import io
 import re
 from typing import Any
 
+from ..currency import half_unit
 from ..data.importer import guess_decimal_comma, parse_number
 from ..errors import Invalid
 from ..files.limits import check_office_zip
@@ -116,7 +117,7 @@ def _guess(rows: list[list[Any]]) -> tuple[int, int, int | None, int | None] | N
 
 
 def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, int | None, int | None],
-           formulas: set[str] | None = None) -> dict[str, Any]:
+           places: int, formulas: set[str] | None = None) -> dict[str, Any]:
     head, amount_col, label_col, code_col = found
     lines: list[dict[str, Any]] = []
     totals: list[dict[str, Any]] = []
@@ -146,28 +147,28 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
             continue
         if not label:
             continue
-        lines.append({"label": label[:200], "amount": round(value, 2), "code": _code(cell(code_col)), "cell": ref})
+        lines.append({"label": label[:200], "amount": round(value, places), "code": _code(cell(code_col)), "cell": ref})
         if len(lines) >= MAX_LINES:
             warnings.append(f"Only the first {MAX_LINES} lines were read.")
             break
     return {"lines": lines, "totals": totals, "warnings": warnings}
 
 
-def _check(result: dict[str, Any]) -> dict[str, Any]:
-    total = round(sum(x["amount"] for x in result["lines"]), 2)
+def _check(result: dict[str, Any], places: int) -> dict[str, Any]:
+    total = round(sum(x["amount"] for x in result["lines"]), places)
     result["total"] = total
     grand = result["totals"][-1] if result["totals"] else None
     result["file_total"] = grand
     if grand is not None:
-        if abs(grand["amount"] - total) <= 0.01:
-            result["check"] = f"The lines add up to the file's total in {grand['cell']} ({grand['amount']:,.2f})."
+        if abs(grand["amount"] - total) <= (0.01 if places == 2 else half_unit(places)):
+            result["check"] = f"The lines add up to the file's total in {grand['cell']} ({grand['amount']:,.{places}f})."
         else:
-            result["warnings"].append(f"The lines add up to {total:,.2f} but the file's total in {grand['cell']} is "
-                                      f"{grand['amount']:,.2f}; check for subtotal rows or lines outside the table.")
+            result["warnings"].append(f"The lines add up to {total:,.{places}f} but the file's total in {grand['cell']} is "
+                                      f"{grand['amount']:,.{places}f}; check for subtotal rows or lines outside the table.")
     return result
 
 
-def parse_xlsx(data: bytes, sheet: str | None = None) -> dict[str, Any]:
+def parse_xlsx(data: bytes, sheet: str | None = None, places: int = 2) -> dict[str, Any]:
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
 
@@ -193,7 +194,7 @@ def parse_xlsx(data: bytes, sheet: str | None = None) -> dict[str, Any]:
         if not found:
             tried.append(name)
             continue
-        result = _lines(rows, refs, found, formulas)
+        result = _lines(rows, refs, found, places, formulas)
         if not result["lines"]:
             tried.append(name)
             continue
@@ -206,13 +207,13 @@ def parse_xlsx(data: bytes, sheet: str | None = None) -> dict[str, Any]:
         if guessed:
             result["warnings"].insert(0, f"No header row was found on “{name}”; column {result['columns']['label']} "
                                          f"was read as labels and column {result['columns']['amount']} as amounts.")
-        return _check(result)
+        return _check(result, places)
     raise Invalid("No budget table was found. Put the lines in one table with a header row that has a label column "
                   "and an amount column (for example “Item” and “Budget”).", code="no_budget_table",
                   details={"sheets": tried})
 
 
-def parse_docx(data: bytes) -> dict[str, Any]:
+def parse_docx(data: bytes, places: int = 2) -> dict[str, Any]:
     from docx import Document
 
     check_office_zip(data, what="document")
@@ -226,10 +227,10 @@ def parse_docx(data: bytes) -> dict[str, Any]:
         found = _header(rows)
         if not found:
             continue
-        result = _lines(rows, refs, found)
+        result = _lines(rows, refs, found, places)
         if result["lines"]:
             result |= {"format": "docx", "table": t, "header_row": found[0] + 1}
-            return _check(result)
+            return _check(result, places)
     raise Invalid("No budget table was found in the document. The budget must be a Word table with a header row that "
                   "has a label column and an amount column.", code="no_budget_table")
 

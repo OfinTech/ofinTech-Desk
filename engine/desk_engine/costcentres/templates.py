@@ -13,6 +13,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ..connectors.accounting import ACCOUNT_CLASSES, GL_COLUMNS
+from ..currency import decimals, half_unit, number_format
 from ..errors import Invalid
 from .rules import norm
 
@@ -105,6 +106,7 @@ def budget_template(name: str = "Project budget", currency: str = "USD") -> byte
     from openpyxl.styles import Font
     from openpyxl.worksheet.datavalidation import DataValidation
 
+    money = number_format(decimals(currency))
     wb = Workbook()
     ws = wb.active
     ws.title = "Budget"
@@ -116,11 +118,11 @@ def budget_template(name: str = "Project budget", currency: str = "USD") -> byte
     for row in examples:
         ws.append(list(row))
     for r in range(2, 2 + len(examples)):
-        ws.cell(row=r, column=3).number_format = "#,##0.00"
+        ws.cell(row=r, column=3).number_format = money
     total_row = 2 + len(examples) + 8  # room for more lines
     ws.cell(row=total_row, column=2, value="Total").font = Font(bold=True)
     ws.cell(row=total_row, column=3, value=f"=SUM(C2:C{total_row - 1})").font = Font(bold=True)
-    ws.cell(row=total_row, column=3).number_format = "#,##0.00"
+    ws.cell(row=total_row, column=3).number_format = money
     dv = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True,
                         error="Budget must be a number", errorTitle="Budget")
     ws.add_data_validation(dv)
@@ -150,6 +152,7 @@ def ledger_template(currency: str = "USD") -> bytes:
     from openpyxl.styles import Font
     from openpyxl.worksheet.datavalidation import DataValidation
 
+    money = number_format(decimals(currency))
     wb = Workbook()
     ws = wb.active
     ws.title = "General ledger"
@@ -173,8 +176,8 @@ def ledger_template(currency: str = "USD") -> bytes:
         ws.append(list(row))
     for r in range(2, 2 + len(examples)):
         ws.cell(row=r, column=1).number_format = "yyyy-mm-dd"
-        ws.cell(row=r, column=7).number_format = "#,##0.00"
-        ws.cell(row=r, column=8).number_format = "#,##0.00"
+        ws.cell(row=r, column=7).number_format = money
+        ws.cell(row=r, column=8).number_format = money
     dv = DataValidation(type="list", formula1='"' + ",".join(ACCOUNT_CLASSES) + '"', allow_blank=False,
                         error="Choose one of the account classes listed on the Guide sheet", errorTitle="Account class")
     ws.add_data_validation(dv)
@@ -279,11 +282,12 @@ def _num(v: Any, decimal_comma: bool) -> float:
     return float(n)
 
 
-def read_ledger_file(data: bytes, filename: str) -> dict[str, Any]:
+def read_ledger_file(data: bytes, filename: str, places: int = 2) -> dict[str, Any]:
     """Finds the sheet with the general-ledger header, checks every row and returns clean rows for the dataset.
 
     Checks: dates, numbers, account classes (aliases such as 'Accounts receivable' are accepted), an account on every
-    line, and that every entry balances. Problems name the row, so they can be fixed in the file."""
+    line, and that every entry balances. Problems name the row, so they can be fixed in the file. Debits and credits are
+    kept to ``places`` decimals."""
     from ..data.importer import guess_date_order, money_decimal_comma, read_workbook
 
     tables = read_workbook(data, filename)
@@ -342,10 +346,11 @@ def read_ledger_file(data: bytes, filename: str) -> dict[str, Any]:
         sums[entry][0] += debit
         sums[entry][1] += credit
         rows.append([day, entry, str(raw[2]).strip()[:60] if raw[2] not in (None, "") else None, code, account, cls,
-                     round(debit, 2), round(credit, 2), str(raw[8]).strip()[:500] if raw[8] not in (None, "") else None,
+                     round(debit, places), round(credit, places), str(raw[8]).strip()[:500] if raw[8] not in (None, "") else None,
                      str(raw[9]).strip()[:200] if raw[9] not in (None, "") else None,
                      str(raw[10]).strip()[:300] if raw[10] not in (None, "") else None])
-    unbalanced = [e for e, (d, c) in sums.items() if abs(d - c) > 0.01]
+    tolerance = 0.01 if places == 2 else half_unit(places)
+    unbalanced = [e for e, (d, c) in sums.items() if abs(d - c) > tolerance]
     if problems:
         raise Invalid("The file has problems: " + "; ".join(problems[:20]) + (" …" if len(problems) >= 20 else ""),
                       code="bad_ledger", details={"problems": problems[:20]})

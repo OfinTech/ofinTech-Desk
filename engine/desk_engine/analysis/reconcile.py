@@ -1,10 +1,10 @@
 """Bank reconciliation: one month of a bank statement against the ledger's bank and cash lines.
 
 What it does is what a person does with two printouts and a pen: ticks off every movement that appears on both,
-and lists what is left on each side. A movement is ticked when the direction and the amount agree to the cent, on
-the same date first, then within a few days, then on the amount alone within the month (and those last ones are
-listed, because they are the ones worth a second look). It reads; it posts nothing, proposes no entry, carries no
-score and learns nothing from what the accountant then decides.
+and lists what is left on each side. A movement is ticked when the direction and the amount agree to the currency's
+smallest unit, on the same date first, then within a few days, then on the amount alone within the month (and those
+last ones are listed, because they are the ones worth a second look). It reads; it posts nothing, proposes no entry,
+carries no score and learns nothing from what the accountant then decides.
 
 Why it exists. On 23 and 24 Nov 2026 two models were asked to compare a statement's closing balance with the books.
 With only a dataset query to work with, one took the highest balance on the statement for the closing balance,
@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ..costcentres.rules import norm
+from ..currency import half_unit
 from ..data.importer import money_decimal_comma, parse_number
 from ..data.marks import Marks, find_marks
 from ..errors import Invalid
@@ -133,7 +134,7 @@ def mark_of(columns: list[dict[str, Any]], rows: list[list[Any]], cols: dict[str
 
 
 def statement_lines(rows: list[list[Any]], cols: dict[str, int],
-                    marks: Marks | None = None) -> tuple[list[dict[str, Any]], int]:
+                    marks: Marks | None = None, places: int = 2) -> tuple[list[dict[str, Any]], int]:
     """The statement's rows as movements and balances, and how many were left out: no date that can be read, or an
     amount with nothing to say whether it is money in or money out."""
     out: list[dict[str, Any]] = []
@@ -147,7 +148,7 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int],
         money_in = money_out = 0.0
         if _signed_column(cols):
             amount = parse_number(row[cols["amount"]], comma) or 0.0
-            if marks and abs(amount) >= 0.005:
+            if marks and abs(amount) >= half_unit(places):
                 known = marks.amount(amount, row[marks.column])
                 if known is None:
                     unread += 1
@@ -157,7 +158,7 @@ def statement_lines(rows: list[list[Any]], cols: dict[str, int],
         else:
             money_in = abs(parse_number(row[cols["money_in"]], comma) or 0.0) if "money_in" in cols else 0.0
             money_out = abs(parse_number(row[cols["money_out"]], comma) or 0.0) if "money_out" in cols else 0.0
-        out.append({"row": n, "date": day, "in": round(money_in, 2), "out": round(money_out, 2),
+        out.append({"row": n, "date": day, "in": round(money_in, places), "out": round(money_out, places),
                     "balance": parse_number(row[cols["balance"]], comma) if "balance" in cols else None,
                     "text": str(row[cols["description"]] or "").strip() if "description" in cols else ""})
     return out, unread
@@ -167,16 +168,16 @@ def _gap(a: str, b: str) -> int:
     return abs((date.fromisoformat(a) - date.fromisoformat(b)).days)
 
 
-def _cents(v: float) -> int:
-    return round(v * 100)
+def _units(v: float, places: int) -> int:
+    return round(v * 10 ** places)
 
 
-def _moves(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _moves(items: list[dict[str, Any]], places: int) -> list[dict[str, Any]]:
     """The movements by date and then by what they say, never by their place in the file: a statement printed
     newest first is ticked off as the same one printed oldest first is. ``_n`` is a movement's place in that order."""
-    out = [dict(x, _dir="in" if x["in"] else "out", _c=_cents(x["in"] or x["out"]),
+    out = [dict(x, _dir="in" if x["in"] else "out", _c=_units(x["in"] or x["out"], places),
                 _party=_party(x), _used=False)
-           for x in items if _cents(x["in"]) or _cents(x["out"])]
+           for x in items if _units(x["in"], places) or _units(x["out"], places)]
     out.sort(key=lambda x: (x["date"], str(x.get("entry") or ""), x["_dir"], x["_c"], x["_party"],
                             str(x.get("text") or "")))
     for n, x in enumerate(out):
@@ -190,12 +191,12 @@ def _clean(x: dict[str, Any]) -> dict[str, Any]:
 
 def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, statement_opening: float | None,
               statement_closing: float | None, book_opening: float | None, book_closing: float | None,
-              window: int = WINDOW_DAYS) -> dict[str, Any]:
+              window: int = WINDOW_DAYS, places: int = 2) -> dict[str, Any]:
     """Ticks off the movements both sides have and returns what is left, with the arithmetic of the difference.
 
     Each movement has ``date``, ``in`` and ``out`` (one of them zero) and whatever identifies it. Signs follow the
     account holder: ``in`` raises the balance on both sides."""
-    s_moves, b_moves = _moves(statement), _moves(book)
+    s_moves, b_moves = _moves(statement, places), _moves(book, places)
     open_book: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for b in b_moves:
         open_book[(b["_dir"], b["_c"])].append(b)
@@ -219,15 +220,15 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
     bank_only = left
 
     def total(items: list[dict[str, Any]], key: str) -> float:
-        return round(sum(x[key] for x in items), 2)
+        return round(sum(x[key] for x in items), places)
     # statement less ledger: a payment the bank has not seen leaves the statement higher, a deposit it has not seen
     # leaves it lower; a receipt only the bank has makes it higher, a charge only the bank has makes it lower
-    explained = round(total(book_only, "out") - total(book_only, "in") + total(bank_only, "in") - total(bank_only, "out"), 2)
+    explained = round(total(book_only, "out") - total(book_only, "in") + total(bank_only, "in") - total(bank_only, "out"), places)
     difference = (None if statement_closing is None or book_closing is None
-                  else round(statement_closing - book_closing, 2))
+                  else round(statement_closing - book_closing, places))
     opening_gap = (None if statement_opening is None or book_opening is None
-                   else round(statement_opening - book_opening, 2))
-    unexplained = None if difference is None else round(difference - explained - (opening_gap or 0.0), 2)
+                   else round(statement_opening - book_opening, places))
+    unexplained = None if difference is None else round(difference - explained - (opening_gap or 0.0), places)
 
     by_how: dict[str, int] = defaultdict(int)
     for m in matched:
@@ -245,7 +246,8 @@ def reconcile(statement: list[dict[str, Any]], book: list[dict[str, Any]], *, st
             "book_only": [clean(b) for b in book_only], "bank_only": [clean(s) for s in bank_only]}
 
 
-def statement_balances(lines: list[dict[str, Any]], month: str) -> tuple[float | None, float | None, str | None]:
+def statement_balances(lines: list[dict[str, Any]], month: str,
+                       places: int = 2) -> tuple[float | None, float | None, str | None]:
     """The statement's balance before the month's first movement and after its last, and the date of the last
     row: read from the balance column, in the order of the rows (the highest balance is not the closing one)."""
     rows = [x for x in lines if x["date"][:7] == month and x["balance"] is not None]
@@ -255,7 +257,7 @@ def statement_balances(lines: list[dict[str, Any]], month: str) -> tuple[float |
     newest_first = lines[0]["date"] > lines[-1]["date"]
     rows.sort(key=lambda x: (x["date"], -x["row"] if newest_first else x["row"]))
     first, last = rows[0], rows[-1]
-    return round(first["balance"] - first["in"] + first["out"], 2), round(last["balance"], 2), last["date"]
+    return round(first["balance"] - first["in"] + first["out"], places), round(last["balance"], places), last["date"]
 
 
 def _party(item: dict[str, Any]) -> str:
@@ -380,8 +382,8 @@ def _candidate_blocks(target: dict[str, Any], by_day_party: Any, days: tuple[str
             pair = day_parties.get(name)
             if pair is None:
                 continue
-            items, cents = pair
-            stop = bisect_left(cents, t_c)        # the lines strictly below the movement, largest last
+            items, amounts = pair
+            stop = bisect_left(amounts, t_c)        # the lines strictly below the movement, largest last
             if not stop:
                 continue
             block = blocks.get(name)
@@ -513,14 +515,14 @@ def _run_grouped_passes(left: list[dict[str, Any]], open_book: dict[tuple[str, i
 
 
 def combinations(statement: list[dict[str, Any]], book: list[dict[str, Any]], window: int, *, max_parties: int,
-                 ) -> tuple[list[tuple[list[dict[str, Any]], list[dict[str, Any]]]], int]:
+                 places: int) -> tuple[list[tuple[list[dict[str, Any]], list[dict[str, Any]]]], int]:
     """The combinations of one line with several of the other side that the search above finds among lines nothing
     else matched, as (statement lines, ledger lines), and for how many lines it did not finish and found none.
 
     It looks twice: at lines of one party, then at all of them, because a card settlement or a payment run is of
     many. No line is used up, so a line that two combinations could have is in both of them; which one holds, if
     any, is for the caller and a person."""
-    s_moves, b_moves = _moves(statement), _moves(book)
+    s_moves, b_moves = _moves(statement, places), _moves(book, places)
     on_statement = {id(x) for x in s_moves}
 
     def place(x: dict[str, Any]) -> tuple[bool, int]:

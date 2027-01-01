@@ -14,6 +14,7 @@ Nothing here changes data.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from itertools import islice
 from typing import TYPE_CHECKING, Any
 
@@ -30,11 +31,7 @@ if TYPE_CHECKING:
 SUSPENSE_WORDS = ("suspense", "clearing", "uncategori", "unallocated", "unapplied", "to be allocated", "معلق", "مؤقت", "suspens", "pendiente de aplicar", "attente")
 
 
-def _r(v: float | None) -> float | None:
-    return None if v is None else round(v, 2)
-
-
-def _bank_figures(result: dict[str, Any]) -> dict[str, Any]:
+def _bank_figures(result: dict[str, Any], money: Callable[[float | None], float | None]) -> dict[str, Any]:
     """Roll up assigned sheets without letting a shortfall at one bank hide a surplus at another."""
     if not (banks := result.get("banks")):
         return result.get("bank") or {}
@@ -44,10 +41,10 @@ def _bank_figures(result: dict[str, Any]) -> dict[str, Any]:
         figures[key] = sum(b[key] for b in assigned.values())
     differences = [b["difference"] for b in assigned.values() if b.get("difference") is not None]
     if len(differences) == len(banks):
-        figures["difference"] = differences[0] if len(banks) == 1 else _r(sum(abs(d) for d in differences))
+        figures["difference"] = differences[0] if len(banks) == 1 else money(sum(abs(d) for d in differences))
     for key in ("statement_only", "ledger_only"):
         figures[key + "_count"] = sum(len(b[key]) for b in assigned.values())
-        figures[key + "_total"] = _r(sum(b[key + "_total"] for b in assigned.values()))
+        figures[key + "_total"] = money(sum(b[key + "_total"] for b in assigned.values()))
         items = (item | {"sheet": sheet} for sheet, b in assigned.items() for item in b[key])
         figures[key] = list(islice(items, 20))
     return figures
@@ -240,12 +237,13 @@ class Operations:
         runs = db.all("SELECT r.id, r.month, r.status, r.result, r.prepared_at, r.closed_at, r.statement, u.name AS closed_by FROM close_runs r "
                       "LEFT JOIN users u ON u.id = r.closed_by WHERE r.workspace_id = ? ORDER BY r.month DESC, r.created_at DESC", (ws_id,))
         by_month: dict[str, dict[str, Any]] = {}
+        money = rounding(workspace.get("base_currency"))
         for r in runs:
             if r["month"] in by_month:
                 continue
             res = loads(r["result"], {}) or {}
             ready = res.get("readiness") or {}
-            bank = _bank_figures(res)
+            bank = _bank_figures(res, money)
             by_month[r["month"]] = {"run_id": r["id"], "month": r["month"], "status": r["status"], "score": ready.get("score"),
                                     "open_items": ready.get("open_items"), "statement": bool(r["statement"]),
                                     "matched": bank.get("matched"), "statement_lines": bank.get("statement_lines"),
@@ -264,7 +262,7 @@ class Operations:
         unmatched: dict[str, Any] | None = None
         for r in runs:
             res = loads(r["result"], {}) or {}
-            bank = _bank_figures(res)
+            bank = _bank_figures(res, money)
             if bank.get("statement_lines"):
                 unmatched = {"run_id": r["id"], "month": r["month"], "unassigned": bank.get("unassigned", 0),
                              "statement_only": (bank.get("statement_only") or [])[:20],
@@ -330,7 +328,7 @@ class Operations:
                           "linked_to_entries": 0},
             "operations": {"entries_last_month": month_entries, "lines": (ledger_meta or {}).get("lines"),
                            "refreshed_at": (ledger_meta or {}).get("refreshed_at"),
-                           "avg_days_to_prepare": _r(sum(prep_lag) / len(prep_lag)) if prep_lag else None,
+                           "avg_days_to_prepare": round(sum(prep_lag) / len(prep_lag), 2) if prep_lag else None,
                            "months_closed": sum(1 for r in progress if r["status"] == "closed"),
                            "months_open": sum(1 for r in progress if r["status"] == "open"),
                            "months_not_started": sum(1 for r in progress if r["status"] == "none")},
