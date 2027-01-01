@@ -234,7 +234,8 @@ KPI 28 gives months of cash. The Overview page and the assistant's `cash_runway`
 average burn of the months up to it (three, as the KPI; the tool takes one to twelve), the months left, and the
 month during which the balance reaches zero. Capital paid in and loans are financing, so they add to cash and are
 not burn. A company that is not burning cash gets no month, and is told what comes in on average instead; an
-average burn of half a cent a month or less counts as not burning. An overdrawn bank has 0 months left.
+average burn of half a cent a month or less (half a fils in KWD, BHD, JOD and OMR) counts as not burning. An overdrawn
+bank has 0 months left.
 
 The tool also answers "what if": a monthly cost or income added or removed (`cost_added`, `cost_removed`,
 `income_added`, `income_removed`), or one amount received or paid once (`cash_in`, `cash_out`). It reports the

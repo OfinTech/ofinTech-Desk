@@ -6,7 +6,7 @@ class is one cost account), the day an asset in an opening balance was bought, a
 single line has its amount. Until it is answered there is no figure to compare with, and the register says what is
 missing. A difference is shown and nothing is proposed from it.
 
-Amounts are cents inside this module and money in what it returns.
+Amounts are in the currency's smallest unit inside this module and money in what it returns.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 from ..analysis.ledger import opening_from_balance_sheet
 from ..analysis.roles import PL_ROLES, account_key, suggest
 from ..costcentres.rules import norm
+from ..currency import half_unit
 from .compute import COST_ROLES, Accounts, line_ref, month_end
 from .period import spread
 
@@ -31,10 +32,10 @@ OPENING_WORDS = [norm(w) for w in (
     "الرصيد الافتتاحي", "أرصدة افتتاحية", "الأرصدة الافتتاحية", "قيد افتتاحي", "القيد الافتتاحي", "saldo inicial",
     "saldos iniciales", "asiento de apertura", "solde d'ouverture", "soldes d'ouverture", "à nouveau", "à nouveaux")]
 
-Entry = list[tuple[str, int, dict[str, Any]]]       # account key, debit less credit in cents, the ledger line
+Entry = list[tuple[str, int, dict[str, Any]]]       # account key, debit less credit in units, the ledger line
 
 
-def before_ledger(lines: list[dict[str, Any]], bs_rows: list[list[Any]]) -> list[dict[str, Any]]:
+def before_ledger(lines: list[dict[str, Any]], bs_rows: list[list[Any]], places: int = 2) -> list[dict[str, Any]]:
     """What a synced balance sheet holds on asset accounts and the ledger's lines do not show, because it came before
     them: as lines without an entry, on the ledger's first day. An account that did not move at all since then is on the
     balance sheet only."""
@@ -45,11 +46,12 @@ def before_ledger(lines: list[dict[str, Any]], bs_rows: list[list[Any]]) -> list
     accounts = {account_key(ln["account_code"], ln["account"]): (ln["account_code"], ln["account"], ln["account_class"])
                 for ln in lines}
     known = {norm(n) for code, name, _ in accounts.values() for n in (name, f"{code} {name}", f"{code} - {name}")}
+    least = half_unit(places)
     found = [(*accounts[k], v) for k, v in opening.items() if accounts[k][2] == "Asset"]
     found += [(None, str(r[3]), "Asset", float(r[4] or 0)) for r in bs_rows
               if str(r[0])[:10] == info["as_of"] and r[1] == "Assets" and r[3] and norm(r[3]) not in known]
     return [{"date": first, "entry": None, "account_code": code, "account": name, "account_class": cls, "debit": max(v, 0.0),
-             "credit": max(-v, 0.0), "description": None, "party": None} for code, name, cls, v in found if abs(v) >= 0.005]
+             "credit": max(-v, 0.0), "description": None, "party": None} for code, name, cls, v in found if abs(v) >= least]
 
 
 def _add_months(d: date, n: int) -> date:
@@ -61,7 +63,7 @@ def _half_up(v: Fraction) -> int:
     return int(v + Fraction(1, 2))
 
 
-def schedule(cents: int, bought: date, setting: dict[str, Any],
+def schedule(units: int, bought: date, setting: dict[str, Any],
              sold: date | None = None) -> tuple[dict[str, int], date, date]:
     """Straight-line depreciation of an amount, month by month, with the first and the last day of its life.
 
@@ -75,7 +77,7 @@ def schedule(cents: int, bought: date, setting: dict[str, Any],
 
     start = from_(bought)
     end = _add_months(start, setting["life_months"]) - timedelta(days=1)
-    shares = spread(cents - _half_up(cents * Fraction(str(setting["residual_pct"])) / 100), start, end)
+    shares = spread(units - _half_up(units * Fraction(str(setting["residual_pct"])) / 100), start, end)
     if sold is None:
         return shares, start, end
     stop = from_(sold)                          # the first day it is no longer depreciated
@@ -103,8 +105,8 @@ def _is_opening(ent: Entry, day: str, first: str, accts: Accounts, accumulated: 
 
 
 def _state(expected: int | None, charged: int, entries: int, pieces: int) -> str:
-    """How a month's charge compares. Each piece of the register is rounded to the cent, so a cent a piece is not a
-    difference to look at; the figure is shown all the same."""
+    """How a month's charge compares. Each piece of the register is rounded to the smallest unit, so one unit a piece is
+    not a difference to look at; the figure is shown all the same."""
     if expected is None:
         return "unknown"
     if abs(charged - expected) <= pieces:
@@ -130,7 +132,7 @@ def _linked(name: str, cost: list[dict[str, Any]]) -> str | None:
     return found[0] if best and len(found) == 1 else None
 
 
-def _sale(ent: Entry, accts: Accounts, accumulated: set[str], cents: int) -> tuple[int, int, int] | None:
+def _sale(ent: Entry, accts: Accounts, accumulated: set[str], units: int) -> tuple[int, int, int] | None:
     """What the entry that took a cost out says beside it: the depreciation taken out, what was received (net of tax)
     and the gain. None when the entry does not hold the whole sale."""
     role = {k: accts.info[k]["role"] for k, _, _ in ent}
@@ -139,7 +141,7 @@ def _sale(ent: Entry, accts: Accounts, accumulated: set[str], cents: int) -> tup
     removed = sum(c for k, c, _ in ent if k in accumulated and c > 0)
     result = sum(c for k, c, _ in ent if role[k] in PL_ROLES and role[k] != "depreciation")
     received = sum(c for k, c, _ in ent if role[k] != "fixed_assets" and role[k] not in PL_ROLES)
-    whole = removed + received + result == cents and result != cents
+    whole = removed + received + result == units and result != units
     return (removed, received, -result) if whole else None
 
 
@@ -151,6 +153,7 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
     line it belongs to). ``before`` holds what came before the ledger and no entry in it shows (``before_ledger``); its
     accounts are in ``accts`` too."""
     choices = choices or {}
+    places, unit = accts.places, 10 ** accts.places
     settings, bought, taken_from = (choices.get(k) or {} for k in ("class", "bought", "of"))
     last = month_end(month)
     fixed = {k for k, a in accts.info.items() if a["role"] == "fixed_assets"}
@@ -161,7 +164,7 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
     ledger: Counter[str] = Counter()            # what the accounts hold, summed apart from the register
     for ln in lines:
         if ln["date"] <= last:
-            k, c = account_key(ln["account_code"], ln["account"]), round((ln["debit"] - ln["credit"]) * 100)
+            k, c = account_key(ln["account_code"], ln["account"]), round((ln["debit"] - ln["credit"]) * unit)
             entries[ln["date"], ln["entry"]].append((k, c, ln))
             ledger[k] += c
 
@@ -173,9 +176,10 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
     def add(k: str, c: int, day: str, entry: str | None, ln: dict[str, Any], ent: Entry, is_opening: bool) -> None:
         # a line without an entry number is called by its row, which another upload changes
         name = entry if entry and not entry.startswith("row ") else f"{day} {norm(ln.get('description'))[:80]}"
-        name = f"{name}|{k}|{c}"
+        # in cents whatever the currency: what people answered is saved under this key
+        name = f"{name}|{k}|{round((ln['debit'] - ln['credit']) * 100)}"
         seen[name] += 1
-        x = {"key": name + (f"#{seen[name]}" if seen[name] > 1 else ""), "account": k, "cents": abs(c), "date": day,
+        x = {"key": name + (f"#{seen[name]}" if seen[name] > 1 else ""), "account": k, "units": abs(c), "date": day,
              "entry": entry, "ln": ln, "ent": ent}
         if c < 0:
             credits.append(x | {"row": None, "by": None, "taken": None})
@@ -186,7 +190,7 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
                          "bought": date.fromisoformat(given["date"] if given else day) if given or not is_opening else None})
 
     for ln in before or []:
-        k, c = account_key(ln["account_code"], ln["account"]), round((ln["debit"] - ln["credit"]) * 100)
+        k, c = account_key(ln["account_code"], ln["account"]), round((ln["debit"] - ln["credit"]) * unit)
         ledger[k] += c
         if k in fixed - accumulated:
             add(k, c, first, None, ln, [], True)
@@ -209,7 +213,7 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
                 continue
             if k in accumulated or direct:
                 if direct or (not is_opening and (debited if c < 0 else credited & cost_accounts)):
-                    charges.append({"account": k, "cents": -c, "date": day, "entry": entry, "ln": ln})
+                    charges.append({"account": k, "units": -c, "date": day, "entry": entry, "ln": ln})
                     cost_accounts |= debited if c < 0 else set()
             else:
                 add(k, c, day, entry, ln, ent, is_opening)
@@ -219,7 +223,7 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
     # which line each credit takes from: the one a person named, or the only one of its amount
     alike: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
-        alike[r["account"], r["cents"]].append(r)
+        alike[r["account"], r["units"]].append(r)
     for named in (True, False):
         for x in credits:
             given = taken_from.get(x["key"])
@@ -227,14 +231,14 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
                 continue
             if named:
                 found = [r for r in rows if r["key"] == given["line"] and r["account"] == x["account"]
-                         and r["date"] <= x["date"] and r["left"] >= x["cents"]]
+                         and r["date"] <= x["date"] and r["left"] >= x["units"]]
             else:
-                found = [r for r in alike[x["account"], x["cents"]] if r["date"] <= x["date"] and not r["parts"]]
+                found = [r for r in alike[x["account"], x["units"]] if r["date"] <= x["date"] and not r["parts"]]
                 if len(found) > 1 and len({r["bought"] for r in found} | {None}) != 2:
                     found = []          # bought on different days, or on days nobody gave
             if found:
                 x["row"], x["by"] = found[0], given
-                found[0]["left"] -= x["cents"]
+                found[0]["left"] -= x["units"]
                 found[0]["parts"].append(x)
 
     due: dict[str, Counter[str]] = defaultdict(Counter)     # by class, what each month should have charged
@@ -248,10 +252,10 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
             for x in r["parts"]:
                 x["taken"] = None if r["needs"] else 0
             continue
-        for cents, x in [(r["left"], None), *((x["cents"], x) for x in r["parts"])]:
-            if not cents:
+        for units, x in [(r["left"], None), *((x["units"], x) for x in r["parts"])]:
+            if not units:
                 continue
-            shares, r["start"], r["end"] = schedule(cents, r["bought"], s, date.fromisoformat(x["date"]) if x else None)
+            shares, r["start"], r["end"] = schedule(units, r["bought"], s, date.fromisoformat(x["date"]) if x else None)
             so_far = {m: c for m, c in shares.items() if m <= month}
             due[r["account"]].update(so_far)
             pieces[r["account"]] += 1
@@ -267,14 +271,14 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
     direct_by = Counter()
     for x in charges:
         if x["account"] not in accumulated:
-            direct_by[x["account"]] += x["cents"]
+            direct_by[x["account"]] += x["units"]
     classes = []
     for a in cost:
         k = a["key"]
         in_register = sum(r["left"] for r in rows if r["account"] == k) - direct_by[k]
         classes.append({"key": k, "code": a["code"], "name": a["name"], "setting": settings.get(k),
-                        "register": in_register / 100, "ledger": ledger[k] / 100,
-                        "difference": (ledger[k] - in_register) / 100})
+                        "register": in_register / unit, "ledger": ledger[k] / unit,
+                        "difference": (ledger[k] - in_register) / unit})
 
     # a class is compared with its own accumulated depreciation account; the ones without one are compared together
     link = {k: _linked(accts.info[k]["name"], cost) for k in accumulated if ledger[k] or k in moved}
@@ -306,10 +310,10 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
         by_month = []
         for m in months[-MAX_MONTHS:]:
             posted = [x for x in mine if x["date"][:7] == m]
-            charged = sum(x["cents"] for x in posted)
+            charged = sum(x["units"] for x in posted)
             expected = sum(due[k][m] for k in keys) if known else None
-            by_month.append({"month": m, "expected": expected if expected is None else expected / 100, "charged": charged / 100,
-                             "difference": None if expected is None else (charged - expected) / 100,
+            by_month.append({"month": m, "expected": expected if expected is None else expected / unit, "charged": charged / unit,
+                             "difference": None if expected is None else (charged - expected) / unit,
                              "state": _state(expected, charged, len({(x["date"], x["entry"]) for x in posted}), n)})
         # what the accumulated depreciation is for assets still held: what was sold went out with its cost
         expected = sum(r["to_date"] for r in rows if r["account"] in keys) if known else None
@@ -318,12 +322,12 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
             "classes": [a["name"] for a in members],
             "accounts": [{"code": accts.info[k]["code"], "name": accts.info[k]["name"]} for k in sorted(accounts)],
             "missing": missing, "months": by_month,
-            "to_date": {"expected": expected if expected is None else expected / 100, "ledger": booked / 100,
-                        "difference": None if expected is None else (booked - expected) / 100},
-            "evidence": [line_ref(x["ln"]) for x in mine if x["date"][:7] == month][:MAX_LINES]})
+            "to_date": {"expected": expected if expected is None else expected / unit, "ledger": booked / unit,
+                        "difference": None if expected is None else (booked - expected) / unit},
+            "evidence": [line_ref(x["ln"], places) for x in mine if x["date"][:7] == month][:MAX_LINES]})
 
     def behind(x: dict[str, Any]) -> list[dict[str, Any]]:
-        return [line_ref(ln) for _, _, ln in sorted(x["ent"], key=lambda t: t[2] is not x["ln"])[:MAX_LINES]]
+        return [line_ref(ln, places) for _, _, ln in sorted(x["ent"], key=lambda t: t[2] is not x["ln"])[:MAX_LINES]]
 
     def common(x: dict[str, Any]) -> dict[str, Any]:
         return {"key": x["key"], "class": accts.info[x["account"]]["name"], "class_key": x["account"], "date": x["date"],
@@ -332,28 +336,28 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
 
     order = {a["key"]: i for i, a in enumerate(cost)}
     out_rows = [common(r) | {
-        "cost": r["cents"] / 100, "left": r["left"] / 100, "opening": r["opening"], "needs": r["needs"],
+        "cost": r["units"] / unit, "left": r["left"] / unit, "opening": r["opening"], "needs": r["needs"],
         "bought": r["bought"] and r["bought"].isoformat(), "given": r["given"],
         "start": r["start"] and r["start"].isoformat(), "end": r["end"] and r["end"].isoformat(),
-        "month": None if r["needs"] else r["month"] / 100, "to_date": None if r["needs"] else r["to_date"] / 100,
-        "book": None if r["needs"] else (r["left"] - r["to_date"]) / 100,
+        "month": None if r["needs"] else r["month"] / unit, "to_date": None if r["needs"] else r["to_date"] / unit,
+        "book": None if r["needs"] else (r["left"] - r["to_date"]) / unit,
     } for r in sorted(rows, key=lambda r: (order[r["account"]], r["date"], r["entry"] or ""))]
     out_credits = []
     for x in credits:
-        sale = _sale(x["ent"], accts, accumulated, x["cents"])
+        sale = _sale(x["ent"], accts, accumulated, x["units"])
         out_credits.append(common(x) | {
-            "amount": x["cents"] / 100, "line": x["row"] and x["row"]["key"], "given": x["by"],
+            "amount": x["units"] / unit, "line": x["row"] and x["row"]["key"], "given": x["by"],
             "line_entry": x["row"] and x["row"]["entry"],
-            "fits": [] if x["row"] else [{"key": r["key"], "date": r["date"], "entry": r["entry"], "left": r["left"] / 100,
+            "fits": [] if x["row"] else [{"key": r["key"], "date": r["date"], "entry": r["entry"], "left": r["left"] / unit,
                                           "description": r["ln"].get("description")}
                                          for r in rows if r["account"] == x["account"] and r["date"] <= x["date"]
-                                         and r["left"] >= x["cents"]][:50],
-            "to_date": None if x["taken"] is None else x["taken"] / 100,
-            "removed": sale and sale[0] / 100, "received": sale and sale[1] / 100, "gain": sale and sale[2] / 100,
-            "gain_register": (sale[1] - x["cents"] + x["taken"]) / 100 if sale and x["taken"] is not None else None})
+                                         and r["left"] >= x["units"]][:50],
+            "to_date": None if x["taken"] is None else x["taken"] / unit,
+            "removed": sale and sale[0] / unit, "received": sale and sale[1] / unit, "gain": sale and sale[2] / unit,
+            "gain_register": (sale[1] - x["units"] + x["taken"]) / unit if sale and x["taken"] is not None else None})
     on_cost = sum(c for (day, _), ent in entries.items() if day[:7] == month
                   for k, c, _ in ent if accts.info[k]["role"] == "depreciation")
-    compared = sum(x["cents"] for x in charges if x["date"][:7] == month)
+    compared = sum(x["units"] for x in charges if x["date"][:7] == month)
 
     def kept(items: list[dict[str, Any]], waits: list[bool]) -> list[dict[str, Any]]:
         """As many as the page keeps, first those that wait for an answer, in the order they had."""
@@ -363,4 +367,4 @@ def register(lines: list[dict[str, Any]], accts: Accounts, month: str, choices: 
             "checks": checks, "rows": kept(out_rows, [bool(r["needs"]) for r in out_rows]),
             "more": max(len(out_rows) - MAX_ROWS, 0),
             "credits": kept(out_credits, [not x["line"] for x in out_credits]),
-            "cost_accounts": on_cost / 100, "compared": compared / 100}
+            "cost_accounts": on_cost / unit, "compared": compared / unit}

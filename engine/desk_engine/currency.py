@@ -20,6 +20,11 @@ def half_unit(places: int) -> float:
     return 0.5 * 10 ** -places
 
 
+def number_format(places: int) -> str:
+    """How a workbook shows an amount with that many decimals."""
+    return "#,##0." + "0" * places
+
+
 def rounding(currency: str | None) -> Callable[[float | None], float | None]:
     """Rounds an amount to the decimals of the currency; an amount that is missing stays missing."""
     places = decimals(currency)

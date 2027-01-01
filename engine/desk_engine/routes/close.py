@@ -187,7 +187,7 @@ async def journal(ctx: Ctx) -> Response:
         return Response(journal_csv(v), media_type="text/csv; charset=utf-8",
                         headers={"content-disposition": f'attachment; filename="{name}.csv"'})
     if fmt == "xlsx":
-        data = await asyncio.to_thread(journal_xlsx, v)
+        data = await asyncio.to_thread(journal_xlsx, v, ctx.workspace.get("base_currency"))
         return Response(data, media_type=XLSX, headers={"content-disposition": f'attachment; filename="{name}.xlsx"'})
     raise Invalid("The journal downloads as csv or xlsx.")
 

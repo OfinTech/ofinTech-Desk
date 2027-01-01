@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from ..connectors.accounting import GL_COLUMNS
+from ..currency import decimals, half_unit
 from ..data.store import get_dataset, list_datasets, table_name
 from ..db import dumps, loads, new_id, now
 from ..errors import Invalid, NotFound
@@ -52,6 +53,9 @@ class CostCentres:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self._cache: dict[tuple[Any, ...], tuple[dict[str, Any], Analysis]] = {}
+
+    def _currency(self, ws_id: str) -> str | None:
+        return self.engine.db.scalar("SELECT base_currency FROM workspaces WHERE id = ?", (ws_id,))
 
     # -- ledgers ---------------------------------------------------------------------------------------------------
     def ledgers(self, ws_id: str) -> list[dict[str, Any]]:
@@ -115,7 +119,7 @@ class CostCentres:
         from ..data.store import create_dataset, replace_rows
         from .templates import read_ledger_file
 
-        parsed = read_ledger_file(data, name)
+        parsed = read_ledger_file(data, name, decimals(self._currency(ws_id)))
         columns = [dict(c) for c in GL_COLUMNS]
         if dataset_id:
             ds = self._ledger(ws_id, dataset_id)
@@ -244,7 +248,8 @@ class CostCentres:
         others_rows = [r for r in self.engine.db.all("SELECT id, name, rules, include_assets, dataset_id, updated_at "
                                                      "FROM cost_centres WHERE workspace_id = ? AND id != ?",
                                                      (ws_id, row["id"])) if r["dataset_id"] == cc["dataset_id"]]
-        key = (row["id"], row["updated_at"], ds["refreshed_at"], as_of,
+        currency = self._currency(ws_id)
+        key = (row["id"], row["updated_at"], ds["refreshed_at"], as_of, currency,
                tuple((r["id"], r["updated_at"]) for r in others_rows))
         if key in self._cache:
             return self._cache[key]
@@ -258,7 +263,8 @@ class CostCentres:
         else:
             when = min(date.today(), date.fromisoformat(last)) if last else date.today()
         others = [(r["name"], Matcher(loads(r["rules"], {})), bool(r["include_assets"])) for r in others_rows]
-        a = Analysis(lines, cc, as_of=when, budget_lines=self.budget_lines(row["id"]), others=others)
+        a = Analysis(lines, cc, as_of=when, budget_lines=self.budget_lines(row["id"]), others=others,
+                     currency=currency)
         meta = {"cost_centre": cc, "ledger": {"id": ds["id"], "name": ds["name"], "refreshed_at": ds["refreshed_at"],
                                               "last_date": last, "lines": len(lines)}}
         if len(self._cache) > 64:
@@ -313,7 +319,8 @@ class CostCentres:
         _, lines = await asyncio.to_thread(self.lines, ws_id, dataset_id)
         last = max((ln["date"] for ln in lines if ln["date"]), default=date.today().isoformat())
         cc = {"name": "", "rules": rules, "include_assets": include_assets, "start_date": start_date}
-        a = await asyncio.to_thread(Analysis, lines, cc, as_of=date.fromisoformat(last))
+        a = await asyncio.to_thread(Analysis, lines, cc, as_of=date.fromisoformat(last),
+                                    currency=self._currency(ws_id))
         t = a.totals()
         return {"matched_lines": t["matched_lines"], "cost": t["cost"], "revenue": t["revenue"],
                 "untagged_share": t["untagged_share"], "by_rule": t["by_rule"]}
@@ -326,8 +333,9 @@ class CostCentres:
         v = files._upload(ws_id, file_id)
         fmt = loads(v["model"], {}).get("format")
         data, _, _ = await files.download(ws_id, file_id, fmt, v["version"])
-        parsed = await asyncio.to_thread(parse_xlsx, data, sheet) if fmt == "xlsx" else \
-            await asyncio.to_thread(parse_docx, data)
+        places = decimals(self._currency(ws_id))
+        parsed = await asyncio.to_thread(parse_xlsx, data, sheet, places) if fmt == "xlsx" else \
+            await asyncio.to_thread(parse_docx, data, places)
         accounts: list[tuple[str | None, str]] = []
         if row["dataset_id"]:
             values = await asyncio.to_thread(self.ledger_values, ws_id, row["dataset_id"])
@@ -337,7 +345,7 @@ class CostCentres:
         stored = [{"label": ln["label"], "amount": ln["amount"], "accounts": ln["accounts"],
                    "source": {"file_id": file_id, "file_name": name, "version": v["version"], "cell": ln["cell"],
                               "code": ln.get("code"), "matched_by": ln.get("matched_by")}} for ln in lines]
-        self._store_budget(row["id"], stored)
+        self._store_budget(row["id"], stored, places)
         self.engine.db.update("cost_centres", row["id"], {"budget_file_id": file_id, "budget_file_version": v["version"],
                                                           "updated_at": now()})
         self.engine.audit(ws_id, user_id, "cost_centre.budget_import", row["id"],
@@ -346,13 +354,13 @@ class CostCentres:
         return parsed | {"lines": self.budget_lines(row["id"]),
                          "mapped": sum(1 for s in stored if s["accounts"]), "file_name": name}
 
-    def _store_budget(self, cc_id: str, lines: list[dict[str, Any]]) -> None:
+    def _store_budget(self, cc_id: str, lines: list[dict[str, Any]], places: int) -> None:
         with self.engine.db.tx() as c:
             c.execute("DELETE FROM cost_centre_budget_lines WHERE cost_centre_id = ?", (cc_id,))
             for i, ln in enumerate(lines):
                 c.execute("INSERT INTO cost_centre_budget_lines (id, cost_centre_id, position, label, amount, accounts, "
                           "source) VALUES (?,?,?,?,?,?,?)", (new_id("bl_"), cc_id, i, ln["label"][:200],
-                                                             round(float(ln["amount"]), 2),
+                                                             round(float(ln["amount"]), places),
                                                              dumps(ln.get("accounts") or []),
                                                              dumps(ln.get("source") or {})))
 
@@ -361,15 +369,17 @@ class CostCentres:
         the file cell it came from unless its amount changed."""
         row = self._row(ws_id, cc_id)
         old = {b["id"]: b for b in self.budget_lines(row["id"])}
+        places = decimals(self._currency(ws_id))
+        same = 0.004 if places == 2 else half_unit(places)
         stored = []
         for ln in lines:
             prev = old.get(ln.get("id") or "")
             source = dict(prev["source"]) if prev else {"entered_by": user_id}
-            if prev and abs(float(prev["amount"]) - float(ln["amount"])) > 0.004:
+            if prev and abs(float(prev["amount"]) - float(ln["amount"])) > same:
                 source = {"entered_by": user_id, "was": {"amount": prev["amount"], **prev["source"]}}
             stored.append({"label": ln["label"], "amount": ln["amount"], "accounts": ln.get("accounts") or [],
                            "source": source})
-        self._store_budget(row["id"], stored)
+        self._store_budget(row["id"], stored, places)
         self.engine.db.update("cost_centres", row["id"], {"updated_at": now()})
         self.engine.audit(ws_id, user_id, "cost_centre.budget_edit", row["id"], {"lines": len(stored)})
         return self.get(ws_id, row["id"])

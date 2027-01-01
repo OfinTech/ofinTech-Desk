@@ -92,7 +92,12 @@ def _adds_up(part: Part) -> None:
                       code="does_not_add_up")
 
 
-def statement(parts: list[Part], sheet: str) -> dict[str, Any]:
+def to_places(value: Decimal, places: int) -> float:
+    """A figure of the file with the decimals the close keeps, half a unit going away from zero."""
+    return float(value.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP)) + 0.0
+
+
+def statement(parts: list[Part], sheet: str, places: int) -> dict[str, Any]:
     """What ``read_statement`` returns for a table, from the statements of one file in the order they were found."""
     _one_account(parts)
     days = [p.closing_day for p in parts if p.closing_day]
@@ -103,7 +108,7 @@ def statement(parts: list[Part], sheet: str) -> dict[str, Any]:
     _whole(parts)
     lines = []
     for line in (x for p in parts for x in p.lines):
-        amount = float(line.amount.quantize(Decimal("0.01"), ROUND_HALF_UP)) + 0.0
+        amount = to_places(line.amount, places)
         if amount:
             lines.append({"id": f"s{line.row}", "row": line.row, "date": line.day.isoformat(), "amount": amount,
                           "description": line.description, "balance": None})
@@ -111,8 +116,7 @@ def statement(parts: list[Part], sheet: str) -> dict[str, Any]:
         raise Invalid("This statement has no transactions: the bank sent it with nothing on it.",
                       code="no_transactions")
     last = parts[-1]
-    closing = ({"date": last.closing_day.isoformat(),
-                "amount": float(last.closing.quantize(Decimal("0.01"), ROUND_HALF_UP)) + 0.0}
+    closing = ({"date": last.closing_day.isoformat(), "amount": to_places(last.closing, places)}
                if last.closing is not None and last.closing_day else None)
     return {"sheet": sheet, "header_row": None, "lines": lines, "closing": closing,
             "first_date": min(x["date"] for x in lines), "last_date": max(x["date"] for x in lines),
