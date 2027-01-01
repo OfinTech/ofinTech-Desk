@@ -207,6 +207,14 @@ at start-up and are only ever added, never rewritten; read `CHANGELOG.md` for an
 - [ ] SMTP set, so invitations and password resets reach people; Google sign-in limited to your domains if used.
 - [ ] Model providers added with keys that have spending limits at the provider; a cheaper *model for short jobs*
       chosen under Settings → Models.
+- [ ] A *second model if the default is down* named under Settings → Models, ideally from another provider, if a run
+      must not stop when one provider is out. After the default model's retries are used up on an outage, a rate
+      limit, a timeout or an unreachable provider, an agent run goes on with the second model and stays on it (a
+      conversation given its own model, a local one say, keeps it and never moves); the conversation says so, and
+      the answer and Settings → Usage name the model that wrote it. An error about the request itself (a bad key, a
+      refused prompt, an unknown model) never moves to it, nor does an answer of which text was already shown. The workspace's data boundary applies to the second model as to the first: a sealed
+      workspace does not move to a cloud model. Agent runs only for now; search answers, reviews and the provider
+      test in Settings use their own model and do not move.
 - [ ] OAuth apps registered for the systems you use; tested against a sandbox company first.
 - [ ] File storage decided (data volume or S3/MinIO with engine-side encryption on).
 - [ ] `backup.key` generated and stored apart from the server and from `DESK_MASTER_KEY`; `backup.sh` scheduled (cron);

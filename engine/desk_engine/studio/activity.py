@@ -26,7 +26,7 @@ from .compile import DELIVER, REVIEW, WORK
 from .figures import WORDS as HELD, from_memory
 from .scope import REAL
 from .teams import not_an_own_step
-from .trial import _cost
+from .trial import _cost, models_named, priced_parts
 
 if TYPE_CHECKING:
     from ..app import Engine
@@ -217,10 +217,11 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
             events.append({"at": run["finished_at"], "kind": "retry", "run_id": again["id"], "start_after": again["start_after"]})
     order = {kind: i for i, kind in enumerate(EVENTS)}
     events.sort(key=lambda e: (e["at"] or 0, order.get(e["kind"], 0)))
-    turns = engine.db.all(f"SELECT usage, created_at FROM agent_runs WHERE thread_id IN ({marks}) ORDER BY created_at",  # noqa: S608
+    turns = engine.db.all(f"SELECT usage, state, created_at FROM agent_runs WHERE thread_id IN ({marks}) ORDER BY created_at",  # noqa: S608
                           tuple(threads)) if threads else []
     tokens = {k: sum(int((loads(t["usage"], {}) or {}).get(k) or 0) for t in turns)
               for k in ("input_tokens", "output_tokens", "cache_read", "cache_write")}
+    parts = priced_parts(model, turns)
     ended = run.get("finished_at")
     use = engine.studio.memory_use(ws_id, run.get("agent_id"), run.get("agent_version"))
     return {
@@ -235,8 +236,8 @@ def of_run(engine: Engine, run: dict[str, Any], lang: str | None, *, until: floa
         "exceptions": [c for c in calls if c["status"] in ("error", "refused")],
         "error": run.get("error"), "reason": run.get("reason"),
         "duration": round(ended - run["started_at"], 3) if ended and run.get("started_at") else None,
-        "usage": {"model": (model or {}).get("name"), "model_calls": model_calls, "tokens": tokens,
-                  "money": _cost(engine, ws_id, model, tokens, turns[0]["created_at"]) if turns else None},
+        "usage": {"model": models_named(model, parts), "model_calls": model_calls, "tokens": tokens,
+                  "money": _cost(engine, ws_id, parts, turns[0]["created_at"]) if turns else None},
     }
 
 

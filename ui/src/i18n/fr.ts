@@ -3354,6 +3354,10 @@ const d: Record<string, string> = {
   "A real run may use more: a test only stands in for some abilities, and nobody asks it for changes.": "Une exécution réelle peut en utiliser davantage : un test simule seulement certaines capacités, et personne ne lui demande de modifications.",
   "The test took {median}.": "Le test a duré {median}.",
   "Half of the tests took {median} or less. The longest took {longest}.": "La moitié des tests a duré {median} ou moins. Le plus long a duré {longest}.",
+  "Second model if the default is down": "Second modèle si le modèle par défaut est indisponible",
+  "When the default model's provider is down or rate-limited, an agent run goes on with this model.": "Si le fournisseur du modèle par défaut est indisponible ou limite les requêtes, l’exécution de l’agent continue avec ce modèle.",
+  "No second model": "Aucun second modèle",
+  "Second model": "Second modèle",
   "From a document or a message, not from the books:": "Tirés d’un document ou d’un message, et non de la comptabilité :",
 };
 export default d;

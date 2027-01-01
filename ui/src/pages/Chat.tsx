@@ -293,7 +293,9 @@ function MessageView({ m }: { m: Message }): ReactNode {
     );
   }
   if (m.role === "event") {
-    return <div className="msg"><div className="notice error">{m.content}</div></div>;
+    // a run that moved to the workspace's second model goes on: that is told, not shown as a failure
+    const kind = m.payload?.kind === "model_switch" ? "warn" : "error";
+    return <div className="msg"><div className={`notice ${kind}`}>{m.content}</div></div>;
   }
   if (m.role === "tool") {
     const p = m.payload || {};

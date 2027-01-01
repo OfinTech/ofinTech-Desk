@@ -10,6 +10,7 @@ export type ProviderLike = { id: string; models?: string[] | null };
 export type Chosen = {
   default_provider_id?: string | null; default_model?: string | null;
   utility_provider_id?: string | null; utility_model?: string | null;
+  fallback_provider_id?: string | null; fallback_model?: string | null;
 };
 
 const named = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -18,13 +19,15 @@ const listed = (p: ProviderLike | null | undefined): string[] =>
 
 /** The model a provider's Test button asks.
  *
- *  The one this workspace uses with that provider -- its default model, or its model for short jobs -- because
+ *  The one this workspace uses with that provider -- its default model, its model for short jobs, or its second
+ *  model -- because
  *  that is the question the person pressing the button has. Only a provider the workspace does not use yet is
  *  tested on the first model it lists, and one that lists nothing cannot be tested until a model is named. */
 export function modelToTest(p: ProviderLike | null | undefined, chosen: Chosen | null | undefined): string | null {
   if (!p) return null;
   if (p.id === chosen?.default_provider_id && named(chosen?.default_model)) return named(chosen?.default_model);
   if (p.id === chosen?.utility_provider_id && named(chosen?.utility_model)) return named(chosen?.utility_model);
+  if (p.id === chosen?.fallback_provider_id && named(chosen?.fallback_model)) return named(chosen?.fallback_model);
   return listed(p)[0] ?? null;
 }
 

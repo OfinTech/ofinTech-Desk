@@ -214,15 +214,56 @@ def _short(value: Any, limit: int = 200) -> Any:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
-def _cost(engine: Engine, ws_id: str, model: dict[str, Any] | None, usage: dict[str, Any], at: float) -> dict[str, Any] | None:
-    """What the model calls cost at the rate the workspace entered, or None when it entered none: a cost nobody
-    priced is not reported as zero."""
-    if not model:
+TOKENS = ("input_tokens", "output_tokens", "cache_read", "cache_write")
+
+
+def priced_parts(model: dict[str, Any] | None, turns: list[dict[str, Any]]) -> list[tuple[dict[str, Any] | None, dict[str, int]]]:
+    """The tokens of these turns (rows of ``agent_runs`` with their usage and state), by the model that used them,
+    as each turn's state counts them (``agent.harness._count_by_model``): a turn that moved to the workspace's second
+    model used two, and a later turn may run on the second alone. A turn stored before that count was kept is counted
+    under ``model``, the model of the first answer, with its total."""
+    parts: dict[tuple[Any, Any], tuple[dict[str, Any] | None, dict[str, int]]] = {}
+
+    def add(m: dict[str, Any] | None, used: dict[str, Any]) -> None:
+        key = ((m or {}).get("provider_id"), (m or {}).get("name"))
+        tokens = parts.setdefault(key, (m, dict.fromkeys(TOKENS, 0)))[1]
+        for k in TOKENS:
+            tokens[k] += int(used.get(k) or 0)
+
+    for t in turns:
+        by_model = [{"name": r.get("model"), "provider_id": r.get("provider_id"), "used": r}
+                    for r in (loads(t.get("state"), {}) or {}).get("usage_by_model") or [] if isinstance(r, dict)]
+        if by_model:
+            for m in by_model:
+                add({"name": m["name"], "provider_id": m["provider_id"]}, m["used"])
+        else:
+            add(model, loads(t.get("usage"), {}) or {})
+    return list(parts.values())
+
+
+def models_named(model: dict[str, Any] | None, parts: list[tuple[dict[str, Any] | None, dict[str, int]]]) -> str | None:
+    """The model a run used, or the models, in the order it used them."""
+    names = list(dict.fromkeys(str(m["name"]) for m, _ in parts if m and m.get("name")))
+    return ", ".join(names) if names else (model or {}).get("name")
+
+
+def _cost(engine: Engine, ws_id: str, parts: list[tuple[dict[str, Any] | None, dict[str, int]]],
+          at: float) -> dict[str, Any] | None:
+    """What the model calls cost, each model's tokens at the rate the workspace entered for it, or None when a model
+    has no rate: a cost nobody priced is not reported as zero, nor as part of itself. Two models priced in two
+    currencies make no one amount, so that is None too."""
+    if not parts:
         return None
-    rate = pricing.in_force(pricing.rates_for(engine.db, ws_id), model.get("provider_id"), str(model.get("name")), at)
-    if rate is None:
-        return None
-    return {"amount": round(pricing.cost_of(usage, rate), 6), "currency": rate["currency"]}
+    rates = pricing.rates_for(engine.db, ws_id)
+    amount, currency = 0.0, None
+    for model, used in parts:
+        if not model:
+            return None
+        rate = pricing.in_force(rates, model.get("provider_id"), str(model.get("name")), at)
+        if rate is None or currency not in (None, rate["currency"]):
+            return None
+        amount, currency = amount + pricing.cost_of(used, rate), rate["currency"]
+    return {"amount": round(amount, 6), "currency": currency}
 
 
 def report(engine: Engine, run: dict[str, Any], lang: str | None) -> dict[str, Any]:
@@ -267,10 +308,11 @@ def report(engine: Engine, run: dict[str, Any], lang: str | None) -> dict[str, A
                 "ms": p.get("ms")})
     ok = [c for c in calls if c["status"] == "ok"]
     used = {c["name"] for c in calls if c["status"] != "refused"}
-    turn = engine.db.one("SELECT usage, created_at FROM agent_runs WHERE thread_id = ? ORDER BY created_at LIMIT 1",
-                         (thread_id,)) if thread_id else None
+    turn = engine.db.one("SELECT usage, state, created_at FROM agent_runs WHERE thread_id = ? ORDER BY created_at "
+                         "LIMIT 1", (thread_id,)) if thread_id else None
     usage = loads(turn["usage"], {}) if turn else {}
-    tokens = {k: int(usage.get(k) or 0) for k in ("input_tokens", "output_tokens", "cache_read", "cache_write")}
+    tokens = {k: int(usage.get(k) or 0) for k in TOKENS}
+    parts = priced_parts(model, [turn]) if turn else []
     data = {k: test.get(k) for k in ("kind", "company", "from", "to", "today", "datasets", "closes")}
     limits = ["one_run"] + (["invented"] if test.get("kind") == SAMPLE else ["as_it_is_now", "earlier_rows_kept"]) \
         + ["not_copied", "no_memory", "not_delivered"]
@@ -290,7 +332,7 @@ def report(engine: Engine, run: dict[str, Any], lang: str | None) -> dict[str, A
         "not_today": [named(str(n)) for n in given.get("not_today") or []],
         "figures": figures,
         "firmness": ended.get("firmness"),
-        "cost": {"model": (model or {}).get("name"), "model_calls": model_calls, "tokens": tokens,
-                 "money": _cost(engine, ws_id, model, tokens, turn["created_at"]) if turn else None},
+        "cost": {"model": models_named(model, parts), "model_calls": model_calls, "tokens": tokens,
+                 "money": _cost(engine, ws_id, parts, turn["created_at"]) if turn else None},
         "limits": limits,
     }
