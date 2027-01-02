@@ -67,10 +67,10 @@ def _num(v: Any, decimal_comma: bool = False) -> float | None:
     return -value if negative else value
 
 
-def _decimal_comma(cells: list[Any]) -> bool:
+def _decimal_comma(cells: list[Any], places: int) -> bool:
     """Whether the amounts written as text have a decimal comma: one answer for the column, as for an import."""
     found = [_FIGURE.fullmatch(v.strip()) for v in cells if isinstance(v, str)]
-    return guess_decimal_comma([[m["num"] for m in found if m]])[0]
+    return guess_decimal_comma([[m["num"] for m in found if m]], places=places)[0]
 
 
 def _text(v: Any) -> str:
@@ -123,7 +123,7 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
     totals: list[dict[str, Any]] = []
     warnings: list[str] = []
     blank = 0
-    comma = _decimal_comma([row[amount_col] for row in rows[head + 1:] if amount_col < len(row)])
+    comma = _decimal_comma([row[amount_col] for row in rows[head + 1:] if amount_col < len(row)], places)
     for r in range(head + 1, len(rows)):
         row = rows[r]
         cell = lambda c: row[c] if c is not None and c < len(row) else None  # noqa: E731

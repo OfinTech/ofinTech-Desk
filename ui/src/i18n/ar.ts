@@ -1523,6 +1523,7 @@ const d: Record<string, string> = {
   "No date in this statement shows whether the day or the month comes first. It was read month first, as statements in the United States are written. Check the dates above.": "لا يوجد في هذا الكشف تاريخ يبيّن هل اليوم أولاً أم الشهر. قُرئ بالشهر أولاً، كما تُكتب الكشوف في الولايات المتحدة. راجع التاريخين أعلاه.",
   "No date in this statement shows whether the day or the month comes first. It was read day first. Check the dates above.": "لا يوجد في هذا الكشف تاريخ يبيّن هل اليوم أولاً أم الشهر. قُرئ باليوم أولاً. راجع التاريخين أعلاه.",
   "No figure in this statement shows whether the comma or the point is the decimal mark. {0} was read as {1}. Check the amounts.": "لا يوجد في هذا الكشف رقم يبيّن هل الفاصلة أم النقطة هي العلامة العشرية. قُرئ {0} على أنه {1}. راجع المبالغ.",
+  "It is not clear from this file whether the comma or the point is the decimal mark. {0} was read as {1}. If that is wrong, choose the decimal separator and update the preview.": "لا يتضح من هذا الملف هل الفاصلة أم النقطة هي العلامة العشرية. قُرئ {0} على أنه {1}. إن لم يكن ذلك صحيحاً فاختر الفاصلة العشرية وحدّث المعاينة.",
   "Optional when the file has a balance column": "اختياري عند احتواء الملف على عمود للرصيد",
   "Apply": "تطبيق",
   "Replace statement": "استبدال كشف الحساب",

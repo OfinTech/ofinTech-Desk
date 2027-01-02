@@ -80,7 +80,7 @@ def cash_runway(led: Ledger, month: str, span: int = AVERAGE_MONTHS,
             new_burn += MONTHLY[kind] * amount
         else:
             new_cash += ONE_OFF[kind] * amount
-        applied.append({"kind": kind, "amount": round(amount, led.places), "label": str(c.get("label") or "")[:80]})
+        applied.append({"kind": kind, "amount": round(amount, led.places), "label": str(c.get("label") or "").strip()[:80]})
     after = position(new_cash, new_burn, month, led.places)
     moved = (None if after["months_left"] is None or out["months_left"] is None
              else round(after["months_left"] - out["months_left"], 2))

@@ -155,6 +155,9 @@ function ImportWizard({ onClose, onDone }: { onClose: () => void; onDone: (id: s
           )}
           {preview?.error ? <ErrorBox error={preview.error} /> : preview && (
             <>
+              {preview.assumed_figure && (
+                <div className="notice warn">{tr("It is not clear from this file whether the comma or the point is the decimal mark. {0} was read as {1}. If that is wrong, choose the decimal separator and update the preview.", { 0: preview.assumed_figure.written, 1: String(preview.assumed_figure.read) })}</div>
+              )}
               <div className="small muted">{fmtNumber(preview.row_count, 0)}{" "}{tr("rows. Column types:")}{" "}
                 {preview.columns.map((c: any) => `${c.name} (${c.type})`).join(", ")}</div>
               <DataTable columns={preview.columns.map((c: any) => ({ key: c.key, label: c.name, format: c.type === "number" ? "number" : c.type }))}

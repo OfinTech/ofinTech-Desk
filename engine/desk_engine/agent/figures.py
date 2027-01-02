@@ -215,8 +215,14 @@ TEXT_TOOLS = {"read_document", "search_documents", "check_invoice", "inspect_fil
 # answer to its own call. Where such a figure came from is found where it was read, not where it was written.
 ECHO_TOOLS = {"propose_memory", "create_workbook", "create_report", "edit_file"}
 
+# The tools whose answer puts a number between quotation marks only if the call gave it, or if it was worked out from
+# nothing else: the total of two costs added to a burn of zero, or a cash of zero less what is paid out.
+GIVEN_TOOLS = {"cash_runway"}
+
 # An answer that only says what is wrong with the arguments of the call. It quotes them and has read nothing.
 _BAD_ARGUMENTS = ("Error: the arguments do not match", "Invalid query:", "Invalid widget ")
+_CUT = 80                  # the length cash_runway cuts a change's label to
+_QUOTED_NUMBER = re.compile(r"“(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?)”")
 
 
 def _words(args: Any) -> list[str]:
@@ -229,17 +235,28 @@ def _words(args: Any) -> list[str]:
     return []
 
 
-def without_echo(answer: str, args: Any) -> str:
+def without_echo(answer: str, args: Any, name: str = "") -> str:
     """A tool's answer without the parts that only repeat what the call asked for.
 
     "No entry in the general ledger matches “50,543.90”" is not a figure read in the ledger: it is the model's own
     question. The tools put what they repeat between quotation marks, so an argument is left out where it stands there
-    alone, and nowhere else: a figure that was looked up and found is in the answer again, outside them, and counts."""
+    alone, and nowhere else: a figure that was looked up and found is in the answer again, outside them, and counts.
+    A long text may be repeated cut to ``_CUT`` characters, and a number is repeated in the tool's own format: 50543.9
+    comes back as “50,543.90”. In the answer of one of the ``GIVEN_TOOLS`` every quoted number is left out."""
     if answer.startswith(_BAD_ARGUMENTS):
         return ""
-    for text in sorted(set(_words(args)), key=len, reverse=True):
+    words = set(_words(args))
+    for text in sorted(words | {w[:_CUT].strip() for w in words}, key=len, reverse=True):
         answer = re.sub(rf"“\s*{re.escape(text)}\s*”|'\s*{re.escape(text)}\s*'", "“”", answer)
-    return answer
+    numbers = _numbers(args)
+
+    def is_given(m: re.Match[str]) -> bool:
+        if name in GIVEN_TOOLS:
+            return True
+        shown = abs(float(m[1].replace(",", "")))
+        half = 0.5 * 10 ** -len(m[2] or "")
+        return any(abs(shown - abs(n)) <= half + 1e-9 * max(1.0, shown) for n in numbers)
+    return _QUOTED_NUMBER.sub(lambda m: "“”" if is_given(m) else m[0], answer)
 
 
 def _numbers(args: Any) -> list[float]:
