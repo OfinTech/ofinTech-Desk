@@ -190,9 +190,11 @@ def _sheet(wb: Any, name: str | None) -> Any:
 
 
 def _write_value(ws: Any, cell: Any, value: Any, formula: str | None, evidence: Evidence, log: list[dict[str, Any]],
-                 user_value: bool = False) -> None:
+                 places: int, user_value: bool = False) -> None:
     from openpyxl.comments import Comment
     from openpyxl.styles import PatternFill
+
+    from .evidence import value_places
 
     entry: dict[str, Any] = {"op": "set", "target": f"{ws.title}!{cell.coordinate}", "before": cell.value}
     if formula:
@@ -207,7 +209,8 @@ def _write_value(ws: Any, cell: Any, value: Any, formula: str | None, evidence: 
         if n is None or user_value:
             entry["status"] = "text" if n is None else "entered"
         else:
-            hit = evidence.match(n, _labels(ws, cell))
+            traced_to = 2 if "%" in (cell.number_format or "") else value_places(n, places)
+            hit = evidence.match(n, _labels(ws, cell), traced_to)
             if hit:
                 item, line = hit
                 entry |= {"status": "sourced", "source": item.title, "system": item.system, "line": line[:300],
@@ -220,7 +223,9 @@ def _write_value(ws: Any, cell: Any, value: Any, formula: str | None, evidence: 
     log.append(entry)
 
 
-def apply_xlsx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tuple[bytes, list[dict[str, Any]]]:
+def apply_xlsx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence,
+               places: int = 2) -> tuple[bytes, list[dict[str, Any]]]:
+    """Apply the edits and trace each number written. ``places`` is the decimals of the workspace's currency."""
     from copy import copy
 
     wb = _load_xlsx(data)
@@ -232,7 +237,7 @@ def apply_xlsx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
             ref = str(op.get("cell") or "").upper().replace("$", "")
             if not CELL_REF.match(ref):
                 raise Invalid(f"“{op.get('cell')}” is not a cell address such as C7.")
-            _write_value(ws, ws[ref], op.get("value"), op.get("formula"), evidence, log)
+            _write_value(ws, ws[ref], op.get("value"), op.get("formula"), evidence, log, places)
         elif kind == "append_row":
             ws = _sheet(wb, op.get("sheet"))
             values = op.get("values") or []
@@ -254,9 +259,9 @@ def apply_xlsx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                 if v is None or v == "":
                     continue
                 if isinstance(v, str) and v.startswith("="):
-                    _write_value(ws, cell, None, v, evidence, log)
+                    _write_value(ws, cell, None, v, evidence, log, places)
                 else:
-                    _write_value(ws, cell, v, None, evidence, log)
+                    _write_value(ws, cell, v, None, evidence, log, places)
             log.append({"op": "append_row", "target": f"{ws.title}!{row}", "after": len(values), "status": "structure"})
         elif kind == "add_sheet":
             name = str(op.get("name") or "").strip()[:31]
@@ -270,9 +275,9 @@ def apply_xlsx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                     if v is None or v == "":
                         continue
                     if isinstance(v, str) and v.startswith("="):
-                        _write_value(ws, ws.cell(row=r, column=c), None, v, evidence, log)
+                        _write_value(ws, ws.cell(row=r, column=c), None, v, evidence, log, places)
                     else:
-                        _write_value(ws, ws.cell(row=r, column=c), v, None, evidence, log)
+                        _write_value(ws, ws.cell(row=r, column=c), v, None, evidence, log, places)
             log.append({"op": "add_sheet", "target": name, "status": "structure"})
         elif kind == "rename_sheet":
             ws = _sheet(wb, op.get("sheet"))
@@ -376,14 +381,16 @@ def _all_paragraphs(doc: Any) -> list[Any]:
     return out
 
 
-def _check_numbers(text: str, evidence: Evidence, labels: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+def _check_numbers(text: str, evidence: Evidence, labels: list[str],
+                   places: int) -> tuple[list[dict[str, Any]], list[str]]:
     from ..agent.harness import _numbers
+    from .evidence import written_places
 
     sourced, missing = [], []
     for raw, val in _numbers(text):
         if abs(val) < 100 and float(val).is_integer():  # section numbers, counts, payment days
             continue
-        hit = evidence.match(val, labels)
+        hit = evidence.match(val, labels, written_places(raw, places))
         if hit:
             sourced.append({"figure": raw, "source": hit[0].title, "line": hit[1][:300], "link": hit[0].link})
         else:
@@ -400,15 +407,17 @@ def _highlight(p: Any, figures: list[str]) -> None:
 
 
 def _logged(op: str, target: str, before: str, after: str, evidence: Evidence, labels: list[str],
-            paras: list[Any]) -> dict[str, Any]:
-    sourced, missing = _check_numbers(after, evidence, labels)
+            paras: list[Any], places: int) -> dict[str, Any]:
+    sourced, missing = _check_numbers(after, evidence, labels, places)
     for p in paras:
         _highlight(p, missing)
     return {"op": op, "target": target, "before": before[:500], "after": after[:500], "sources": sourced,
             "unverified": missing, "status": "unverified" if missing else ("sourced" if sourced else "text")}
 
 
-def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tuple[bytes, list[dict[str, Any]]]:
+def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence,
+               places: int = 2) -> tuple[bytes, list[dict[str, Any]]]:
+    """Apply the edits and trace each figure written. ``places`` is the decimals of the workspace's currency."""
     doc = _load_docx(data)
     log: list[dict[str, Any]] = []
     for op in ops:
@@ -432,7 +441,7 @@ def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                             touched.append(p)
                 if not hits:
                     raise Invalid(f"“{find}” does not appear in the document. Inspect it to see the exact text.")
-                entry = _logged(kind, find, find, repl, evidence, [find.strip("{}[]<> ")], touched)
+                entry = _logged(kind, find, find, repl, evidence, [find.strip("{}[]<> ")], touched, places)
                 entry["count"] = hits
                 log.append(entry)
         elif kind == "set_paragraph":
@@ -442,7 +451,7 @@ def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                 raise Invalid(f"There is no paragraph P{i}; the document has P0–P{len(paras) - 1}.")
             before = paras[i].text
             _set_paragraph_text(paras[i], str(op.get("text") or ""))
-            log.append(_logged("set_paragraph", f"P{i}", before, paras[i].text, evidence, [], [paras[i]]))
+            log.append(_logged("set_paragraph", f"P{i}", before, paras[i].text, evidence, [], [paras[i]], places))
         elif kind == "insert_paragraph":
             paras = _paragraphs(doc)
             text = str(op.get("text") or "")
@@ -460,7 +469,7 @@ def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                     p.style = doc.styles[style]
                 except KeyError:
                     pass  # the template has no such style; keep Normal
-            log.append(_logged("insert_paragraph", where, "", text, evidence, [], [p]))
+            log.append(_logged("insert_paragraph", where, "", text, evidence, [], [p], places))
         elif kind == "set_table_cell":
             ti, ri, ci = int(op.get("table", -1)), int(op.get("row", -1)), int(op.get("column", -1))
             if not 0 <= ti < len(doc.tables):
@@ -478,7 +487,8 @@ def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
             else:
                 cell.text = text
             labels = [t.cell(ri, 0).text, t.cell(0, ci).text]
-            log.append(_logged("set_table_cell", f"T{ti} R{ri} C{ci}", before, text, evidence, labels, cell.paragraphs))
+            log.append(_logged("set_table_cell", f"T{ti} R{ri} C{ci}", before, text, evidence, labels, cell.paragraphs,
+                               places))
         elif kind == "add_table_row":
             ti = int(op.get("table", -1))
             if not 0 <= ti < len(doc.tables):
@@ -490,7 +500,7 @@ def apply_docx(data: bytes, ops: list[dict[str, Any]], evidence: Evidence) -> tu
                 row.cells[ci].text = v
             paras = [p for c in row.cells for p in c.paragraphs]
             log.append(_logged("add_table_row", f"T{ti} R{len(t.rows) - 1}", "", " | ".join(values), evidence,
-                               values[:1], paras))
+                               values[:1], paras, places))
         else:
             raise Invalid(f"Unknown Word edit “{kind}”. Use fill, replace_text, set_paragraph, insert_paragraph, "
                           "set_table_cell or add_table_row.")

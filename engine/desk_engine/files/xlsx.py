@@ -21,6 +21,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
 from openpyxl.worksheet.hyperlink import Hyperlink
 
+from ..currency import decimals
 from .resolve import fmt_value
 
 NUMBER_FORMATS = {
@@ -30,6 +31,8 @@ NUMBER_FORMATS = {
     "percent": '0.0%;(0.0%);"–"',
     "date": "yyyy-mm-dd",
 }
+# In a currency with three decimals an amount shows all three, and another number its third only when there is one.
+THREE_DECIMAL_FORMATS = NUMBER_FORMATS | {"money": '#,##0.000;(#,##0.000);"–"', "number": "#,##0.00#"}
 INPUT = Font(color="1F4E79")
 INPUT_BOLD = Font(color="1F4E79", bold=True)
 BOLD = Font(bold=True)
@@ -42,6 +45,10 @@ FINDING_FILL = {"high": PatternFill("solid", fgColor="F8D7DA"), "medium": Patter
 THIN = Side(style="thin", color="9CA3AF")
 DOUBLE = Side(style="double", color="111827")
 AUTHOR = "OfinTech Desk"
+
+
+def _formats(model: dict[str, Any]) -> dict[str, str]:
+    return THREE_DECIMAL_FORMATS if decimals(model.get("currency")) == 3 else NUMBER_FORMATS
 
 
 def _q(sheet: str) -> str:
@@ -79,6 +86,7 @@ def render_xlsx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
     wb.properties.title = model["title"]
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
     sources_sheet = "Sources"
+    places = decimals(model.get("currency"))
     source_rows: dict[str, int] = {}
     # Sources rows are known in advance so cells can link to them
     first_source_row = 8
@@ -118,7 +126,7 @@ def render_xlsx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
                     width(1, it["label"])
                     vc = ws.cell(r + i, 2)
                     _write_cell(ws, vc, it["cell"], by_target, model, source_rows, sources_sheet)
-                    width(2, fmt_value(it["cell"].get("v"), it["cell"]["f"]))
+                    width(2, fmt_value(it["cell"].get("v"), it["cell"]["f"], places))
             elif b["type"] == "table":
                 if b.get("title"):
                     c = ws.cell(r, 1)
@@ -151,7 +159,7 @@ def render_xlsx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
                         c = ws.cell(_row(cell["a"]), ci)
                         row_no = c.row
                         _write_cell(ws, c, cell, by_target, model, source_rows, sources_sheet)
-                        width(ci, fmt_value(cell.get("v"), cell["f"]))
+                        width(ci, fmt_value(cell.get("v"), cell["f"], places))
                         if cell.get("s") and cell["s"] not in sids:
                             sids.append(cell["s"])
                     if sids and row_no:
@@ -166,7 +174,7 @@ def render_xlsx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
                         _write_cell(ws, c, cell, by_target, model, source_rows, sources_sheet)
                         c.font = Font(bold=True, color=c.font.color if c.font else None)
                         c.border = Border(top=THIN, bottom=DOUBLE)
-                        width(ci, fmt_value(cell.get("v"), cell["f"]))
+                        width(ci, fmt_value(cell.get("v"), cell["f"], places))
         for col, w in widths.items():
             ws.column_dimensions[get_column_letter(col)].width = w
         if freeze:
@@ -210,7 +218,7 @@ def _write_cell(ws: Any, c: Any, cell: dict[str, Any], by_target: dict[str, list
     else:
         _set(c, _value(cell.get("v"), f))
     if f in NUMBER_FORMATS and st != "label":
-        c.number_format = NUMBER_FORMATS[f]
+        c.number_format = _formats(model)[f]
     if st in {"sourced", "unverified"}:
         c.font = INPUT
     if f != "text" and st != "label":
@@ -316,6 +324,7 @@ def _sources_sheet(wb: Workbook, model: dict[str, Any], meta: dict[str, Any], ap
 
 
 def _calculations(ws: Any, model: dict[str, Any], row: int) -> None:
+    formats = _formats(model)
     _set(ws.cell(row, 1), "Calculations quoted in the report")
     ws.cell(row, 1).font = BOLD
     for ci, label in enumerate(["Ref", "Calculation", "Formula", "Value"], start=1):
@@ -338,4 +347,4 @@ def _calculations(ws: Any, model: dict[str, Any], row: int) -> None:
             vc.value = calc["x"]
         else:
             vc.value = calc.get("v")
-        vc.number_format = NUMBER_FORMATS.get(calc.get("f") or "number", "#,##0.00")
+        vc.number_format = formats.get(calc.get("f") or "number", formats["number"])

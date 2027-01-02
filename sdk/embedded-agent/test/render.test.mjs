@@ -41,3 +41,21 @@ test("an approval card with a non-https URL renders no link", () => {
     props: { version: 1, approval_id: "a", tool: "t", summary: "s", decided_in: "desk", approval_url: "javascript:alert(1)" } } }));
   assert.ok(!html.includes("<a "));
 });
+
+test("amounts have the decimals of their currency: three in dinars, two in riyals", () => {
+  const render = (component, props) => renderToStaticMarkup(React.createElement(RenderComponent, { locale: "en",
+    payload: { version: 1, component, props: { version: 1, ...props } } })).replace(/\u00a0/g, " ");
+  const kpi = (value, format, currency) => render("FinancialKpiCard", { label: "Cash", value, format, ...(currency ? { currency } : {}) });
+  assert.ok(kpi(1250.5, "money", "KWD").includes(">KWD 1,250.500<"));
+  assert.ok(kpi(400.253, "money", "KWD").includes(">KWD 400.253<"));
+  assert.ok(kpi(400.253, "money", "SAR").includes(">SAR 400.25<"));
+  assert.ok(kpi(400.253, "number", "KWD").includes(">400.253<"));
+  assert.ok(kpi(400.253, "number", "SAR").includes(">400.25<"));
+  assert.ok(kpi(400.253, "number").includes(">400.25<"));        // the currency is not known
+  const table = (currency) => render("FinancialDataTable", { currency, columns: [{ key: "i", label: "Item" },
+    { key: "a", label: "Amount", format: "money" }, { key: "n", label: "Rate", format: "number" }, { key: "p", label: "Share", format: "percent" }],
+    rows: [["Rent", 400.253, 5.125, 0.125], ["Sales", 1250.5, 5.1, 0.5]] });
+  const cells = (html) => [...html.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  assert.deepEqual(cells(table("KWD")), ["Rent", "KWD 400.253", "5.125", "12.5%", "Sales", "KWD 1,250.500", "5.1", "50%"]);
+  assert.deepEqual(cells(table("SAR")), ["Rent", "SAR 400.25", "5.13", "12.5%", "Sales", "SAR 1,250.50", "5.1", "50%"]);
+});

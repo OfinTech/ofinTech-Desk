@@ -36,8 +36,9 @@ fields, such numbers and others with a decimal point are weighed there against t
 wins, the point when they are equal, and the preview always warns. The preview shows the result, and **Decimal
 separator** overrides it. When nothing in the file settles it, or the numbers that read two ways outvoted the ones that
 do not, the preview says how the first such number was read. The assistant imports attachments and Drive files without a
-preview, so its reply says the same. A cost centre's budget in Word, or in text cells, is read by the same rules,
-without the warning.
+preview, so its reply says the same. A cost centre's budget in Word, or in text cells, is read by the same rules. In
+KWD, BHD, JOD and OMR, when nothing in the file settles the mark, the cost centre's page names the first amount that
+reads two ways, its cell and what it was read as. The notice stays until another file is read or the page is left.
 
 General-ledger columns, in this order: `Date`, `Entry`, `Type`, `Account code`, `Account`, `Account class`,
 `Debit`, `Credit`, `Description`, `Party`, `Cost centre tags`.

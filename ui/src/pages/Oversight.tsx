@@ -4,6 +4,7 @@
 import { type ReactNode } from "react";
 import { get } from "../lib/api";
 import { useApp, wsPath } from "../lib/app";
+import { halfUnit } from "../lib/currency";
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPercent, fmtRelative, formatLocale } from "../lib/format";
 import { ErrorBox, Loading, PageHead, useLoad } from "../components/ui";
 import { N, tr } from "../lib/i18n";
@@ -88,7 +89,7 @@ export function OversightPage(): ReactNode {
                   <td className="small">{!r.run_id ? "—" : !r.statement ? <span className="muted">{tr("no statement")}</span>
                     : <>{r.unassigned > 0 && <div className="neg">{tr("Sheets without an account: {0}", { 0: r.unassigned })}</div>}
                       {(!r.unassigned || r.statement_lines > 0) && tr("{0} of {1} matched", { 0: r.matched, 1: r.statement_lines })}{(r.statement_only || r.ledger_only) ? <span className="neg"> · {tr("{0} unmatched", { 0: r.statement_only + r.ledger_only })}</span> : ""}
-                      {r.unexplained !== null && r.unexplained !== undefined && Math.abs(r.unexplained) >= 0.01 && <span className="neg"> · {tr("{0} unexplained", { 0: fmtMoney(r.unexplained, cur) })}</span>}</>}</td>
+                      {r.unexplained !== null && r.unexplained !== undefined && Math.abs(r.unexplained) >= halfUnit(cur) && <span className="neg"> · {tr("{0} unexplained", { 0: fmtMoney(r.unexplained, cur) })}</span>}</>}</td>
                   <td className="small muted">{r.closed_by ? `${r.closed_by} · ${fmtDate(r.closed_at)}` : r.prepared_at ? tr("prepared {0}", { 0: fmtRelative(r.prepared_at) }) : "—"}</td>
                 </tr>
               ))}

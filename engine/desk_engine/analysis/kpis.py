@@ -14,7 +14,7 @@ from ..errors import Invalid
 from .formula import evaluate, names, parse
 from .ledger import MEASURES, Ledger
 from .runway import NOT_BURNING
-from .units import unit_issue
+from .units import SHARES, unit_issue
 
 CATEGORIES = ["growth_profitability", "liquidity", "working_capital", "leverage", "cash_flow", "cost_control"]
 D = "91.25"  # days in three months
@@ -278,10 +278,11 @@ class Evaluator:
         for n in sorted(names(node) if node is not None else set()):
             if n in MEASURES:
                 parts.append({"name": n, "kind": MEASURES[n][0], "description": MEASURES[n][1],
+                              "unit": "percent" if MEASURES[n][0] == "snapshot" or n in SHARES else "money",
                               "value": self.ledger.value(n, months[i]) if months else None,
                               "accounts": self.ledger.accounts(n, months[i]) if months else []})
             elif n in self.defs:
-                parts.append({"name": n, "kind": "kpi", "description": self.defs[n]["name"],
+                parts.append({"name": n, "kind": "kpi", "description": self.defs[n]["name"], "unit": self.defs[n]["unit"],
                               "value": self.value(n, i), "accounts": []})
         return {"kpi": {x: k[x] for x in ("id", "name", "category", "unit", "direction", "target", "warn", "formula",
                                           "standard_formula", "custom", "changed")},

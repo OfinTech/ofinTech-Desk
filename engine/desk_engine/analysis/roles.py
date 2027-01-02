@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from ..costcentres.rules import norm
+from ..currency import rounding
 
 BALANCE_ROLES = ["cash", "receivables", "inventory", "other_current_assets", "fixed_assets", "other_non_current_assets",
                  "payables", "other_current_liabilities", "short_term_debt", "long_term_debt",
@@ -121,7 +122,8 @@ def role_fits(role: str, account_class: str) -> bool:
     return (role in PL_ROLES) == pl
 
 
-def accounts_with_roles(lines: list[dict[str, Any]], chosen: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def accounts_with_roles(lines: list[dict[str, Any]], chosen: dict[str, dict[str, Any]],
+                        currency: str | None = None) -> list[dict[str, Any]]:
     """Every account in the ledger with its suggested and chosen role."""
     seen: dict[str, dict[str, Any]] = {}
     for ln in lines:
@@ -133,11 +135,12 @@ def accounts_with_roles(lines: list[dict[str, Any]], chosen: dict[str, dict[str,
         a["lines"] += 1
         a["debit"] += ln["debit"]
         a["credit"] += ln["credit"]
+    money = rounding(currency)
     out = []
     for key, a in sorted(seen.items(), key=lambda kv: (kv[1]["code"] or "", kv[1]["name"])):
         s = suggest(a["class"], a["name"])
         c = chosen.get(key)
         role = c["role"] if c and role_fits(c["role"], a["class"]) else s
         out.append(a | {"suggested": s, "role": role, "confirmed": bool(c), "confirmed_by": (c or {}).get("by"),
-                        "debit": round(a["debit"], 2), "credit": round(a["credit"], 2)})
+                        "debit": money(a["debit"]), "credit": money(a["credit"])})
     return out

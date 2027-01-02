@@ -6,6 +6,7 @@
 //
 // Every sentence here goes through tr(), so the four interface languages are checked by scripts/i18n.mjs.
 
+import { decimals } from "./currency";
 import { dir, tr } from "./i18n";
 import { fmtFixed, fmtNumber, formatLocale } from "./format";
 import type { CardSpec, CardTheme } from "./reviewDraw";
@@ -66,7 +67,8 @@ export function cardSpecs(r: Review, privacy: Privacy): CardSpec[] {
   // A large amount is the figure and then the currency's code as its unit ("1.7M" "SAR"): a currency symbol inside a
   // compact figure reads differently in every locale, and badly in a right-to-left one.
   const money = (v: number) => (cur ? `${iso(compact(v))} ${iso(cur)}` : compact(v));
-  const full = (v: number) => (cur ? `${iso(fmtFixed(v))} ${iso(cur)}` : iso(fmtFixed(v)));   // to the cent, as the statements show it
+  const exact = (v: number) => iso(fmtFixed(v, decimals(cur)));   // to the smallest unit, as the statements show it
+  const full = (v: number) => (cur ? `${exact(v)} ${iso(cur)}` : exact(v));
   const named = (name: string) => iso(name);
   const company = hideNames ? tr("Our year") : (r.company || tr("Our year"));
   const year = String(r.year);

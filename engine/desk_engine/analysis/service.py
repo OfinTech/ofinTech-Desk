@@ -97,7 +97,7 @@ class Analysis:
             res = loads(plan["result"], {})
             for m, v in zip(res.get("months", []), res.get("lines", {}).get("revenue", []), strict=False):
                 led.flows["plan_revenue"][m] = v
-        accounts = accounts_with_roles(lines, chosen)
+        accounts = accounts_with_roles(lines, chosen, currency)
         meta = {"ledger": {"id": did, "name": gl["name"], "refreshed_at": gl["refreshed_at"],
                            "first_date": led.first_date, "last_date": led.last_date, "lines": len(led.lines)},
                 "opening": opening_info, "balance": led.balance_check(),
@@ -187,7 +187,9 @@ class Analysis:
         did = self.ledger_id(ws_id, dataset_id)
         _, lines = self.engine.costcentres.lines(ws_id, did)
         _, meta = self.load(ws_id, did)
-        return {"dataset_id": did, "roles": ROLES, "accounts": accounts_with_roles(lines, self._roles(ws_id, did)),
+        currency = self.engine.db.scalar("SELECT base_currency FROM workspaces WHERE id = ?", (ws_id,))
+        return {"dataset_id": did, "roles": ROLES,
+                "accounts": accounts_with_roles(lines, self._roles(ws_id, did), currency),
                 "opening": meta["opening"], "balance": meta["balance"]}
 
     def set_roles(self, ws_id: str, user_id: str, dataset_id: str | None, items: list[dict[str, str]]) -> dict[str, Any]:

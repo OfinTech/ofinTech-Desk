@@ -78,7 +78,7 @@ async def _query(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     import asyncio
 
     result = await asyncio.to_thread(run_query, ctx.engine, ctx.workspace, spec)
-    text = table_text(result["columns"], result["rows"])
+    text = table_text(result["columns"], result["rows"], currency=ctx.workspace.get("base_currency"))
     return ToolOutput(text, [table_block(result["columns"], result["rows"], spec.dataset)], result)
 
 

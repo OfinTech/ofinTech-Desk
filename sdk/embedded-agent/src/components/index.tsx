@@ -17,7 +17,7 @@ function Title({ children }: { children?: ReactNode }): ReactNode {
 
 function cell(locale: Locale, value: Cell, format: string | undefined, currency?: string): string {
   if (value === null || value === undefined) return "—";
-  if (typeof value === "number") return formatNumber(locale, value, format, format === "money" ? currency : undefined);
+  if (typeof value === "number") return formatNumber(locale, value, format, currency);
   if (typeof value === "boolean") return value ? "✓" : "—";
   return String(value);
 }
@@ -74,7 +74,7 @@ function LineChart({ periods, series, locale, title, currency }: { periods: stri
   const x = (i: number) => padL + (periods.length > 1 ? (i * (w - padL - padR)) / (periods.length - 1) : (w - padL - padR) / 2);
   const y = (v: number) => padT + ((max - v) * (h - padT - padB)) / (max - min || 1);
   const zero = y(0);
-  const summary = series.map((s) => `${s.name}: ${s.values.map((v) => formatNumber(locale, v, "number")).join(", ")}`).join("; ");
+  const summary = series.map((s) => `${s.name}: ${s.values.map((v) => formatNumber(locale, v, "number", currency)).join(", ")}`).join("; ");
   return (
     <figure className="ofe-chart">
       <Title>{title}</Title>

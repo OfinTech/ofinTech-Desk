@@ -906,6 +906,7 @@ const d: Record<string, string> = {
   "Budget line": "Partida",
   "Budget lines": "Partidas del presupuesto",
   "Budget read from {0}": "Presupuesto leído de {0}",
+  "It is not clear from this file whether the comma or the point is the decimal mark. {0} in {1} was read as {2}. Check the amounts.": "En este archivo no queda claro si el separador decimal es la coma o el punto. {0}, en {1}, se ha leído como {2}. Compruebe los importes.",
   "Budget runs out": "Se agota el presupuesto",
   "Cash paid": "Efectivo pagado",
   "Cash paid (cumulative)": "Efectivo pagado (acumulado)",

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { get } from "../lib/api";
 import { useApp, wsPath } from "../lib/app";
+import { halfUnit } from "../lib/currency";
 import { fmtDate, fmtMoney, fmtNumber, formatLocale } from "../lib/format";
 import { Empty, ErrorBox, Loading, PageHead, go, query, useLoad } from "../components/ui";
 import { N, tr } from "../lib/i18n";
@@ -174,7 +175,7 @@ function Accounts({ month }: { month: string | null }): ReactNode {
           <tbody>
             {a.rows.map((r: any) => {
               const href = r.role ? `#/${withQ(`overview/transactions/${r.role}`, { account: r.key, month: m, from: "ledger" })}` : undefined;
-              return <tr key={r.key} className={`${href ? "clickable" : ""}${r.suspense && Math.abs(r.balance || 0) > 0.005 ? " aged" : ""}`} onClick={() => href && go(href.slice(2))}>
+              return <tr key={r.key} className={`${href ? "clickable" : ""}${r.suspense && Math.abs(r.balance || 0) > halfUnit(cur) ? " aged" : ""}`} onClick={() => href && go(href.slice(2))}>
                 <td className="num" style={{ textAlign: "start" }}>{r.code || "—"}</td>
                 <td>{href ? <a href={href} onClick={(ev) => ev.stopPropagation()}>{r.name.replace(/^\S+\s/, r.code ? "" : "")}</a> : r.name}
                   {r.suspense && <span className="tag amber" style={{ marginInlineStart: 6 }}>{tr("suspense")}</span>}</td>

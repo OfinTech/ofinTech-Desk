@@ -2,6 +2,7 @@
 // against the register, and the register line by line. What the ledger does not say is asked for here; a difference is
 // shown and proposes nothing.
 import { Fragment, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { decimals } from "../lib/currency";
 import { fmtDate, fmtMoney, fmtNumber } from "../lib/format";
 import { N, dir, tr } from "../lib/i18n";
 import { iso } from "../lib/reviewSpec";
@@ -155,7 +156,8 @@ function Taken({ x, cur, busy, canEdit, save }: Shared & { x: any }): ReactNode 
 export function AssetRegister({ a, month, Evidence, ...shared }: Shared & { a: any; month: (m?: string | null) => string; Evidence: ComponentType<{ rows: any[]; cur: string }> }): ReactNode {
   if (!a) return null;
   const { cur, busy, canEdit, save } = shared;
-  const elsewhere = Math.round((a.cost_accounts - a.compared) * 100) / 100;
+  const scale = 10 ** decimals(cur);
+  const elsewhere = Math.round((a.cost_accounts - a.compared) * scale) / scale;
   return (
     <section className="cc-section asset-register">
       <h2 className="h3">{tr("Fixed assets")}</h2>

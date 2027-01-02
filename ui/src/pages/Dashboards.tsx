@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { del, get, post, put } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
+import { decimals } from "../lib/currency";
 import { fmtMoney, fmtNumber, fmtRelative } from "../lib/format";
 import { Chart, DataTable, toSeries } from "../components/charts";
 import { Comments } from "../components/comments";
@@ -89,7 +90,7 @@ function WidgetBody({ w, currency }: { w: Widget; currency: string }): ReactNode
     const mi = data.columns.findIndex((c: any) => c.key.startsWith("m"));
     const v = data.rows[0]?.[mi];
     const money = data.columns[mi]?.format === "money";
-    return <div className={"big" + (typeof v === "number" && v < 0 ? " neg" : "")}>{money ? fmtMoney(v, currency) : fmtNumber(v)}</div>;
+    return <div className={"big" + (typeof v === "number" && v < 0 ? " neg" : "")}>{money ? fmtMoney(v, currency) : fmtNumber(v, decimals(currency))}</div>;
   }
   if (w.type === "table") return <DataTable columns={data.columns} rows={data.rows} currency={currency} maxHeight={320} />;
   const s = toSeries(data.columns, data.rows);

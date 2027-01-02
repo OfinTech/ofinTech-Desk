@@ -407,7 +407,7 @@ function Audit(): ReactNode {
 // so a small amount keeps enough decimals to be a figure. A month's total is money and is shown as money.
 function cost(amount: number, currency: string): string {
   if (amount !== 0 && Math.abs(amount) < 0.01) return `${amount.toPrecision(2)} ${currency}`;
-  return fmtMoney(amount, currency);
+  return fmtMoney(amount, currency, 2);
 }
 
 function CostCell({ amounts }: { amounts: Record<string, number> }): ReactNode {

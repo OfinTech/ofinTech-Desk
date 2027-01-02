@@ -3,6 +3,7 @@
 // assigned in fixed order by series identity.
 import type React from "react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { decimals } from "../lib/currency";
 import { fmtCompact, fmtMoney, fmtNumber, formatCell } from "../lib/format";
 import { tr } from "../lib/i18n";
 
@@ -87,7 +88,7 @@ function label(c: string): string {
 
 function valueText(v: number | null, format?: string, currency?: string): string {
   if (v === null) return "—";
-  return format === "money" ? fmtMoney(v, currency) : fmtNumber(v);
+  return format === "money" ? fmtMoney(v, currency) : fmtNumber(v, format === "number" ? decimals(currency) : 2);
 }
 
 type Props = { categories: string[]; series: Series[]; kind: "bar" | "stacked_bar" | "line" | "area"; format?: string;
