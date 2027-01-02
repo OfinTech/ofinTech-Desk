@@ -291,11 +291,12 @@ async def ingest(engine: Engine, connection: dict[str, Any], kind: str, payload:
     from ..data.store import upsert_named
     from ..db import dumps, now
     from .accounting import (BS_COLUMNS, GL_COLUMNS, PL_COLUMNS, add_net_profit, doc_columns, doc_rows, gl_rows,
-                             with_aging)
+                             ledger_ref, with_aging, workspace_places)
 
     if kind not in KINDS:
         raise Invalid(f"Unknown kind '{kind}'. Use one of: {', '.join(KINDS)}.")
     ws_id = connection["workspace_id"]
+    places = workspace_places(engine, ws_id)
     label = connection["label"]
     ref = {"connection_id": connection["id"], "provider": "custom", "pushed_at": now()}
 
@@ -311,14 +312,14 @@ async def ingest(engine: Engine, connection: dict[str, Any], kind: str, payload:
             return IngestResult(kind=kind, rows=1)
         if kind == "profit-and-loss":
             lines = [ln.model_dump() for ln in PLResponse.model_validate(payload).lines]
-            lines = add_net_profit(lines)
+            lines = add_net_profit(lines, places)
             ds = upsert_named(engine, ws_id, name=f"{label} · Profit and loss", source="custom", source_ref=ref,
                               columns=PL_COLUMNS, rows=[[x["period"], x["section"], x["account"], x["amount"]]
                                                         for x in lines], created_by=None)
         elif kind == "journal-lines":
             gl = [ln.model_dump() for ln in JournalLinesResponse.model_validate(payload).lines]
             ds = upsert_named(engine, ws_id, name=f"{label} · General ledger", source="custom",
-                              source_ref=ref | {"kind": "general_ledger"}, columns=GL_COLUMNS, rows=gl_rows(gl),
+                              source_ref=ledger_ref(ref, places), columns=GL_COLUMNS, rows=gl_rows(gl, places),
                               created_by=None)
         elif kind == "balance-sheet":
             bs = [ln.model_dump() for ln in BSResponse.model_validate(payload).lines]

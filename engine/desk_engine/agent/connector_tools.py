@@ -36,6 +36,8 @@ CONN = {"type": "string", "description": "connection id; needed only when severa
 async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
     conn = get_connection(ctx.engine, ctx.ws_id, a.get("connection_id"), ACCOUNTING_PROVIDERS)
     client = client_for(ctx.engine, conn)
+    currency = ctx.workspace.get("base_currency")
+    places = decimals(currency)
     if a["report"] == "balance_sheet":
         from datetime import date
 
@@ -47,9 +49,10 @@ async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
         totals = defaultdict(float)
         for ln in lines:
             totals[ln["section"]] += ln["amount"]
-        head = f"Balance sheet as of {as_of} from {conn['label']}: " + ", ".join(f"{k} {v:,.2f}" for k, v in totals.items())
-        return ToolOutput(head + "\n" + table_text(cols, rows, 80), [table_block(cols, rows, f"Balance sheet {as_of}")],
-                          lines)
+        head = (f"Balance sheet as of {as_of} from {conn['label']}: "
+                + ", ".join(f"{k} {v:,.{places}f}" for k, v in totals.items()))
+        return ToolOutput(head + "\n" + table_text(cols, rows, 80, currency=currency),
+                          [table_block(cols, rows, f"Balance sheet {as_of}")], lines)
     start, end = default_period(a.get("start_date"), a.get("end_date"))
     lines = await client.profit_and_loss(start, end)
     if a.get("by_month"):
@@ -66,11 +69,11 @@ async def _report(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             agg[(ln["section"], ln["account"])] += ln["amount"]
         cols = [{"key": "section", "label": "Section", "format": "text"}, {"key": "account", "label": "Account", "format": "text"},
                 {"key": "amount", "label": "Amount", "format": "money"}]
-        rows = [[s, acc, round(v, 2)] for (s, acc), v in agg.items()]
+        rows = [[s, acc, round(v, places)] for (s, acc), v in agg.items()]
     order = {"Income": 0, "Cost of sales": 1, "Expenses": 2, "Other income": 3, "Other expenses": 4, "Net profit": 5}
     rows.sort(key=lambda r: (order.get(r[0], 9), str(r[1])))
     title = f"Profit and loss {start} to {end} ({conn['label']})"
-    return ToolOutput(title + "\n" + table_text(cols, rows, 80), [table_block(cols, rows, title)], lines)
+    return ToolOutput(title + "\n" + table_text(cols, rows, 80, currency=currency), [table_block(cols, rows, title)], lines)
 
 
 @registry.tool("list_invoices", "Customer invoices (receivable) or supplier bills (payable) from the accounting "
@@ -99,8 +102,10 @@ async def _invoices(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
             {"key": "balance", "label": "Balance", "format": "money"}, {"key": "days", "label": "Days overdue", "format": "number"}]
     rows = [[d["number"], d["party"], d["due_date"], d["currency"], d["balance"], d["days_overdue"]] for d in docs[:limit]]
     total = sum(d["balance"] or 0 for d in docs)
-    head = f"{len(docs)} documents, balance {total:,.2f} (mixed currencies are summed as-is; check the Cur. column)."
-    return ToolOutput(head + "\n" + table_text(cols, rows), [table_block(cols, rows, f"{party} documents")], docs[:limit])
+    currency = ctx.workspace.get("base_currency")
+    head = f"{len(docs)} documents, balance {total:,.{decimals(currency)}f} (mixed currencies are summed as-is; check the Cur. column)."
+    return ToolOutput(head + "\n" + table_text(cols, rows, currency=currency),
+                      [table_block(cols, rows, f"{party} documents")], docs[:limit])
 
 
 @registry.tool("sync_accounting", "Refresh the datasets synced from an accounting connection (P&L by month, balance "

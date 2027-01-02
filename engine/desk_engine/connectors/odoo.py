@@ -33,7 +33,7 @@ import httpx2 as httpx
 
 from ..db import loads
 from ..errors import Invalid, UpstreamError
-from .accounting import add_months, month_start
+from .accounting import add_months, month_start, workspace_places
 
 PL_TYPES = {"income": "Income", "income_other": "Other income", "expense_direct_cost": "Cost of sales",
             "expense": "Expenses", "expense_depreciation": "Expenses", "expense_other": "Other expenses"}
@@ -98,6 +98,7 @@ class OdooClient:
         self.api_key = api_key or secret.get("api_key") or ""
         self.api = api or cfg.get("api")  # json2 | jsonrpc | None (detect)
         self.company_id = company_id if company_id is not None else cfg.get("company_id")
+        self.places = workspace_places(engine, connection["workspace_id"]) if connection else 2
         self._uid: int | None = None
 
     # -- transport ---------------------------------------------------------------------------------------------
@@ -237,12 +238,12 @@ class OdooClient:
                                         ("date", "<=", last.isoformat())]) if pl_ids else {}
             for aid, b in sorted(bal.items(), key=lambda kv: self._name(accounts.get(kv[0], {}))):
                 acc = accounts.get(aid)
-                if not acc or round(b, 2) == 0:
+                if not acc or round(b, self.places) == 0:
                     continue
                 section = pl_section(acc.get("account_type")) or "Other expenses"
                 amount = -b if section in {"Income", "Other income"} else b  # income is a credit balance
                 lines.append({"period": m.isoformat(), "section": section, "account": self._name(acc),
-                              "amount": round(amount, 2)})
+                              "amount": round(amount, self.places)})
             m = add_months(m, 1)
         return lines
 
@@ -260,15 +261,16 @@ class OdooClient:
                 unallocated += b
                 continue
             place = bs_place(t)
-            if place is None or round(b, 2) == 0:  # None: off-balance accounts are not part of the balance sheet
+            if place is None or round(b, self.places) == 0:  # None: off-balance accounts are not part of the balance sheet
                 continue
             section, group = place
             amount = b if section == "Assets" else -b  # liabilities and equity are credit balances
             lines.append({"as_of": as_of.isoformat(), "section": section, "group": group, "account": self._name(acc),
-                          "amount": round(amount, 2)})
-        if round(unallocated, 2):
+                          "amount": round(amount, self.places)})
+        if round(unallocated, self.places):
             lines.append({"as_of": as_of.isoformat(), "section": "Equity", "group": "Current year earnings",
-                          "account": "Unallocated earnings (P&L to date)", "amount": round(-unallocated, 2)})
+                          "account": "Unallocated earnings (P&L to date)",
+                          "amount": round(-unallocated, self.places)})
         return sorted(lines, key=lambda x: (["Assets", "Liabilities", "Equity"].index(x["section"]), x["group"],
                                             x["account"]))
 

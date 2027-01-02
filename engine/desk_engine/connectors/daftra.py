@@ -16,6 +16,7 @@ import re
 from datetime import date
 from typing import Any
 
+from ..currency import decimals
 from ..errors import Invalid, UpstreamError
 from .accounting import HttpBase, month_start, to_float
 
@@ -51,7 +52,7 @@ def _leaves(nodes: list[dict[str, Any]], top: str | None = None):
             yield n, under
 
 
-def parse_profit_and_loss(data: dict[str, Any]) -> list[dict[str, Any]]:
+def parse_profit_and_loss(data: dict[str, Any], places: int = 2) -> list[dict[str, Any]]:
     """Daftra's accrual profit and loss, monthly, as the canonical lines. Expense values arrive negative with a
     multiplier of -1; value times multiplier gives every line as a positive amount, as the other connectors do."""
     periods: dict[str, str] = {}
@@ -68,11 +69,12 @@ def parse_profit_and_loss(data: dict[str, Any]) -> list[dict[str, Any]]:
                 v = to_float(value)
                 if v is None or v == 0 or str(col) not in periods:
                     continue
-                lines.append({"period": periods[str(col)], "section": sec, "account": name, "amount": round(v * mult, 2)})
+                lines.append({"period": periods[str(col)], "section": sec, "account": name,
+                              "amount": round(v * mult, places)})
     return lines
 
 
-def parse_balance_sheet(data: dict[str, Any], as_of: date) -> list[dict[str, Any]]:
+def parse_balance_sheet(data: dict[str, Any], as_of: date, places: int = 2) -> list[dict[str, Any]]:
     """Daftra's balance sheet as the canonical lines. A group whose total is negative (credit balances shown as
     minus) is turned so that each section reads as it does in the report."""
     sections = {"assets": "Assets", "liabilities": "Liabilities", "owners_equity": "Equity"}
@@ -88,15 +90,18 @@ def parse_balance_sheet(data: dict[str, Any], as_of: date) -> list[dict[str, Any
                 continue
             name = " ".join(x for x in (str(node.get("code") or ""), str(node.get("name") or "")) if x)
             lines.append({"as_of": as_of.isoformat(), "section": section, "group": top or section, "account": name,
-                          "amount": round(v * sign, 2)})
+                          "amount": round(v * sign, places)})
     return lines
 
 
-def _doc(rec: dict[str, Any], party_key: str) -> dict[str, Any]:
+def _doc(rec: dict[str, Any], party_key: str, places: int = 2) -> dict[str, Any]:
+    """An invoice or a bill. A balance Daftra does not send is worked out in the document's own currency; ``places`` is
+    for a document that names none."""
     total = to_float(rec.get("summary_total"))
     balance = to_float(rec.get("summary_unpaid"))
     if balance is None and total is not None and to_float(rec.get("summary_paid")) is not None:
-        balance = round(total - (to_float(rec.get("summary_paid")) or 0), 2)
+        currency = rec.get("currency_code")
+        balance = round(total - (to_float(rec.get("summary_paid")) or 0), decimals(currency) if currency else places)
     if balance is None:
         status = "unknown"
     elif balance <= 0:
@@ -175,13 +180,14 @@ class DaftraClient(HttpBase):
         return await self._data("/reports/balance_sheet", {"date_to": as_of.isoformat()}) or {}
 
     async def profit_and_loss(self, start: date, end: date) -> list[dict[str, Any]]:
-        return parse_profit_and_loss(await self._pl(start, end))
+        return parse_profit_and_loss(await self._pl(start, end), self.places)
 
     async def balance_sheet(self, as_of: date) -> list[dict[str, Any]]:
-        return parse_balance_sheet(await self._bs(as_of), as_of)
+        return parse_balance_sheet(await self._bs(as_of), as_of, self.places)
 
     async def _docs(self, path: str, wrapper: str, party_key: str, open_only: bool) -> list[dict[str, Any]]:
-        docs = [_doc(r, party_key) for r in await self._pages(path, wrapper) if not int(r.get("draft") or 0)]
+        docs = [_doc(r, party_key, self.places) for r in await self._pages(path, wrapper)
+                if not int(r.get("draft") or 0)]
         return [d for d in docs if d["balance"] and d["balance"] > 0] if open_only else docs
 
     async def invoices(self, open_only: bool = True) -> list[dict[str, Any]]:
