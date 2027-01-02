@@ -781,7 +781,9 @@ ask the assistant yourself, is what it was.
   something saved in the workspace, from a file, or by hand. The catalog is what was shipped with the Desk: a
   workspace cannot add to it, nothing in it is signed, and the eight entries kept as files have not been tried on
   the sample books as the five templates have. A file carries one agent: a team has none, and a file does not carry who is told, a rule from
-  a policy, a skill your workspace wrote or a clock. A file is not signed, and the Desk does not say who wrote it. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
+  a policy, a skill your workspace wrote or a clock. A file taken out of the Desk is not signed;
+  its publisher can sign it outside the app (`07-agent-configuration-schema.md`), and the Desk then checks the
+  signature when the file is brought in. What can be started from is a dashboard, a cost centre, a forecast, the KPIs with a target, the month-end
   close and a workflow that asks one question on a timetable; a saved file, a saved search or a conversation
   cannot. On a phone the **Turn into an agent** button is not on a dashboard's or a cost centre's page; the list
   under **New agent** is.
