@@ -17,11 +17,12 @@ from typing import TYPE_CHECKING, Any
 from openpyxl.utils import get_column_letter
 
 from ..agent.harness import _NUM_RE, _numbers
+from ..currency import decimals
 from ..data.query import Filter, Measure, QuerySpec, run_query
 from ..data.store import find_dataset
 from ..errors import Invalid
 from . import expr as X
-from .evidence import Evidence, SourceBook
+from .evidence import Evidence, SourceBook, value_places, written_places
 from .spec import ColumnSpec, FileSpec, KpiSpec, TableSpec, TextSpec, slug
 
 if TYPE_CHECKING:
@@ -32,7 +33,9 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 PLACEHOLDER = re.compile(r"\{\{\s*(.+?)\s*(?:\|\s*(money|number|integer|percent|text))?\s*\}\}")
 
 
-def fmt_value(v: Any, f: str) -> str:
+def fmt_value(v: Any, f: str, places: int = 2) -> str:
+    """A value as the files show it. ``places`` is the decimals of the file's currency: an amount always has all of
+    them, and another number has its third decimal only when it is not a nought."""
     if v is None or v == "":
         return ""
     if isinstance(v, str) or f in {"text", "date"}:
@@ -42,7 +45,9 @@ def fmt_value(v: Any, f: str) -> str:
     elif f == "integer":
         s = f"{abs(v):,.0f}"
     else:
-        s = f"{abs(v):,.2f}"
+        s = f"{abs(v):,.{places}f}"
+        if places == 3 and f != "money":
+            s = s.removesuffix("0")
     return f"({s})" if v < 0 and f in {"money", "percent"} else (f"-{s}" if v < 0 else s)
 
 
@@ -111,6 +116,7 @@ class Resolver:
         self.calcs: list[dict[str, Any]] = []
         self._stack: list[str] = []
         self.fy_start = int(workspace.get("fiscal_year_start_month") or 1)
+        self.places = decimals(workspace.get("base_currency"))
 
     # -- public ---------------------------------------------------------------------------------------------
     def run(self) -> dict[str, Any]:
@@ -351,13 +357,15 @@ class Resolver:
                 else:
                     if col["format"] == "percent" and abs(v) > 1.5:
                         v = v / 100  # 12.5 meant 12.5 %
-                    cells.append(self._trace(float(v), [row_label, col["label"], t.title or ""]))
+                    places = (self.places if col["format"] == "money" else
+                              value_places(v, self.places) if col["format"] == "number" else 2)
+                    cells.append(self._trace(float(v), [row_label, col["label"], t.title or ""], places))
             rows.append(cells)
         return cols, self._with_formula_cells(cols, rows)
 
-    def _trace(self, value: float, labels: list[str]) -> dict[str, Any]:
-        found = self.evidence.match(value, labels) or (self.evidence.match(value * 100, labels)
-                                                       if abs(value) < 1.5 else None)
+    def _trace(self, value: float, labels: list[str], places: int = 2) -> dict[str, Any]:
+        found = self.evidence.match(value, labels, places) or (self.evidence.match(value * 100, labels)
+                                                               if abs(value) < 1.5 else None)
         if not found:
             return {"v": value, "st": "unverified", "n": "No source found for this figure in the conversation."}
         item, line = found
@@ -615,7 +623,7 @@ class Resolver:
             addr = self._ref_addr(ast)
             v = self.value(addr)
             f = fmt or self.cells[addr]["f"]
-            return {"t": fmt_value(v, f), "fig": self._figure_for_cell(addr)}
+            return {"t": fmt_value(v, f, self.places), "fig": self._figure_for_cell(addr)}
         addrs = [self._ref_addr(n) for n in refs]  # noqa: F841 (validates)
         v = X.evaluate(ast, lambda n: self.value(self._ref_addr(n)))
         f = fmt or "number"
@@ -623,7 +631,7 @@ class Resolver:
         excel = X.to_excel(ast, lambda n: self._excel_ref(self._ref_addr(n)))
         readable = X.to_text(ast, self._ref_label)
         self.calcs.append({"id": cid, "a": None, "e": readable, "x": excel, "v": v, "f": f})
-        return {"t": fmt_value(v, f), "fig": {"st": "computed", "c": cid}}
+        return {"t": fmt_value(v, f, self.places), "fig": {"st": "computed", "c": cid}}
 
     def _runs(self, text: str) -> list[dict[str, Any]]:
         runs: list[dict[str, Any]] = []
@@ -657,13 +665,13 @@ class Resolver:
 
     def _narrative_figure(self, raw: str, value: float) -> dict[str, Any]:
         s = raw.lower().replace(",", "")
-        decimals = len(s.split(".")[1].rstrip("%kmbnilo ")) if "." in s else 0
+        written = len(s.split(".")[1].rstrip("%kmbnilo ")) if "." in s else 0
         unit = 1.0
         for suffix, factor in (("billion", 1e9), ("million", 1e6), ("bn", 1e9), ("%", 0.01), ("k", 1e3), ("m", 1e6)):
             if s.endswith(suffix):
                 unit = factor
                 break
-        tol = 0.5 * (10 ** -decimals) * unit + 1e-9
+        tol = 0.5 * (10 ** -written) * unit + 1e-9
         a = abs(value)
         best = None
         for addr, cell in self.cells.items():
@@ -675,7 +683,7 @@ class Resolver:
                     best = (rank, addr)
         if best:
             return self._figure_for_cell(best[1])
-        traced = self._trace(value, [])
+        traced = self._trace(value, [], written_places(raw, self.places))
         if traced["st"] == "sourced":
             return {"st": "sourced", "s": traced["s"]}
         return {"st": "unverified"}

@@ -452,7 +452,7 @@ function HowItHasDone({ agent: a, stamp }: { agent: Agent; stamp: string }): Rea
               <dd>{tr("Calls to the model: {calls}. Tokens in: {in}. Tokens out: {out}.",
                 { calls: p.usage.model_calls, in: fmtNumber(tokens.input_tokens || 0, 0), out: fmtNumber(tokens.output_tokens || 0, 0) })}
                 {costWords(p.cost, tr).map((c, i) => (
-                  <div key={i} className="small muted">{c.amount ? filled(c.text, { amount: fmtMoney(c.amount.amount, c.amount.currency) }) : c.text}</div>))}</dd>
+                  <div key={i} className="small muted">{c.amount ? filled(c.text, { amount: fmtMoney(c.amount.amount, c.amount.currency, 2) }) : c.text}</div>))}</dd>
             </div>
           )}
           {p.errors.length > 0 && (
@@ -770,7 +770,7 @@ function RunDetails({ a }: { a: RunActivity }): ReactNode {
           {typeof a.duration === "number" && <>{tr("It took {n} seconds.", { n: fmtNumber(a.duration, 1) })}{" "}</>}
           {a.usage && a.usage.model_calls > 0 && <>{filled(tr("Calls to the model {model}: {calls}. Tokens in: {in}. Tokens out: {out}."),
             { model: a.usage.model || "—", calls: a.usage.model_calls, in: fmtNumber(tokens.input_tokens || 0, 0), out: fmtNumber(tokens.output_tokens || 0, 0) })}{" "}</>}
-          {a.usage?.money ? filled(tr("Cost at the rate entered for this model: {amount}."), { amount: fmtMoney(a.usage.money.amount, a.usage.money.currency) })
+          {a.usage?.money ? filled(tr("Cost at the rate entered for this model: {amount}."), { amount: fmtMoney(a.usage.money.amount, a.usage.money.currency, 2) })
             : a.usage && a.usage.model_calls > 0 ? tr("No rate is entered for this model, so what the run cost is not stated.") : null}
         </p>
       </div>

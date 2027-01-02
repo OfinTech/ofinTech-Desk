@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { del, download, get, patch, post, put, upload } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
+import { decimals } from "../lib/currency";
 import { fmtDate, fmtMoney, fmtNumber, fmtPercent } from "../lib/format";
 import { Chart } from "../components/charts";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHead, go, useAction, useLoad } from "../components/ui";
@@ -147,6 +148,9 @@ function CostCentreView({ id }: { id: string }): ReactNode {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [lines, setLines] = useState<string | null>(null);
+  // an amount of the last file read that could also be read the other way; it stays until another file is read
+  const [assumed, setAssumed] = useState<{ id: string; figure: { written: string; read: number; cell: string } } | null>(null);
+  useEffect(() => setAssumed(null), [id]);
   const { busy, run } = useAction();
   const c = cc.data;
   const r = rep.data;
@@ -158,7 +162,9 @@ function CostCentreView({ id }: { id: string }): ReactNode {
     if (!up?.file) return;
     const res: any = await run(() => post(wsPath(ws, `/cost-centres/${id}/budget/import`), { file_id: up.file.id }),
       tr("Budget read from {0}", { 0: file.name }));
-    if (res) cc.reload();
+    if (!res) return;
+    setAssumed(res.assumed_figure ? { id, figure: res.assumed_figure } : null);
+    cc.reload();
   }
   if (cc.error) return <div className="page"><ErrorBox error={cc.error} /></div>;
   if (!c) return <div className="page"><Loading /></div>;
@@ -180,6 +186,9 @@ function CostCentreView({ id }: { id: string }): ReactNode {
             <Icon name="agent" />{tr("Turn into an agent")}</button>}
           {editor && <button className="btn ghost" aria-label={tr("Delete")} onClick={() => setConfirm(true)}><Icon name="trash" /></button>}
         </>} />
+      {assumed?.id === id && (
+        <div className="notice warn" style={{ marginBottom: 16 }}>{tr("It is not clear from this file whether the comma or the point is the decimal mark. {0} in {1} was read as {2}. Check the amounts.", { 0: assumed.figure.written, 1: assumed.figure.cell, 2: String(assumed.figure.read) })}</div>
+      )}
       {editing && <Editor ledgers={ledgers.data || []} cc={c} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); cc.reload(); }} />}
       {confirm && <Confirm text={tr("Delete this cost centre? The ledger is not changed.")} onClose={() => setConfirm(false)}
         onYes={() => run(() => del(wsPath(ws, `/cost-centres/${id}`))).then(() => go("costcentres"))} />}
@@ -412,7 +421,7 @@ function LinesModal({ id, kind, asOf, cur, onClose }: { id: string; kind: string
               <tbody>{rows.map((x, i) => (
                 <tr key={i}><td>{fmtDate(x.date)}</td><td>{x.entry}</td><td>{x.account_code ? `${x.account_code} ` : ""}{x.account}</td><td>{x.party || "—"}</td>
                   <td>{x.description || "—"}{x.tags ? <div className="xs muted">{x.tags}</div> : null}</td>
-                  <td className="num">{x.debit ? fmtNumber(x.debit) : ""}</td><td className="num">{x.credit ? fmtNumber(x.credit) : ""}</td>
+                  <td className="num">{x.debit ? fmtNumber(x.debit, decimals(cur)) : ""}</td><td className="num">{x.credit ? fmtNumber(x.credit, decimals(cur)) : ""}</td>
                   <td className="small">{kind === "matched" ? <>{x.basis === "tag" ? <span className="tag green">{tr("tag")}</span> : <span className="tag amber">{tr("rule")}</span>}
                     {" "}{tr("rule {0}", { 0: x.rule + 1 })}{x.share < 1 ? ` · ${fmtPercent(x.share, 0)}` : ""}</>
                     : x.reason === "same supplier" ? tr("same supplier") : tr("named in the description")}</td></tr>))}</tbody>
@@ -526,7 +535,7 @@ function Editor({ ledgers, cc, onClose, onSaved }: { ledgers: any[]; cc?: any; o
           <select className="select" value={f.dataset_id} onChange={(e) => set("dataset_id", e.target.value)}>
             {ledgers.map((l) => <option key={l.id} value={l.id}>{l.name} ({fmtNumber(l.row_count, 0)})</option>)}</select></Field>
         <Field label={tr("Budget")} hint={tr("Leave empty when you read the budget from a file.")}>
-          <input className="input" type="number" min={0} step="0.01" value={f.budget_amount} onChange={(e) => set("budget_amount", e.target.value)} /></Field>
+          <input className="input" type="number" min={0} step={10 ** -decimals(cur)} value={f.budget_amount} onChange={(e) => set("budget_amount", e.target.value)} /></Field>
         <Field label={tr("Starts")}><input type="date" className="input" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
         <Field label={tr("Planned end")}><input type="date" className="input" value={f.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
         <Field label={tr("Pace measured over")}>

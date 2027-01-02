@@ -19,6 +19,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
+from ..currency import decimals
 from .resolve import fmt_value
 
 AUTHOR = "OfinTech Desk"
@@ -191,7 +192,8 @@ def render_docx(model: dict[str, Any], *, findings: list[dict[str, Any]], meta: 
         r = par.add_run(f"[{cid}] ")
         r.bold = True
         where = f" (workbook cell {calc['a']})" if calc.get("a") else ""
-        par.add_run(f"{calc.get('e') or 'Calculation'} = {fmt_value(calc.get('v'), calc.get('f') or 'number')}{where}.")
+        value = fmt_value(calc.get("v"), calc.get("f") or "number", decimals(model.get("currency")))
+        par.add_run(f"{calc.get('e') or 'Calculation'} = {value}{where}.")
     note = doc.add_paragraph()
     n = note.add_run("The companion Excel workbook holds every table with live formulas and the same source references.")
     n.font.size = Pt(8.5)
@@ -209,6 +211,7 @@ def _table(doc: Any, t: dict[str, Any], by_target: dict[str, list[dict[str, Any]
         cap = doc.add_paragraph()
         cr = cap.add_run(t["title"])
         cr.bold = True
+    places = decimals(model.get("currency"))
     rows = t["rows"] + ([t["total"]] if t.get("total") else [])
     table = doc.add_table(rows=1 + len(rows), cols=len(t["columns"]))
     table.style = "Table Grid"
@@ -227,7 +230,7 @@ def _table(doc: Any, t: dict[str, Any], by_target: dict[str, list[dict[str, Any]
             wc = table.cell(ri, ci)
             wc.text = ""
             par = wc.paragraphs[0]
-            run = par.add_run(fmt_value(c.get("v"), c.get("f", "text")))
+            run = par.add_run(fmt_value(c.get("v"), c.get("f", "text"), places))
             run.font.size = Pt(9)
             run.bold = is_total
             if c.get("f") not in (None, "text"):

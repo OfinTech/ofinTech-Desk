@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { del, download, get, post, put, upload, patch } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
+import { decimals } from "../lib/currency";
 import { fmtDate, fmtMoney, fmtNumber, fmtRelative, formatLocale } from "../lib/format";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, PageHead, go, useAction, useLoad, useToast } from "../components/ui";
 import { N, lang, tr } from "../lib/i18n";
@@ -126,7 +127,7 @@ function unreadText(r: any): string {
   }
 }
 
-function checkText(c: any): string {
+function checkText(c: any, cur: string): string {
   const d = c.data || {};
   switch (c.key) {
     case "balanced": return d.unbalanced ? tr("{0} entries do not balance: {1}.", { 0: d.unbalanced, 1: (d.examples || []).join(", ") })
@@ -140,13 +141,13 @@ function checkText(c: any): string {
           { 0: d.total, 1: d.unassigned, 2: d.issues, 3: d.open });
         case "none": return tr("Add the month's bank statement to match it to the ledger.");
         case "no_balance": return tr("{0} of {1} statement lines matched. Add the closing balance to finish the reconciliation.", { 0: d.matched, 1: d.lines });
-        case "difference": return tr("Unexplained difference of {0} after the reconciling items.", { 0: fmtNumber(d.difference) });
+        case "difference": return tr("Unexplained difference of {0} after the reconciling items.", { 0: fmtNumber(d.difference, decimals(cur)) });
         case "unread": return tr("The lines that were read reconcile, but rows of the statement with money on them could not be read: {0}.", { 0: d.unread });
         case "open": return tr("Reconciles; {0} statement items still to decide or review.", { 0: d.open });
         default: return tr("Reconciled: {0} lines matched, {1} in the ledger not yet on the statement.", { 0: d.matched, 1: d.outstanding });
       }
-    case "variances": return d.open ? tr("{0} of {1} variances above {2} need an explanation.", { 0: d.open, 1: d.total, 2: fmtNumber(d.materiality) })
-      : d.total ? tr("All {0} variances explained.", { 0: d.total }) : tr("No variance above {0}.", { 0: fmtNumber(d.materiality) });
+    case "variances": return d.open ? tr("{0} of {1} variances above {2} need an explanation.", { 0: d.open, 1: d.total, 2: fmtNumber(d.materiality, decimals(cur)) })
+      : d.total ? tr("All {0} variances explained.", { 0: d.total }) : tr("No variance above {0}.", { 0: fmtNumber(d.materiality, decimals(cur)) });
     case "unbilled": return d.open ? tr("{0} regular customers have no invoice this month.", { 0: d.open }) : d.total ? tr("Reviewed.") : tr("Every regular customer was invoiced.");
     default: return c.detail;
   }
@@ -218,7 +219,7 @@ function RunView({ id }: { id: string }): ReactNode {
             <li key={c.key} className={`check-row ${c.status}`}>
               <span className="check-mark" aria-hidden="true">{c.status === "ok" ? "✓" : c.status === "warn" ? "!" : "○"}</span>
               <span><strong>{tr(CHECK_NAMES[c.key] || c.label)}</strong><span className="sr-only"> ({tr(c.status === "ok" ? "done" : c.status === "warn" ? "check" : "to do")})</span>
-                <span className="small muted"> {checkText(c)}</span>
+                <span className="small muted"> {checkText(c, cur)}</span>
                 {c.key === "roles" && c.status !== "ok" ? <> <a className="small" href="#/analysis/roles">{tr("Confirm roles")}</a></> : null}</span>
             </li>))}
         </ul>
@@ -383,7 +384,7 @@ function EntryCard({ item, month, canEdit, cur, busy, decide }: any): ReactNode 
                 <input className="input small-input" aria-label={tr("Account")} value={accts[k]?.account ?? ln.account}
                   onChange={(e) => setAccts({ ...accts, [k]: { account_code: accts[k]?.account_code ?? "", account: e.target.value } })} />
               </span>) : <>{ln.account_code ? `${ln.account_code} ` : ""}{ln.account}</>}</td>
-            <td className="num">{ln.debit ? (editable ? <input className="input small-input num" style={{ width: 120 }} type="number" min={0} step="0.01" aria-label={tr("Amount")}
+            <td className="num">{ln.debit ? (editable ? <input className="input small-input num" style={{ width: 120 }} type="number" min={0} step={10 ** -decimals(cur)} aria-label={tr("Amount")}
               value={amount} onChange={(e) => setAmount(e.target.value)} /> : fmtMoney(ln.debit, cur)) : ""}</td>
             <td className="num">{ln.credit ? (editable ? fmtMoney(Number(amount) || 0, cur) : fmtMoney(ln.credit, cur)) : ""}</td>
           </tr>))}</tbody>

@@ -1,5 +1,6 @@
 // Renders typed tool output blocks. Only known block types are drawn; anything else is ignored.
 import type { ReactNode } from "react";
+import { decimals } from "../lib/currency";
 import { fmtMoney, fmtNumber, fmtPercent } from "../lib/format";
 import { DataTable } from "./charts";
 import { openExternal } from "../lib/api";
@@ -12,7 +13,7 @@ export type Block = { type: string; [k: string]: any };
 function kpiValue(v: unknown, format: string, currency?: string): string {
   if (format === "percent") return fmtPercent(v, 2);
   if (format === "money") return fmtMoney(v, currency);
-  return fmtNumber(v);
+  return fmtNumber(v, format === "number" ? decimals(currency) : 2);
 }
 
 export function Blocks({ blocks, currency }: { blocks: Block[]; currency?: string }): ReactNode {

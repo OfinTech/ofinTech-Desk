@@ -75,20 +75,25 @@ export function dirOf(locale: Locale): "rtl" | "ltr" {
 
 const NUMBER_LOCALE: Record<Locale, string> = { en: "en", ar: "ar-SA" };
 
+/** The currencies whose amounts have three decimals, the same as in the Desk. Every other currency has two. Intl is not
+ *  asked, because it gives some currencies three that the Desk keeps to two. */
+const THREE_DECIMALS = ["BHD", "JOD", "KWD", "OMR"];
+
 export function formatNumber(locale: Locale, value: number | null | undefined, format?: string, currency?: string): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
   const nf = NUMBER_LOCALE[locale] ?? "en";
+  const most = THREE_DECIMALS.includes((currency ?? "").toUpperCase()) ? 3 : 2;
   try {
     if (format === "money") {
       if (currency && /^[A-Z]{3}$/.test(currency)) {
-        return new Intl.NumberFormat(nf, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+        return new Intl.NumberFormat(nf, { style: "currency", currency, ...(most === 3 ? { minimumFractionDigits: 3 } : {}), maximumFractionDigits: most }).format(value);
       }
-      return new Intl.NumberFormat(nf, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+      return new Intl.NumberFormat(nf, { minimumFractionDigits: most, maximumFractionDigits: most }).format(value);
     }
     if (format === "percent") {
       return new Intl.NumberFormat(nf, { style: "percent", maximumFractionDigits: 1 }).format(Math.abs(value) > 1.5 ? value / 100 : value);
     }
-    return new Intl.NumberFormat(nf, { maximumFractionDigits: 2 }).format(value);
+    return new Intl.NumberFormat(nf, { maximumFractionDigits: format === "number" ? most : 2 }).format(value);
   } catch {
     return String(value);
   }

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..agent.harness import _numbers
+from ..currency import half_unit
 from ..db import loads
 
 if TYPE_CHECKING:
@@ -153,11 +154,12 @@ class Evidence:
                               float(r["at"]), r.get("link"), _lines(body if isinstance(body, str) else _text(body)), 2))
         return cls(items)
 
-    def match(self, value: float, labels: list[str]) -> tuple[Item, str] | None:
-        """The evidence line holding ``value`` (to the cent, either sign), best first."""
+    def match(self, value: float, labels: list[str], places: int = 2) -> tuple[Item, str] | None:
+        """The evidence line holding ``value`` (to that many decimals, either sign), best first."""
         best: tuple[float, Item, str] | None = None
         a = abs(value)
-        tol = max(0.005, a * 1e-9)
+        # The part that grows with the figure would let a fils through from a million up, so it is for two decimals only.
+        tol = max(0.005, a * 1e-9) if places == 2 else half_unit(places)
         wanted = [w.lower() for w in labels if w and len(w) > 2]
         for idx, item in enumerate(self.items):
             for line, nums in item.lines:
@@ -169,6 +171,18 @@ class Evidence:
                 if best is None or score > best[0]:
                     best = (score, item, line)
         return (best[1], best[2]) if best else None
+
+
+def value_places(value: float, most: int) -> int:
+    """The decimals a number is traced to: its third one counts when the currency has three and the number uses it."""
+    return 3 if most == 3 and round(value, 3) != round(value, 2) else 2
+
+
+def written_places(raw: str, most: int) -> int:
+    """The decimals a figure in a text is traced to. Where the currency has three, they are the ones written, so
+    "400.250" is not 400.253 and "400.25" may be. A percentage and a short form ("1.25m") stay at two."""
+    after_point = re.search(r"\.(\d+)$", raw.strip()) if most == 3 else None
+    return max(2, len(after_point[1])) if after_point else 2
 
 
 def _tool_title(name: str, args: Mapping[str, Any], conns: Mapping[str, str]) -> tuple[str, str]:

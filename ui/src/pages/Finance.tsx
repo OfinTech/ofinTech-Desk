@@ -4,6 +4,7 @@
 import { type ReactNode } from "react";
 import { get } from "../lib/api";
 import { useApp, wsPath } from "../lib/app";
+import { decimals, halfUnit } from "../lib/currency";
 import { fmtDate, fmtMoney, fmtNumber, fmtPercent, formatLocale } from "../lib/format";
 import { Empty, ErrorBox, Loading, PageHead, go, query, useLoad } from "../components/ui";
 import { N, tr } from "../lib/i18n";
@@ -148,7 +149,7 @@ function Statements({ month, which }: { month: string | null; which: string }): 
                   {s.cash_flow.map((c: any) => <Money key={c.month} v={c[k]} cur={cur} muted={k === "free" || k === "cash_in" || k === "cash_out"} />)}
                 </tr>
               ))}
-              {s.cash_flow.some((c: any) => Math.abs(c.unexplained) >= 0.01) && <tr><td className="muted">{tr("Not explained by the classification")}</td>
+              {s.cash_flow.some((c: any) => Math.abs(c.unexplained) >= halfUnit(cur)) && <tr><td className="muted">{tr("Not explained by the classification")}</td>
                 {s.cash_flow.map((c: any) => <Money key={c.month} v={c.unexplained} cur={cur} muted />)}</tr>}
             </tbody>
           </table>
@@ -252,7 +253,7 @@ function Parties({ kind, month }: { kind: "receivables" | "payables"; month: str
       <div className="row xs" style={{ marginBottom: 12 }}><Prov kind={p.provenance.kind} /><span className="muted">{tr(PROV_WHY[p.provenance.kind])}</span></div>
       <div className="exec-tiles" style={{ marginBottom: 16 }}>
         <div className="exec-tile"><div className="exec-tile-label">{ar ? tr("Owed by customers") : tr("Owed to suppliers")}</div><div className="exec-tile-value num">{fmtMoney(t.closing, cur)}</div>
-          <div className="exec-tile-why">{tr("Agrees with the ledger balance of {0}.", { 0: fmtMoney(p.ledger_balance, cur) })}{Math.abs(p.difference) >= 0.01 && <> {tr("Difference {0} has no document behind it (opening balances or lines without a party).", { 0: fmtMoney(p.difference, cur) })}</>}</div></div>
+          <div className="exec-tile-why">{tr("Agrees with the ledger balance of {0}.", { 0: fmtMoney(p.ledger_balance, cur) })}{Math.abs(p.difference) >= halfUnit(cur) && <> {tr("Difference {0} has no document behind it (opening balances or lines without a party).", { 0: fmtMoney(p.difference, cur) })}</>}</div></div>
         <div className="exec-tile"><div className="exec-tile-label">{tr("More than 30 days")}</div><div className="exec-tile-value num">{fmtMoney(t.overdue_30, cur)}</div><div className="exec-tile-why">{share(t.overdue_30)} {tr("of the total")}</div></div>
         <div className="exec-tile"><div className="exec-tile-label">{tr("More than 90 days")}</div><div className="exec-tile-value num">{fmtMoney(t.buckets[3], cur)}</div><div className="exec-tile-why">{share(t.buckets[3])} {tr("of the total")}</div></div>
         <div className="exec-tile"><div className="exec-tile-label">{ar ? tr("Invoiced this month") : tr("Billed this month")}</div><div className="exec-tile-value num">{fmtMoney(t.raised, cur)}</div><div className="exec-tile-why">{tr("Settled this month: {0}", { 0: fmtMoney(t.settled, cur) })}</div></div>
@@ -297,7 +298,7 @@ function Changes({ p, who }: { p: any; who: string }): ReactNode {
   </section>;
   const name = (party: string) => party === "—" ? <span className="muted">{tr("(no name on the line)")}</span> : <bdi>{party}</bdi>;
   // without the currency, which the balances beside it carry: the row is wide, and in Arabic the sign would stand by its letters
-  const Step = ({ v }: { v: number }) => <td className="num">{v ? <bdi dir="ltr">{v > 0 ? "+" : "−"}{fmtMoney(Math.abs(v))}</bdi> : ""}</td>;
+  const Step = ({ v }: { v: number }) => <td className="num">{v ? <bdi dir="ltr">{v > 0 ? "+" : "−"}{fmtMoney(Math.abs(v), undefined, decimals(cur))}</bdi> : ""}</td>;
   return (
     <section className="section">
       <h2 className="h3">{tr("What changed since {0}", { 0: fmtDate(c.since) })}</h2>

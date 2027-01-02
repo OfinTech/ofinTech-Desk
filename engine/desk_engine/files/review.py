@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from ..agent.tools import ToolContext, ToolOutput
+from ..currency import decimals
 from ..llm.base import ChatMessage, ToolSpec, Usage, require_complete
 from ..llm.registry import build_model, resolve_choice
 from .resolve import fmt_value
@@ -113,6 +114,7 @@ def run_checks(model: dict[str, Any]) -> list[dict[str, Any]]:
 def review_text(model: dict[str, Any], checks: list[dict[str, Any]], max_rows: int = 80) -> str:
     lines = [f"FILE: {model['title']} ({model['kind']}); amounts in {model.get('currency') or 'the base currency'} "
              "unless stated."]
+    places = decimals(model.get("currency"))
     for sheet in model["sheets"]:
         lines.append(f"\nSHEET “{sheet['name']}”")
         for b in sheet["blocks"]:
@@ -121,7 +123,8 @@ def review_text(model: dict[str, Any], checks: list[dict[str, Any]], max_rows: i
             elif b["type"] == "kpis":
                 for it in b["items"]:
                     c = it["cell"]
-                    lines.append(f"KPI {c['a']}: {it['label']} = {fmt_value(c.get('v'), c['f'])} (formula: {c.get('e')})")
+                    lines.append(f"KPI {c['a']}: {it['label']} = {fmt_value(c.get('v'), c['f'], places)} "
+                                 f"(formula: {c.get('e')})")
             elif b["type"] == "table":
                 cols = " | ".join(f"{c['letter']} {c['label']} [{c['format']}"
                                   + (f", formula: {c['formula']}" if c.get("formula") else "") + "]"
@@ -132,7 +135,7 @@ def review_text(model: dict[str, Any], checks: list[dict[str, Any]], max_rows: i
                     rown = cells[0]["a"].rsplit("!", 1)[1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
                     vals = []
                     for c in cells:
-                        v = fmt_value(c.get("v"), c.get("f", "text"))
+                        v = fmt_value(c.get("v"), c.get("f", "text"), places)
                         tag = (f" [{c['s']}]" if c.get("s") else " [NO SOURCE]" if c.get("st") == "unverified" else "")
                         vals.append(v + tag)
                     lines.append(f"  row {rown}: " + " | ".join(vals))
@@ -155,7 +158,7 @@ def review_text(model: dict[str, Any], checks: list[dict[str, Any]], max_rows: i
     for s in model["sources"]:
         lines.append(f"{s['id']}: {s['title']} — {s.get('system') or ''}. {s.get('detail') or ''}"[:500])
     for c in model.get("calculations", []):
-        lines.append(f"{c['id']}: {c.get('e')} = {fmt_value(c.get('v'), c.get('f') or 'number')}")
+        lines.append(f"{c['id']}: {c.get('e')} = {fmt_value(c.get('v'), c.get('f') or 'number', places)}")
     if checks:
         lines.append("\nALREADY FLAGGED BY AUTOMATIC CHECKS")
         lines.extend(f"- {c['target']}: {c['title']}" for c in checks)

@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 from ..currency import half_unit
-from ..data.importer import guess_decimal_comma, parse_number
+from ..data.importer import _LONE_MARK, _figure_in, guess_decimal_comma, parse_number
 from ..errors import Invalid
 from ..files.limits import check_office_zip
 from .rules import norm
@@ -67,10 +67,17 @@ def _num(v: Any, decimal_comma: bool = False) -> float | None:
     return -value if negative else value
 
 
-def _decimal_comma(cells: list[Any], places: int) -> bool:
-    """Whether the amounts written as text have a decimal comma: one answer for the column, as for an import."""
+def _decimal_comma(cells: list[Any], places: int) -> tuple[bool, bool]:
+    """Whether the amounts written as text have a decimal comma, and whether the column settles it: one answer for the
+    column, as for an import."""
     found = [_FIGURE.fullmatch(v.strip()) for v in cells if isinstance(v, str)]
-    return guess_decimal_comma([[m["num"] for m in found if m]], places=places)[0]
+    return guess_decimal_comma([[m["num"] for m in found if m]], places=places)
+
+
+def _reads_both_ways(v: Any) -> bool:
+    """Whether an amount written as text is thousands or has three decimals, by which mark is the decimal one."""
+    m = _FIGURE.fullmatch(v.strip()) if isinstance(v, str) else None
+    return bool(m and ("," in m["num"] or "." in m["num"]) and _LONE_MARK.match(_figure_in(m["num"])))
 
 
 def _text(v: Any) -> str:
@@ -123,7 +130,8 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
     totals: list[dict[str, Any]] = []
     warnings: list[str] = []
     blank = 0
-    comma = _decimal_comma([row[amount_col] for row in rows[head + 1:] if amount_col < len(row)], places)
+    assumed = None
+    comma, settled = _decimal_comma([row[amount_col] for row in rows[head + 1:] if amount_col < len(row)], places)
     for r in range(head + 1, len(rows)):
         row = rows[r]
         cell = lambda c: row[c] if c is not None and c < len(row) else None  # noqa: E731
@@ -142,6 +150,8 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
                 warnings.append(f"{ref} has a formula with no saved result; open the file in Excel, save it and "
                                 "import it again.")
             continue
+        if places == 3 and not settled and assumed is None and (label or lines) and _reads_both_ways(raw):
+            assumed = {"written": raw.strip()[:40], "read": round(value, places), "cell": ref}
         if _is_total(label) or (not label and lines):
             totals.append({"label": label or "(no label)", "amount": value, "cell": ref})
             continue
@@ -151,7 +161,7 @@ def _lines(rows: list[list[Any]], refs: list[list[str]], found: tuple[int, int, 
         if len(lines) >= MAX_LINES:
             warnings.append(f"Only the first {MAX_LINES} lines were read.")
             break
-    return {"lines": lines, "totals": totals, "warnings": warnings}
+    return {"lines": lines, "totals": totals, "warnings": warnings, "assumed_figure": assumed}
 
 
 def _check(result: dict[str, Any], places: int) -> dict[str, Any]:

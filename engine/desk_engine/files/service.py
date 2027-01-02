@@ -8,6 +8,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from ..currency import decimals, half_unit
 from ..db import dumps, loads, new_id, now
 from ..errors import AppError, Conflict, Invalid, NotFound
 from .evidence import Evidence
@@ -233,7 +234,7 @@ class Files:
         data, _, _ = await self.download(ws_id, file_id, fmt, v["version"])
         evidence = Evidence.for_thread(self.engine, thread_id or v["file"]["thread_id"])
         fn = apply_xlsx if fmt == "xlsx" else apply_docx
-        new, log = await asyncio.to_thread(fn, data, ops, evidence)
+        new, log = await asyncio.to_thread(fn, data, ops, evidence, decimals(workspace.get("base_currency")))
         outline = await asyncio.to_thread(outline_xlsx if fmt == "xlsx" else outline_docx, new)
         self.engine.admit(ws_id, len(new), GENERATED)      # before the version exists, so a refusal leaves none
         version, ts = v["version"] + 1, now()
@@ -366,7 +367,8 @@ class Files:
         cell = find_cell(model, address)
         if cell is None:
             raise NotFound("No such cell in this file.")
-        out: dict[str, Any] = {"cell": cell, "display": fmt_value(cell.get("v"), cell.get("f", "text"))}
+        display = fmt_value(cell.get("v"), cell.get("f", "text"), decimals(model.get("currency")))
+        out: dict[str, Any] = {"cell": cell, "display": display}
         if cell.get("s"):
             out["source"] = next((s for s in model["sources"] if s["id"] == cell["s"]), None)
         if cell.get("d"):
@@ -489,6 +491,7 @@ def find_cell(model: dict[str, Any], address: str) -> dict[str, Any] | None:
 def changes(before: dict[str, Any], after: dict[str, Any], limit: int = 200) -> list[dict[str, Any]]:
     """Figures that changed between two versions, matched by address."""
     old = {c["a"]: c for c in iter_cells(before) if c.get("st") != "label"}
+    smallest = half_unit(decimals(after.get("currency")))
     out = []
     for c in iter_cells(after):
         if c.get("st") == "label":
@@ -498,7 +501,7 @@ def changes(before: dict[str, Any], after: dict[str, Any], limit: int = 200) -> 
             continue
         a, b = p.get("v"), c.get("v")
         if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-            if abs(a - b) > 0.005:
+            if abs(a - b) > (smallest if c.get("f") in {"money", "number"} else 0.005):
                 out.append({"a": c["a"], "before": a, "after": b, "f": c.get("f")})
         elif a != b:
             out.append({"a": c["a"], "before": a, "after": b, "f": c.get("f")})

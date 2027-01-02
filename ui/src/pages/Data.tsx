@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { del, download, get, patch, post, upload } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
+import { decimals } from "../lib/currency";
 import { fmtNumber, fmtRelative } from "../lib/format";
 import { DataTable } from "../components/charts";
 import { Comments } from "../components/comments";
@@ -161,7 +162,7 @@ function ImportWizard({ onClose, onDone }: { onClose: () => void; onDone: (id: s
               <div className="small muted">{fmtNumber(preview.row_count, 0)}{" "}{tr("rows. Column types:")}{" "}
                 {preview.columns.map((c: any) => `${c.name} (${c.type})`).join(", ")}</div>
               <DataTable columns={preview.columns.map((c: any) => ({ key: c.key, label: c.name, format: c.type === "number" ? "number" : c.type }))}
-                rows={preview.rows} maxHeight={300} />
+                rows={preview.rows} currency={ws.base_currency} maxHeight={300} />
             </>
           )}
         </div>
@@ -191,13 +192,13 @@ function DatasetView({ id }: { id: string }): ReactNode {
         </>} />
       <div className="kpis" style={{ marginBottom: 16 }}>
         {d.data.summary.columns.filter((c: any) => c.type === "number").slice(0, 4).map((c: any) => (
-          <div className="kpi" key={c.name}><div className="label">{tr("Total")}{" "}{c.name}</div><div className="value">{fmtNumber(c.total)}</div></div>
+          <div className="kpi" key={c.name}><div className="label">{tr("Total")}{" "}{c.name}</div><div className="value">{fmtNumber(c.total, decimals(ws.base_currency))}</div></div>
         ))}
         {d.data.summary.columns.filter((c: any) => c.type === "date").slice(0, 1).map((c: any) => (
           <div className="kpi" key={c.name}><div className="label">{c.name}{" "}{tr("range")}</div><div className="value" style={{ fontSize: 16 }}>{c.mn}{" "}{tr("to")}{" "}{c.mx}</div></div>
         ))}
       </div>
-      <DataTable columns={cols} rows={d.data.rows} maxHeight={560} />
+      <DataTable columns={cols} rows={d.data.rows} currency={ws.base_currency} maxHeight={560} />
       <div className="spread" style={{ marginTop: 8 }}>
         <span className="small muted">{tr("Rows")}{" "}{offset + 1}–{offset + d.data.rows.length}{" "}{tr("of")}{" "}{fmtNumber(ds.row_count, 0)}</span>
         <span className="row">

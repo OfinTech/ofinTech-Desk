@@ -110,7 +110,7 @@ export function Tests({ agent, open, onOpen, stamp }: { agent: Agent; open: stri
 
 /** An amount too small for two decimals is written with the ones it has, and not as nothing. */
 function amount(v: number, currency: string): string {
-  return v > 0 && v < 0.005 ? `${fmtNumber(v, 6)} ${currency}` : fmtMoney(v, currency);
+  return v > 0 && v < 0.005 ? `${fmtNumber(v, 6)} ${currency}` : fmtMoney(v, currency, 2);
 }
 
 /** What a month of the newest version would cost, worked out from its tests. It is shown before the agent is
@@ -140,7 +140,7 @@ export function Estimated({ agent, stamp = "" }: { agent: Agent; stamp?: string 
           {tr("An estimate, not a figure from your books.")}{" "}
           {filled(tr("Tests of version {version} it rests on: {n}, with the model {model}."), { version: e.version, n: e.tests, model: e.model || "—" })}{leftOut}
           {money && <>{" "}{filled(tr("Rate for a million tokens, entered from {date}: {in} in, {out} out."), { date: fmtDate(money.rate.effective_from),
-            in: fmtMoney(money.rate.input_per_m, money.currency), out: fmtMoney(money.rate.output_per_m, money.currency) })}</>}{" "}
+            in: fmtMoney(money.rate.input_per_m, money.currency, 2), out: fmtMoney(money.rate.output_per_m, money.currency, 2) })}</>}{" "}
           {tr("A real run may use more: a test only stands in for some abilities, and nobody asks it for changes.")}</p>
       </>}
     </div>
@@ -321,7 +321,7 @@ function TestPanel({ agentId, runId, mayStop, onClose, onSettled }: { agentId: s
               in: fmtNumber(d.cost.tokens.input_tokens, 0), out: fmtNumber(d.cost.tokens.output_tokens, 0) })}
             {seconds !== null && <>{" "}{tr("Time taken: {n} s.", { n: fmtNumber(seconds, 1) })}</>}</p>
           <p className="small muted" style={{ margin: "2px 0 0" }}>{d.cost.money
-            ? filled(tr("Cost at the rate entered for this model: {amount}."), { amount: fmtMoney(d.cost.money.amount, d.cost.money.currency) })
+            ? filled(tr("Cost at the rate entered for this model: {amount}."), { amount: fmtMoney(d.cost.money.amount, d.cost.money.currency, 2) })
             : tr("No rate is entered for this model, so what the test cost is not stated.")}</p>
         </div>
       )}

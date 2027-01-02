@@ -103,7 +103,7 @@ because the ledger holds nothing earlier; a balance taken from a balance sheet b
 `difference`. Of one day, documents are read before payments, wherever they are in the file. A payment that found no
 open document stays unapplied, also when a later document is raised, so that
 document still ages and can be listed as moved although the party owes nothing net. Amounts keep the decimals of
-the workspace currency, three for KWD, BHD, JOD and OMR; the page still shows two. Where rounding alone would miss the
+the workspace currency, three for KWD, BHD, JOD and OMR. Where rounding alone would miss the
 sum by one in the last decimal, that one is put on the figure that was rounded furthest.
 
 **Year in review** (`GET …/review`) shows the same ledger's year as cards made to be shared, each figure with the

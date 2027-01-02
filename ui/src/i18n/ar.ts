@@ -906,6 +906,7 @@ const d: Record<string, string> = {
   "Budget line": "بند الموازنة",
   "Budget lines": "بنود الموازنة",
   "Budget read from {0}": "تمت قراءة الموازنة من {0}",
+  "It is not clear from this file whether the comma or the point is the decimal mark. {0} in {1} was read as {2}. Check the amounts.": "لا يتضح من هذا الملف هل الفاصلة أم النقطة هي العلامة العشرية. قُرئ {0} في {1} على أنه {2}. راجع المبالغ.",
   "Budget runs out": "موعد نفاد الموازنة",
   "Cash paid": "النقد المدفوع",
   "Cash paid (cumulative)": "النقد المدفوع (تراكمي)",

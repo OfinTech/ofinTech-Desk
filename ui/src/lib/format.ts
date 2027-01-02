@@ -1,5 +1,6 @@
 // Number, money and date formatting with the user's locale and the workspace currency.
 
+import { decimals } from "./currency";
 import { locale as uiLocale } from "./i18n";
 
 /** The locale numbers and dates are written in: the interface language's, with Western digits in every language.
@@ -27,11 +28,13 @@ export function fmtFixed(v: unknown, digits = 2): string {
   return new Intl.NumberFormat(locales(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 }
 
-export function fmtMoney(v: unknown, currency?: string): string {
+/** An amount with its currency. `digits` is given when it is shown without the currency's sign, or when it is not an
+ *  amount of the books: what a model costs has two decimals in every currency. */
+export function fmtMoney(v: unknown, currency?: string, digits = decimals(currency)): string {
   if (v === null || v === undefined || v === "") return "—";
   const n = typeof v === "number" ? v : Number(v);
   if (!Number.isFinite(n)) return String(v);
-  const opts: Intl.NumberFormatOptions = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  const opts: Intl.NumberFormatOptions = { minimumFractionDigits: digits, maximumFractionDigits: digits };
   if (currency && /^[A-Z]{3}$/.test(currency)) {
     try {
       return new Intl.NumberFormat(locales(), { ...opts, style: "currency", currency, currencySign: "accounting" }).format(n);
@@ -90,19 +93,31 @@ export function fmtRelative(ts: number | null | undefined): string {
   return fmtDateTime(ts);
 }
 
+/** A cell of a table. The currency sets the decimals and is not written: the amounts of a column share one. */
 export function formatCell(v: unknown, format: string | undefined, currency?: string): string {
   if (v === null || v === undefined) return "—";
   switch (format) {
-    case "money": return fmtMoney(v, undefined);
+    case "money": return fmtMoney(v, undefined, decimals(currency));
     case "percent": return fmtPercent(v);
-    case "number": return fmtNumber(v);
+    case "number": return fmtNumber(v, decimals(currency));
     case "exact": return fmtNumber(v, 12);   // rounded by the engine already: 0.00375 is not 0
     case "date": return fmtDate(v);
     case "days": return `${fmtNumber(v, 1)} days`;
     case "ratio": return fmtNumber(v, 2);
     default: return typeof v === "number" ? fmtNumber(v) : String(v);
   }
-  void currency;
+}
+
+/** A figure of a workbook or a report, as the Excel number formats show it: an amount always with all the decimals of
+ *  the file's currency and in brackets when negative, another number with a third one only when it has it. */
+export function fmtFig(v: any, f?: string, currency?: string): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (typeof v !== "number") return String(v);
+  if (f === "percent") return fmtPercent(v);
+  if (f === "integer") return fmtNumber(v, 0);
+  const most = decimals(currency);
+  const shown = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: f === "money" ? most : 2, maximumFractionDigits: most });
+  return f === "money" && v < 0 ? `(${shown(-v)})` : shown(v);
 }
 
 export function isNegative(v: unknown): boolean {

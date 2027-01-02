@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { del, get, patch, post, put } from "../lib/api";
 import { can, useApp, wsPath } from "../lib/app";
+import { decimals, halfUnit } from "../lib/currency";
 import { fmtDate, fmtFixed, fmtMoney, fmtNumber, fmtPercent } from "../lib/format";
 import { Chart } from "../components/charts";
 import { Confirm, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHead, go, useAction, useLoad } from "../components/ui";
@@ -68,7 +69,7 @@ function fmtKpi(v: number | null | undefined, unit: string, cur: string): string
 function fmtDelta(v: number | null, p: number | null, unit: string, cur: string): string {
   if (v === null || p === null) return "";
   const d = v - p;
-  const tiny = unit === "percent" ? 0.0005 : unit === "days" ? 0.5 : unit === "months" ? 0.05 : unit === "ratio" ? 0.005 : 0.005;
+  const tiny = unit === "percent" ? 0.0005 : unit === "days" ? 0.5 : unit === "months" ? 0.05 : unit === "money" ? halfUnit(cur) : 0.005;
   if (Math.abs(d) < tiny) return "±0";
   const sign = d > 0 ? "+" : "−";
   if (unit === "percent") return `${sign}${fmtNumber(Math.abs(d) * 100, 1)} ${tr("pts")}`;
@@ -102,7 +103,7 @@ function Spark({ values }: { values: (number | null)[] }): ReactNode {
   return <svg className="spark" viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><path d={d} /><circle cx={(li / n) * w} cy={y(lv)} r={2.5} /></svg>;
 }
 
-function DataNotes({ d }: { d: any }): ReactNode {
+function DataNotes({ d, cur }: { d: any; cur: string }): ReactNode {
   const unconfirmed = d.roles.accounts - d.roles.confirmed;
   return (
     <div className="row wrap small muted" style={{ gap: 14, marginBottom: 14 }}>
@@ -110,7 +111,7 @@ function DataNotes({ d }: { d: any }): ReactNode {
       <a href="#/analysis/roles">{unconfirmed ? tr("{0} of {1} account roles not yet confirmed", { 0: unconfirmed, 1: d.roles.accounts })
         : tr("All account roles confirmed")}</a>
       {d.plan ? <span>{tr("Plan: {0}", { 0: `${d.plan.name} · ${d.plan.scenario} v${d.plan.version}` })}</span> : null}
-      {!d.balance.balanced && <span className="tag red">{tr("The ledger does not balance ({0})", { 0: fmtNumber(d.balance.difference) })}</span>}
+      {!d.balance.balanced && <span className="tag red">{tr("The ledger does not balance ({0})", { 0: fmtNumber(d.balance.difference, decimals(cur)) })}</span>}
       {d.opening?.source === "balance_sheet" && d.opening.unmatched_accounts > 0 &&
         <span className="tag amber">{tr("{0} balance-sheet accounts have no opening balance", { 0: d.opening.unmatched_accounts })}</span>}
     </div>
@@ -132,7 +133,7 @@ function Scorecard(): ReactNode {
   return (
     <>
       <div className="spread" style={{ marginBottom: 6 }}>
-        <DataNotes d={d} />
+        <DataNotes d={d} cur={cur} />
         <div className="row">
           {d.ledgers.length > 1 && can(ws, "admin") && <select className="select" style={{ width: 240 }} aria-label={tr("General ledger")} value={d.ledger.id}
             onChange={async (e) => { await put(wsPath(ws, "/analysis/ledger"), { dataset_id: e.target.value }); setMonth(""); data.reload(); }}>
@@ -211,8 +212,8 @@ function KpiModal({ id, month, cur, onClose, onSaved }: { id: string; month: str
           <thead><tr><th>{tr("Part")}</th><th className="num">{tr("Value in {0}", { 0: d.data.month })}</th><th>{tr("Largest accounts")}</th></tr></thead>
           <tbody>{d.data.parts.map((p: any) => (
             <tr key={p.name}><td><code dir="ltr">{p.name}</code><div className="xs muted">{p.kind === "kpi" ? kpiName({ id: p.name, name: p.description }) : p.description}</div></td>
-              <td className="num">{p.value === null ? "—" : fmtNumber(p.value)}</td>
-              <td className="small">{p.accounts.slice(0, 5).map((a: any) => <div key={a.key} className="spread"><span>{a.account}</span><span className="num">{fmtNumber(a.amount)}</span></div>)}</td></tr>))}</tbody>
+              <td className="num">{p.value === null ? "—" : fmtNumber(p.value, p.unit === "money" ? decimals(cur) : 2)}</td>
+              <td className="small">{p.accounts.slice(0, 5).map((a: any) => <div key={a.key} className="spread"><span>{a.account}</span><span className="num">{fmtNumber(a.amount, decimals(cur))}</span></div>)}</td></tr>))}</tbody>
         </table>
         {admin && f && <div className="grid2">
           <Field label={k.direction === "up" ? tr("Target (at least)") : tr("Target (at most)")} hint={k.unit === "percent" ? tr("As a fraction: 0.25 for 25%.") : undefined}>
@@ -300,7 +301,7 @@ function RolesView(): ReactNode {
                   {options.map((r) => <option key={r} value={r}>{tr(ROLE_NAMES[r])}{r === a.suggested ? ` (${tr("suggested")})` : ""}</option>)}</select> : tr(ROLE_NAMES[value])}</td>
                 <td className="small">{a.confirmed ? <span className="tag green">{tr("confirmed")}</span> : <span className="tag amber">{tr("suggested")}</span>}
                   {a.confirmed_by ? <span className="xs muted"> {a.confirmed_by}</span> : null}</td>
-                <td className="num">{fmtNumber(a.debit)}</td><td className="num">{fmtNumber(a.credit)}</td></tr>);
+                <td className="num">{fmtNumber(a.debit, decimals(ws.base_currency))}</td><td className="num">{fmtNumber(a.credit, decimals(ws.base_currency))}</td></tr>);
           })}</tbody>
         </table>
       </div>

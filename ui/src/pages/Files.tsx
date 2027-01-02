@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { del, download, get, patch, post, upload } from "../lib/api";
 import { can, useApp, wsPath, type Workspace } from "../lib/app";
 import { editionName, filesTop } from "../lib/edition";
-import { fmtDateTime, fmtNumber, fmtPercent, fmtRelative } from "../lib/format";
+import { fmtDateTime, fmtFig, fmtNumber, fmtRelative } from "../lib/format";
 import { DataTable } from "../components/charts";
 import { Comments } from "../components/comments";
 import { Confirm, Empty, ErrorBox, Icon, Loading, Modal, PageHead, StatusTag, go, query, useAction, useLoad } from "../components/ui";
@@ -12,17 +12,6 @@ type Cell = { v?: any; f?: string; st?: string; x?: string; e?: string; s?: stri
 type Finding = { id: string; target: string; severity: "high" | "medium" | "low"; title: string; body: string;
   origin: "check" | "reviewer"; status: "open" | "resolved" | "dismissed"; decided_by_name?: string };
 type Selection = { kind: "cell"; a: string } | { kind: "source"; s: string } | { kind: "calc"; c: string } | { kind: "para"; id: string };
-
-export function fmtFig(v: any, f?: string): string {
-  if (v === null || v === undefined || v === "") return "";
-  if (typeof v !== "number") return String(v);
-  if (f === "percent") return fmtPercent(v);
-  if (f === "integer") return fmtNumber(v, 0);
-  // the same display as the Excel number formats: two decimals, negatives in brackets for money
-  const two = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (f === "money" && v < 0) return `(${two(-v)})`;
-  return two(v);
-}
 
 const SEV: Record<string, string> = { high: "red", medium: "amber", low: "blue" };
 
@@ -322,7 +311,7 @@ function FileView({ id }: { id: string }): ReactNode {
           </div>
           {tab === "__report" ? <ReportView model={model} sel={sel} onSelect={setSel} openByTarget={openByTarget} />
             : model.sheets.filter((s: any) => s.name === tab).map((s: any) => (
-              <SheetView key={s.name} sheet={s} sel={sel} onSelect={setSel} openByTarget={openByTarget} />))}
+              <SheetView key={s.name} sheet={s} currency={model.currency} sel={sel} onSelect={setSel} openByTarget={openByTarget} />))}
           <p className="xs muted legend-line">
             <span className="fig-key sourced">{tr("Blue")}</span>{" "}{tr("figures are inputs traced to a source,")}{" "}
             <span className="fig-key computed">{tr("black")}</span>{" "}{tr("ones are live formulas,")}{" "}
@@ -346,7 +335,7 @@ function cellClass(c: Cell, selected: boolean, flagged: boolean): string {
   return ["fig", c.st || "", selected ? "selected" : "", flagged ? "flagged" : "", c.f && c.f !== "text" ? "num" : ""].join(" ");
 }
 
-function SheetView({ sheet, sel, onSelect, openByTarget }: { sheet: any; sel: Selection | null;
+function SheetView({ sheet, currency, sel, onSelect, openByTarget }: { sheet: any; currency?: string; sel: Selection | null;
   onSelect: (s: Selection) => void; openByTarget: Record<string, Finding[]> }): ReactNode {
   const selected = sel?.kind === "cell" ? sel.a : null;
   return (
@@ -362,7 +351,7 @@ function SheetView({ sheet, sel, onSelect, openByTarget }: { sheet: any; sel: Se
                 <button key={it.cell.a} className={"kpi kpi-btn" + (selected === it.cell.a ? " selected" : "")}
                   onClick={() => onSelect({ kind: "cell", a: it.cell.a })}>
                   <div className="label">{it.label}</div>
-                  <div className="value">{fmtFig(it.cell.v, it.cell.f) || "—"}</div>
+                  <div className="value">{fmtFig(it.cell.v, it.cell.f, currency) || "—"}</div>
                   <div className="xs muted">{it.cell.a.split("!")[1]}{" "}{tr("· formula")}</div>
                 </button>))}
             </div>
@@ -385,7 +374,7 @@ function SheetView({ sheet, sel, onSelect, openByTarget }: { sheet: any; sel: Se
                     <td className="rowno">{rowNo}</td>
                     {cells.map((c, ci) => {
                       const clickable = c.st && c.st !== "label" && c.st !== "empty";
-                      const text = fmtFig(c.v, c.f);
+                      const text = fmtFig(c.v, c.f, currency);
                       const flagged = !!(c.a && openByTarget[c.a]);
                       return (
                         <td key={ci} className={c.f && c.f !== "text" ? "num" : ""}>
@@ -447,7 +436,7 @@ function ReportView({ model, sel, onSelect, openByTarget }: { model: any; sel: S
                     {openByTarget[it.id].length}</button>}</li>))}</ul>;
             }
             const t = tables[b.table];
-            return t ? <div key={bi} className="report-table"><SheetView sheet={{ blocks: [t] }} sel={sel} onSelect={onSelect}
+            return t ? <div key={bi} className="report-table"><SheetView sheet={{ blocks: [t] }} currency={model.currency} sel={sel} onSelect={onSelect}
               openByTarget={openByTarget} /></div> : null;
           })}
         </section>
@@ -519,7 +508,7 @@ function Overview({ data, findings, onTarget, onDecide, editor }: { data: any; f
           {data.changes.length === 0 ? <p className="small muted">{tr("No figure changed.")}</p> : (
             <ul className="changes">{data.changes.slice(0, 40).map((c: any) => (
               <li key={c.a}><button className="linklike xs" onClick={() => onTarget(c.a)}>{c.a}</button>
-                <span className="xs"> {fmtFig(c.before, c.f)} → <strong>{fmtFig(c.after, c.f)}</strong></span></li>))}</ul>
+                <span className="xs"> {fmtFig(c.before, c.f, data.model.currency)} → <strong>{fmtFig(c.after, c.f, data.model.currency)}</strong></span></li>))}</ul>
           )}
         </div>
       )}
@@ -553,7 +542,7 @@ function Evidence({ id, version, model, sel, findings, onClose, onDecide, editor
   }
   if (sel.kind === "calc") {
     const c = (model.calculations || []).find((x: any) => x.id === sel.c);
-    return <div className="stack">{head(fmtFig(c?.v, c?.f) || "—", `Calculation ${sel.c}`)}
+    return <div className="stack">{head(fmtFig(c?.v, c?.f, model.currency) || "—", `Calculation ${sel.c}`)}
       {c && <><div className="formula">{c.e}</div><code className="excel">{c.x}</code>
         <p className="xs muted">{tr("Calculated from the workbook's cells; the Sources sheet of the Excel file holds the same formula.")}</p></>}</div>;
   }
@@ -587,7 +576,7 @@ function Evidence({ id, version, model, sel, findings, onClose, onDecide, editor
           <p className="xs muted">{d.rows.total_rows}{" "}{tr("row")}{d.rows.total_rows === 1 ? "" : "s"}{" "}{tr("in “")}{d.rows.dataset.name}”
             {d.rows.total_rows > d.rows.rows.length ? `, first ${d.rows.rows.length} shown` : ""}
             {d.rows.exact === false ? tr(". The period filter is approximate for weekly groups.") : "."}</p>
-          <DataTable columns={d.rows.columns} rows={d.rows.rows} maxHeight={300} />
+          <DataTable columns={d.rows.columns} rows={d.rows.rows} currency={model.currency} maxHeight={300} />
         </div>
       )}
       {d.rows_error && <div className="notice warn xs">{d.rows_error}</div>}

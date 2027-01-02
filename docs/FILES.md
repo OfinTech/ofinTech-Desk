@@ -27,6 +27,20 @@ figure carries a marker:
 Literal numbers in the text are traced the same way as typed inputs, and highlighted with a Word comment when they
 have no source.
 
+**Decimals.** A file keeps the currency it was built in. In KWD, BHD, JOD and OMR an amount always shows three
+decimals (`400.250`), and another number shows its third only when it has one; whole numbers, percentages and dates are
+as in any other currency. In these four currencies a figure is also traced more closely:
+
+- an amount in a table must agree with its source to the fils, so 400.25 is not 400.253;
+- another number, and a number written into a workbook someone uploaded, must agree to three decimals when it has a
+  third one, and to two when it does not;
+- a figure written in the text of a report or in a Word document must agree to the decimals it is written with:
+  `400.250` is traced to three, `400.25` to two;
+- whole numbers, percentages and short forms such as `1.25m` are traced as in any other currency.
+
+Everything in the other currencies is shown with two decimals and traced to the cent. A new version lists an amount or a
+number that changed by one fils.
+
 **Figures read outside a conversation.** Code that builds a file from figures it read itself (a scheduled job, an
 edition's own workflow) passes those results to `Files.create(..., evidence=Evidence.from_results(results))`.
 Each result is the tool's name, its arguments, what it returned and when it was read; a typed figure found in them
