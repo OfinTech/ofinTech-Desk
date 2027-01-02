@@ -30,9 +30,14 @@ Zoho Books is not covered yet. Use the Open Accounting Connector or the template
 other numbers in the first 500 rows of the file. With a decimal comma among them (`12,5`, `1.234,50`), points between
 the thousands, or semicolons between the fields, `12,500` is twelve and a half. Otherwise it is twelve thousand five
 hundred. `1.000` is one thousand, unless a number such as `0.750` or `1,250.500` shows three decimals after a point and
-no plain number has a decimal comma. The preview shows the result, and **Decimal separator** overrides it. The assistant
-imports attachments and Drive files without a preview; when nothing in the file settles it, its reply says how the first
-such number was read.
+no plain number has a decimal comma. In a workspace in KWD, BHD, JOD or OMR, `400.253` counts as a number with three
+decimals, unless a number in the file has a decimal comma, with a currency or without. With semicolons between the
+fields, such numbers and others with a decimal point are weighed there against the ones like `12,500`: the larger number
+wins, the point when they are equal, and the preview always warns. The preview shows the result, and **Decimal
+separator** overrides it. When nothing in the file settles it, or the numbers that read two ways outvoted the ones that
+do not, the preview says how the first such number was read. The assistant imports attachments and Drive files without a
+preview, so its reply says the same. A cost centre's budget in Word, or in text cells, is read by the same rules,
+without the warning.
 
 General-ledger columns, in this order: `Date`, `Entry`, `Type`, `Account code`, `Account`, `Account class`,
 `Debit`, `Credit`, `Description`, `Party`, `Cost centre tags`.

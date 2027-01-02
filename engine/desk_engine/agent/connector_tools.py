@@ -8,6 +8,7 @@ from typing import Any
 from ..connectors.accounting import ACCOUNTING_PROVIDERS, client_for, default_period, sync_connection, with_aging
 from ..connectors.google import GoogleClient, build_raw_email
 from ..connectors.oauth import get_connection
+from ..currency import decimals
 from ..data import importer, store
 from .tools import ToolContext, ToolOutput, registry, schema, table_block, table_text
 
@@ -195,7 +196,7 @@ async def _import_bytes(ctx: ToolContext, content: bytes, filename: str, name: s
                         source: str, ref: dict[str, Any]) -> ToolOutput:
     tables = importer.read_workbook(content, filename)
     table = next((t for t in tables if sheet and t.name.lower() == sheet.lower()), tables[0])
-    shaped = importer.shape(table)
+    shaped = importer.shape(table, places=decimals(ctx.workspace.get("base_currency")))
     ds = store.create_dataset(ctx.engine, ctx.ws_id, name=name or f"{filename.rsplit('.', 1)[0]} · {shaped.name}",
                               source=source, columns=[c.to_dict() for c in shaped.columns], rows=shaped.rows,
                               source_ref=ref, created_by=ctx.user_id)
@@ -206,8 +207,8 @@ async def _import_bytes(ctx: ToolContext, content: bytes, filename: str, name: s
         text += f". Other sheets not imported: {', '.join(others)}"
     if shaped.assumed:                 # the Data page shows a preview before it imports; here nobody has seen one
         written, read = shaped.assumed
-        text += (f". Nothing in the file shows which mark is the decimal one: “{written}” was read as {read:g}. Tell the "
-                 "user; if that is wrong, import the file on the Data page with the decimal separator set")
+        text += (f". It is not clear from the file which mark is the decimal one: “{written}” was read as {read:g}. "
+                 "Tell the user; if that is wrong, import the file on the Data page with the decimal separator set")
     return ToolOutput(text, [{"type": "link", "kind": "dataset", "id": ds["id"], "label": ds["name"]}],
                       {"dataset_id": ds["id"]})
 
