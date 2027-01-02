@@ -525,11 +525,11 @@ class Tool(unittest.TestCase):
         self.assertIn("Could not be worked out: Standing payments", text)
 
     def test_a_floor_terms_and_a_month_the_ledger_does_not_cover(self) -> None:
-        self.assertIn("The balance first falls below the floor of 60,000.00 in week 8 (2026-12-20 to 2026-12-26), which "
+        self.assertIn("The balance first falls below the floor of “60,000.00” in week 8 (2026-12-20 to 2026-12-26), which "
                       "ends at 58,000.00.", self.call({"floor": 60000}).for_model())
         out = self.call({"floor": 60000, "customer_terms_days": 120})
         # 81,500 - 3,000 = 78,500; - 9,500 = 69,000; + 12,000 - 6,000 = 75,000; - 22,000 = 53,000 in week 4
-        self.assertIn("The balance first falls below the floor of 60,000.00 in week 4 (2026-11-22 to 2026-11-28), which "
+        self.assertIn("The balance first falls below the floor of “60,000.00” in week 4 (2026-11-22 to 2026-11-28), which "
                       "ends at 53,000.00.", out.for_model())
         self.assertIn("3 placed by terms of 120 days", out.for_model())
         self.assertIn("18,000.00 falls after week 13 and is not in the weeks.", out.for_model())

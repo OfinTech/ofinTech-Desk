@@ -632,7 +632,7 @@ class Agent:
                     name = call.name if call else ""
                     if name in ECHO_TOOLS:
                         continue
-                    content = without_echo(m.content, call.arguments) if call else m.content
+                    content = without_echo(m.content, call.arguments, name) if call else m.content
                     if name == "search_workspace":
                         found, heard, kept, filed = what_a_search_read(content)
                         read.append(found)

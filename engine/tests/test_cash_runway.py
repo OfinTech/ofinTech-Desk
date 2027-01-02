@@ -107,14 +107,14 @@ class Burning(Base):
 
     def test_a_hire_money_raised_and_both_together(self) -> None:
         hire = self.call({"changes": [{"kind": "cost_added", "amount": 20000, "label": "two engineers"}]})
-        self.assertIn("With a cost of 20,000.00 a month added (two engineers): burn 50,000.00 a month, cash 150,000.00, "
+        self.assertIn("With a cost of “20,000.00” a month added (“two engineers”): burn 50,000.00 a month, cash 150,000.00, "
                       "which lasts 3.0 months and runs out in 2027-01.", hire.for_model())
         self.assertIn("That is 2.0 months sooner.", hire.for_model())
         raised = self.call({"changes": [{"kind": "cash_in", "amount": 150000}]}).data["scenario"]
         self.assertEqual((raised["cash"], raised["burn"], raised["months_left"], raised["runs_out"], raised["months_change"]),
                          (300000.0, 30000.0, 10.0, "2027-08", 5.0))
         both = self.call({"changes": [{"kind": "cost_added", "amount": 20000}, {"kind": "cash_in", "amount": 150000}]})
-        self.assertIn("With a cost of 20,000.00 a month added; 150,000.00 received once: burn 50,000.00 a month, cash "
+        self.assertIn("With a cost of “20,000.00” a month added; “150,000.00” received once: burn 50,000.00 a month, cash "
                       "300,000.00, which lasts 6.0 months and runs out in 2027-04.", both.for_model())
         self.assertIn("That is 1.0 months later.", both.for_model())
         # the figures as they stand are still given first, unchanged
