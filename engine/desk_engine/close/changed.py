@@ -11,6 +11,8 @@ notice. The close itself is not touched: its figures stay as they were prepared 
 * **An account with a code may be renamed** without its entries counting as changed.
 * **A month outside what the ledger covers** is told as such. A sync reads the last 24 months, so an old month drops
   out of it one day, and that is not the same as somebody removing its entries.
+* **A synced or pushed ledger that gains or loses its third decimal** is compared to two decimals that one time. Its
+  ``source_ref`` says how many decimals its lines were saved with (``places``; two when it says nothing).
 """
 
 from __future__ import annotations
@@ -90,12 +92,23 @@ def read(c: sqlite3.Connection, table: str, months: dict[str, str], before: Side
     return Side(first, last, {_account(*a) for a in accounts}, {m: {_s(e) for e in found} for m, found in entries.items()}, rows)
 
 
-def _by_month(rows: Counter[tuple[Any, ...]], names: dict[Account, Account]) -> dict[str, Counter[Line]]:
+def _compared_to(was: dict[str, Any], now: dict[str, Any]) -> int:
+    """The decimals two versions of a ledger are compared to, from their ``source_ref``: three, and two when one of them
+    was saved with two decimals and the other with three."""
+    return 3 if was.get("places", 2) == now.get("places", 2) else 2
+
+
+def _by_month(rows: Counter[tuple[Any, ...]], names: dict[Account, Account], places: int = 3) -> dict[str, Counter[Line]]:
     """Lines as they are compared, by month; an account goes by the name in ``names`` when it has one there."""
     out: dict[str, Counter[Line]] = defaultdict(Counter)
     for (day, entry, code, name, cls, debit, credit, text, party), times in rows.items():
         account = _account(code, name, cls)
-        out[day[:7]][(_s(entry), day[:10], names.get(account, account), round((debit or 0) - (credit or 0), 3),
+        debit, credit = debit or 0, credit or 0
+        if places == 2:             # each side by itself, as a ledger with two decimals was saved
+            debit, credit = round(debit, 2), round(credit, 2)
+            if not debit and not credit:
+                continue            # less than half a cent: some connectors leave such a line out at two decimals
+        out[day[:7]][(_s(entry), day[:10], names.get(account, account), round(debit - credit, places),
                       _s(text), _s(party))] += times
     return out
 
@@ -167,9 +180,10 @@ def compare(before: Counter[Line], after: Counter[Line], had: set[str | None], h
 
 
 def record(engine: Engine, c: sqlite3.Connection, ws_id: str, ds: dict[str, Any], table: str, runs: dict[str, str],
-           old: Side, user_id: str | None) -> list[dict[str, Any]]:
+           old: Side, user_id: str | None, source_ref: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Compares the closed months with the lines now in ``table`` and writes a notice and an audit entry for each one
-    that changed, in the caller's transaction. Returns their totals, for ``tell`` and for whoever imported."""
+    that changed, in the caller's transaction. Returns their totals, for ``tell`` and for whoever imported. ``ds`` is the
+    dataset as it was; ``source_ref`` is the one the new lines came with, when they came with one."""
     new = read(c, table, runs, old)
     if not old.rows and not new.rows:
         return []
@@ -177,7 +191,8 @@ def record(engine: Engine, c: sqlite3.Connection, ws_id: str, ds: dict[str, Any]
                                             "dataset_id = ?", (ws_id, ds["id"]))}
     places = decimals(c.execute("SELECT base_currency FROM workspaces WHERE id = ?", (ws_id,)).fetchone()[0])
     names = renamed(old, new)
-    before, after = _by_month(old.rows, names), _by_month(new.rows, {})
+    to = _compared_to(ds["source_ref"], ds["source_ref"] if source_ref is None else source_ref)
+    before, after = _by_month(old.rows, names, to), _by_month(new.rows, {}, to)
     out = []
     for month, run_id in runs.items():
         if month not in before and month not in after:

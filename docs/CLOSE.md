@@ -374,6 +374,11 @@ How it is worked out:
 - A month that the new ledger does not reach is not called removed: the close says that the ledger no longer covers it.
   A sync reads the last 24 months, so an old month drops out one day. If the month comes back later there is nothing
   left to compare it with, and the close says that too.
+- In KWD, BHD, JOD and OMR, the first sync or push that saves three decimals over a ledger saved with two is compared to
+  two decimals. An amount that only gained its third decimal (400.25 that is now 400.253) is not a change; a new entry is,
+  and the notice of that one time gives its amounts to two decimals. From the next sync on, three fils are a change. The
+  same is done once when the workspace's currency changes from three decimals to two or back. A ledger file uploaded by
+  hand over another is compared as before.
 - The 200 entries with the largest effect are kept for each import and month. The totals count all of them.
 
 ## Close while you sleep

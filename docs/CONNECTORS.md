@@ -18,6 +18,11 @@ IDs and secrets can be:
 Each customer's tokens are encrypted and refreshed automatically. Rotated refresh tokens (QuickBooks, Xero) are
 stored as soon as they are issued. All connectors are **read-only**.
 
+**Decimals.** What a sync rounds, it rounds to the decimals of the workspace's base currency: three in KWD, BHD, JOD and
+OMR, two in every other. The third decimal is there only when the accounting system sends it; an amount that arrives as
+400.25 is shown as 400.250. Invoices and bills keep their own currency and the amounts they came with. After the base
+currency changes, the next sync brings the amounts with the new number of decimals.
+
 > **Desktop distribution note.** An OAuth client secret shipped inside a desktop app cannot be kept secret. For a
 > commercial release, run the connectors through the Team Server (or a small token-exchange service you host), or
 > let each customer register their own developer app. Each provider's review rules (below) apply to whichever app
@@ -95,7 +100,9 @@ What is read: the company (`site_info`), the accrual profit and loss by month, t
 invoices, journal accounts and posted journals (drafts are skipped). Expenses are written as positive amounts and a
 top-level category named as cost of sales is kept apart. Each journal account's class comes from where it sits in
 the balance sheet or the profit and loss, and its name for Bank, Receivable and Payable. Daftra's reference gives no
-totals for a purchase invoice; when they are not sent, the bill's balance is empty and it is not counted as open.
+totals for a purchase invoice; when they are not sent, the bill's balance is empty and it is not counted as open. When
+only the total and the paid amount are sent, the balance is the one less the other, to the decimals of the document's
+currency, or of the workspace's when the document names none.
 
 ## Odoo
 

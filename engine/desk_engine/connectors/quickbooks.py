@@ -109,7 +109,8 @@ ACCOUNT_CLASS = {"Bank": "Bank", "Accounts Receivable": "Receivable", "Other Cur
 GL_COLUMNS = "tx_date,txn_type,doc_num,name,memo,account_name,klass_name,dept_name,debt_amt,credit_amt,subt_nat_amount"
 
 
-def parse_general_ledger(report: dict[str, Any], accounts: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def parse_general_ledger(report: dict[str, Any], accounts: dict[str, dict[str, Any]],
+                         places: int = 2) -> list[dict[str, Any]]:
     """Rows of the GeneralLedger report, grouped under account sections. ``accounts`` maps account id and name to
     ``{"code", "class"}`` (from the Account query)."""
     keys: list[str] = []
@@ -140,7 +141,7 @@ def parse_general_ledger(report: dict[str, Any], accounts: dict[str, dict[str, A
             dr = to_float(cell(cells, "debt_amt").get("value"))
             cr = to_float(cell(cells, "credit_amt").get("value"))
             if dr is None and cr is None:
-                dr, cr = debit_credit(to_float(cell(cells, "subt_nat_amount").get("value")) or 0.0)
+                dr, cr = debit_credit(to_float(cell(cells, "subt_nat_amount").get("value")) or 0.0, places)
             dr, cr = dr or 0.0, cr or 0.0
             if not dr and not cr:
                 continue
@@ -236,6 +237,6 @@ class QuickBooksClient(HttpBase):
             report = await self._get("reports/GeneralLedger", {
                 "start_date": max(chunk, start).isoformat(), "end_date": last.isoformat(), "columns": GL_COLUMNS,
                 "accounting_method": "Accrual"})
-            lines.extend(parse_general_ledger(report, accounts))
+            lines.extend(parse_general_ledger(report, accounts, self.places))
             chunk = add_months(chunk, 3)
         return lines

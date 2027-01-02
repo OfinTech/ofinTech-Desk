@@ -35,6 +35,11 @@ To set it up, go to **Connections → Accounting → Other accounting system**. 
 Every amount is in the company's base currency, except on documents that state their own currency. Dates use the
 form `YYYY-MM-DD`.
 
+Send amounts with all the decimals your system has. Journal lines and the net profit are rounded to the decimals of the
+workspace's base currency: three in KWD, BHD, JOD and OMR, two in every other. The third decimal is there only when your
+system sends it, so an adapter that rounds to two loses it. The reference adapter rounds its profit and loss to two;
+change that for a currency with three.
+
 **Company**: `GET /v1/company` (pull) or `POST …/company` (push).
 
 ```json
@@ -156,6 +161,8 @@ How the ingest endpoints behave:
 
 - **Full replacement.** Each call replaces the whole data set of that kind for the connection. Send the full
   history you want to analyse, for example 24 months of profit and loss.
+- **Decimals.** Data is rounded when it arrives. Data pushed before OfinTech Desk kept three decimals, or before the
+  workspace's base currency changed, stays as it is until you send it again.
 - **Responses.**
 
   | Status | Meaning |

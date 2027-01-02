@@ -11,6 +11,9 @@ Canonical shapes produced by every connector:
   ``account_code``, ``account``, ``account_class`` (one of ``ACCOUNT_CLASSES``), ``debit``, ``credit``,
   ``description``, ``party``, ``tags`` (list of ``{"dimension", "value", "percent"}``: classes, tracking categories,
   analytic accounts, departments). Bank lines are the lines on accounts of class ``Bank``.
+
+An amount that is rounded here keeps the decimals of the workspace's base currency: three in BHD, JOD, KWD and OMR, two
+in every other.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx2 as httpx
 
+from ..currency import decimals
 from ..db import loads, now
 from ..errors import Invalid, UpstreamError
 from .oauth import TokenManager
@@ -55,6 +59,11 @@ COST_CLASSES = {"Cost of sales", "Expense", "Other expense"}
 INCOME_CLASSES = {"Income", "Other income"}
 
 
+def workspace_places(engine: Engine, workspace_id: str) -> int:
+    """The decimals of the workspace's base currency: what its accounting data is rounded to."""
+    return decimals(engine.db.scalar("SELECT base_currency FROM workspaces WHERE id = ?", (workspace_id,)))
+
+
 class HttpBase:
     """Authorised JSON requests with one retry after a token refresh and clear error messages."""
 
@@ -65,6 +74,7 @@ class HttpBase:
         self.connection = connection
         self.config = loads(connection["config"], {})
         self.tokens = TokenManager(engine, connection)
+        self.places = workspace_places(engine, connection["workspace_id"])
 
     def auth_header(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}
@@ -162,7 +172,7 @@ def with_aging(docs: list[dict[str, Any]], today: date | None = None) -> list[di
     return out
 
 
-def add_net_profit(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def add_net_profit(lines: list[dict[str, Any]], places: int = 2) -> list[dict[str, Any]]:
     """Adds one 'Net profit' line per period when the source did not provide it."""
     if any(line["section"] == "Net profit" for line in lines):
         return lines
@@ -170,7 +180,7 @@ def add_net_profit(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sign = {"Income": 1, "Other income": 1, "Cost of sales": -1, "Expenses": -1, "Other expenses": -1}
     for line in lines:
         totals[line["period"]] = totals.get(line["period"], 0.0) + sign.get(line["section"], 0) * line["amount"]
-    return lines + [{"period": p, "section": "Net profit", "account": "Net profit", "amount": round(v, 2)}
+    return lines + [{"period": p, "section": "Net profit", "account": "Net profit", "amount": round(v, places)}
                     for p, v in sorted(totals.items())]
 
 
@@ -205,20 +215,26 @@ def format_tags(tags: list[dict[str, Any]] | None) -> str:
     return " | ".join(parts)
 
 
-def gl_rows(lines: list[dict[str, Any]]) -> list[list[Any]]:
+def gl_rows(lines: list[dict[str, Any]], places: int = 2) -> list[list[Any]]:
     out = []
     for ln in lines:
         cls = ln.get("account_class") if ln.get("account_class") in ACCOUNT_CLASSES else "Asset"
         out.append([str(ln.get("date"))[:10], str(ln.get("entry") or ""), ln.get("type") or None,
                     ln.get("account_code") or None, ln.get("account") or "", cls,
-                    round(float(ln.get("debit") or 0), 2), round(float(ln.get("credit") or 0), 2),
+                    round(float(ln.get("debit") or 0), places), round(float(ln.get("credit") or 0), places),
                     ln.get("description") or None, ln.get("party") or None, format_tags(ln.get("tags")) or None])
     return out
 
 
-def debit_credit(amount: float) -> tuple[float, float]:
+def ledger_ref(ref: dict[str, Any], places: int) -> dict[str, Any]:
+    """Where a synced or pushed general ledger came from. ``places`` says how many decimals its lines were saved with and
+    is left out for two, as in every ledger saved before there were three; close/changed.py compares by it."""
+    return ref | {"kind": "general_ledger"} | ({} if places == 2 else {"places": places})
+
+
+def debit_credit(amount: float, places: int = 2) -> tuple[float, float]:
     """A signed amount (positive = debit) as a debit and a credit."""
-    return (round(amount, 2), 0.0) if amount >= 0 else (0.0, round(-amount, 2))
+    return (round(amount, places), 0.0) if amount >= 0 else (0.0, round(-amount, places))
 
 
 def doc_columns(party: str) -> list[dict[str, str]]:
@@ -242,6 +258,7 @@ async def sync_connection(engine: Engine, connection: dict[str, Any], *, months:
         raise Invalid("This connection receives data from your system (push); there is nothing to fetch.")
     client = client_for(engine, connection)
     ws_id = connection["workspace_id"]
+    places = workspace_places(engine, ws_id)
     today = date.today()
     start = add_months(month_start(today), -(months - 1))
     label = connection["label"]
@@ -249,7 +266,7 @@ async def sync_connection(engine: Engine, connection: dict[str, Any], *, months:
     results: dict[str, Any] = {}
     errors: dict[str, str] = {}
     try:
-        pl = add_net_profit(await client.profit_and_loss(start, today))
+        pl = add_net_profit(await client.profit_and_loss(start, today), places)
         ds = upsert_named(engine, ws_id, name=f"{label} · Profit and loss", source=connection["provider"],
                           source_ref=ref, columns=PL_COLUMNS,
                           rows=[[r["period"], r["section"], r["account"], r["amount"]] for r in pl], created_by=user_id)
@@ -277,7 +294,7 @@ async def sync_connection(engine: Engine, connection: dict[str, Any], *, months:
         try:
             gl = await client.journal_lines(start, today)  # type: ignore[attr-defined]
             ds = upsert_named(engine, ws_id, name=f"{label} · General ledger", source=connection["provider"],
-                              source_ref=ref | {"kind": "general_ledger"}, columns=GL_COLUMNS, rows=gl_rows(gl),
+                              source_ref=ledger_ref(ref, places), columns=GL_COLUMNS, rows=gl_rows(gl, places),
                               created_by=user_id)
             results["general_ledger"] = ds["id"]
         except UpstreamError as exc:

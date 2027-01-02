@@ -124,7 +124,7 @@ def xero_date(v: Any) -> str | None:
     return str(v)[:10] if str(v)[:4].isdigit() else None
 
 
-def parse_journals(journals: list[dict[str, Any]], classes: dict[str, str]) -> list[dict[str, Any]]:
+def parse_journals(journals: list[dict[str, Any]], classes: dict[str, str], places: int = 2) -> list[dict[str, Any]]:
     """Journal lines from ``GET /Journals``. NetAmount is positive for a debit. Xero journals carry no contact,
     so ``party`` is empty."""
     out = []
@@ -134,7 +134,7 @@ def parse_journals(journals: list[dict[str, Any]], classes: dict[str, str]) -> l
             amount = to_float(ln.get("NetAmount")) or 0.0
             if not amount:
                 continue
-            dr, cr = debit_credit(amount)
+            dr, cr = debit_credit(amount, places)
             cls = classes.get(ln.get("AccountID") or "") or ACCOUNT_CLASS.get(str(ln.get("AccountType") or ""), "Asset")
             tags = [{"dimension": t.get("Name"), "value": t.get("Option")} for t in ln.get("TrackingCategories") or []]
             out.append({"date": day, "entry": f"J{j.get('JournalNumber')}", "type": j.get("SourceType"),
@@ -214,4 +214,4 @@ class XeroClient(HttpBase):
             if len(batch) < 100:
                 break
             offset = max(int(j.get("JournalNumber") or 0) for j in batch)
-        return parse_journals(journals, classes)
+        return parse_journals(journals, classes, self.places)
