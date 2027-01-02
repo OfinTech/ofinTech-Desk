@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 
+from desk_engine import token_budget
 from desk_engine.config import Settings
 from desk_engine.routes import studio as routes
 from desk_engine.studio import (abilities, activity, catalog, config, figures, governance, memory, performance, policy, portable, propose, retention, review,
@@ -96,6 +97,8 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         raised |= {review.NOT_YOURS, review.ROUNDS, review.NO_CHANGES}
         # what a workspace decides for its agents is refused by codes the module names once (governance.py)
         raised |= set(governance.REFUSALS)
+        # and the workspace's monthly budget refuses a run of an agent as it refuses any other (token_budget.py)
+        raised |= {token_budget.CODE}
         worded = set(re.findall(r'case "([a-z_]+)":', self.block("export function refusalWords(", "\n}\n")))
         # a run that starts after its agent was deleted, a test whose copy is gone and a time of a timetable that
         # has its run already are refused inside the engine: no request of a person's gets any of them, and the
@@ -107,14 +110,14 @@ class WhatTheInterfaceRepeats(unittest.TestCase):
         listed = re.findall(r'"([a-z_]+)"', self.block("export const RUN_REASONS = [", "]"))
         self.assertEqual(tuple(listed), schedule.REASONS)
         self.assertEqual(set(re.findall(r'case "([a-z_]+)":', self.block("export function runReasonWords(", "\n}\n"))), set(listed))
-        # the reasons are the module's own names: eleven of the timetable's, the five for which an approval no
+        # the reasons are the module's own names: twelve of the timetable's, the five for which an approval no
         # longer stands, the six of a team's run and the two stops. Each has the sentence the API and the audit
         # log carry
         self.assertEqual({schedule.BUSY, schedule.OWNER, schedule.MISSED, schedule.SUPERSEDED, schedule.NOT_ACTIVE,
                           schedule.DELETED, schedule.DEADLINE, schedule.CANCELLED, schedule.UNDECIDED,
-                          schedule.CANNOT_START, schedule.NO_DATA} | set(schedule.VOID) | set(schedule.TEAM)
+                          schedule.CANNOT_START, schedule.NO_DATA, schedule.BUDGET} | set(schedule.VOID) | set(schedule.TEAM)
                          | set(schedule.STOPS), set(listed))
-        self.assertEqual((len(listed), len(schedule.VOID), len(schedule.TEAM), len(schedule.STOPS)), (24, 5, 6, 2))
+        self.assertEqual((len(listed), len(schedule.VOID), len(schedule.TEAM), len(schedule.STOPS)), (25, 5, 6, 2))
         # the page names the two stops by the same codes, and says each in a sentence of its own
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', self.block("export const STOP_REASONS = [", "]"))), schedule.STOPS)
         # a run that is refused because its abilities have nothing to work with is passed over with that reason

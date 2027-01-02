@@ -6,6 +6,7 @@ import { Markdown } from "../lib/markdown";
 import { Blocks } from "../components/blocks";
 import { Approval } from "../components/approval";
 import { Comments } from "../components/comments";
+import { TokenBudgetNotice } from "../components/token-budget";
 import { CitationIssues, Confirm, Field, Icon, Modal, go, query, useAction, useLoad, useToast } from "../components/ui";
 import { tr } from "../lib/i18n";
 
@@ -207,6 +208,7 @@ function Conversation({ threadId, onChanged, onDelete }: { threadId: string; onC
           <Icon name="trash" size={14} /></button>
       </header>
       <div className="messages">
+        <TokenBudgetNotice when={status} className="msg" />
         {noModel && (
           <div className="msg"><div className="notice warn">{tr("No language model is set up for this workspace yet.")}{" "}
             {can(ws, "admin") ? <a href="#/settings/models">{tr("Add one under Settings → Models")}</a> : tr("Ask an administrator to add one.")}</div></div>

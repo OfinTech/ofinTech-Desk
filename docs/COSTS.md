@@ -77,6 +77,34 @@ one naming the provider wins, whichever was entered later: naming the provider i
 No prices are bundled with a release. A stale price producing a confident wrong figure is the failure this product
 exists to prevent, and shipping one vendor's list would be a quiet assumption about which vendor you use.
 
+## A monthly budget
+
+Settings → Usage → *Monthly budget*. An admin sets an amount for the workspace, in tokens or in a currency it has
+entered rates in, and the share of it at which members are warned.
+
+- **What counts.** Every call in the usage table: conversations, scheduled workflows, Agent Studio runs and tests,
+  the apps that embed the Desk, and single answers such as the one on the Search page. Input and output tokens are
+  added, as on the usage page. The month is the calendar month in the workspace's own time zone.
+- **On the way.** From the chosen share on, every member sees a notice in the assistant and on the workflows page.
+  Admins are notified once.
+- **At the limit.** A new turn in a conversation, a workflow with an assistant step, a run of an agent and a test of
+  one are refused with a sentence that says why, until when, and that an admin can raise the budget (`409
+  budget_reached`). A time of an agent's timetable is written down as passed over, with that reason. Mail that would
+  start a workflow is not marked as read by it, so up to the ten newest messages start it when the budget allows it
+  again. Editors and admins are notified once.
+- **What goes on.** A run under way finishes, with every step of a workflow and of a team's plan, and so does a
+  conversation that waits for an approval. The month can therefore end above the budget by what was running. A
+  workflow without an assistant step uses no tokens and is not refused. Single calls a person asks for outside a
+  run (the answer on the Search page, a file review, the overview's comments, a draft of an agent, the test of a
+  provider) count towards the budget and are not refused.
+- **In money.** The budget counts the cost in its own currency. Calls without a rate, and cost in another currency,
+  cannot be added to it; the page says beside the budget how much that is. What was used is added up from the calls
+  each time, so correcting a rate corrects it too.
+
+Members read how far the month has come as a percentage; the amounts are for admins. Setting, changing and removing
+the budget is in the audit log (`token_budget.set`, `token_budget.change` with the values before and after,
+`token_budget.remove`).
+
 ## Settings
 
 - `DESK_TOOL_SELECTION=off` sends every tool with every request (for troubleshooting a model that misses tools).

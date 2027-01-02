@@ -11,6 +11,7 @@ Before the run starts (plain JSON, `{"error": code, "message": text}`):
 | 403 | `entitlement_exceeded` | daily limit reached; try tomorrow or ask for a higher limit |
 | 404 | `agent_not_found` / `not_found` | wrong agent id, or a run id that is not yours |
 | 409 | `thread_busy` | the previous turn is still running; wait for its `RUN_FINISHED` or cancel it |
+| 409 | `budget_reached` | the workspace has used its monthly budget for model calls; an admin of the Desk can raise it |
 | 422 | `invalid`, `empty_message`, `message_too_long`, `unsupported_content`, `body_too_large` | fix the request |
 | 429 | `rate_limited` | back off; do not retry in a loop |
 

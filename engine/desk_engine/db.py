@@ -1214,6 +1214,21 @@ MIGRATIONS: list[str] = [
     ALTER TABLE workspaces ADD COLUMN fallback_provider_id TEXT;
     ALTER TABLE workspaces ADD COLUMN fallback_model TEXT;
     """,
+    # 43 — the monthly budget for model calls (desk_engine/token_budget.py). One row a workspace; no row means no
+    #      budget. ``currency`` is NULL for a budget in tokens. ``told`` is the month and the level people were last
+    #      told of, so that they are told once.
+    """
+    CREATE TABLE token_budgets (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        unit TEXT NOT NULL,
+        amount REAL NOT NULL,
+        currency TEXT,
+        warn_percent INTEGER NOT NULL,
+        told TEXT,
+        updated_by TEXT,
+        updated_at REAL NOT NULL
+    );
+    """,
 ]
 
 
